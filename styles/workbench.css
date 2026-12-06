@@ -121,3 +121,6 @@ input[type=range] { accent-color: var(--sage); }
 .recipient-list { max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .recipient-list .field { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: .55rem; overflow-wrap: anywhere; }
 .mention-results:empty { display: none; }
+
+.mentioned-update { border: 2px solid var(--signal); background: var(--bg-elevated); scroll-margin-block: 2rem; }
+.mentioned-update > strong:first-child { display: inline-block; background: var(--signal); color: var(--ink); padding: .25rem .55rem; border-radius: var(--radius-sm); }

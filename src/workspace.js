@@ -103,15 +103,18 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       return { person, input: control.input, name, requestId: null, done: false };
     });
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
-    const consent = field('确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
+    const consent = field(update.Task_ID ? '确认分享整项任务、关联资源及全部未归档动态（包括草稿）' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
+    const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
     const form = el('form', '', 'view-stack');
     const status = el('p', '', 'muted');
     status.setAttribute('role', 'status');
     const send = el('button', '发送邮件', 'primary');
     send.type = 'submit';
-    const description = '邮件链接只展示这条动态的快照。持有链接的人可以查看。';
+    const description = update.Task_ID
+      ? '邮件链接展示整项任务的快照，并高亮当前动态。持有链接的人可以查看。'
+      : '邮件链接展示这条项目动态的快照。持有链接的人可以查看。';
     form.append(el('p', update.Publish_Status === 'Draft' ? '这条动态仍是草稿。' + description : description, 'muted'),
-      recipients, message.wrapper, consent.wrapper, send, status);
+      recipients, message.wrapper, images.wrapper, consent.wrapper, send, status);
     const results = el('ul', '', 'mention-results');
     form.append(results);
     form.addEventListener('submit', async event => {
@@ -125,11 +128,12 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       send.disabled = true;
       recipients.disabled = true;
       message.input.readOnly = true;
+      images.input.disabled = true;
       const text = message.input.value;
       status.textContent = '正在逐一发送…';
       for (const choice of selected) {
         const payload = { updateId: update.Update_ID, recipientId: choice.person.DRI_ID,
-          message: text, confirmShare: true };
+          message: text, confirmShare: true, includeImages: images.input.checked };
         choice.requestId ||= crypto.randomUUID();
         try {
           const result = await sendMention(payload, choice.requestId);

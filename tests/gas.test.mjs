@@ -12,6 +12,7 @@ function harness() {
   const batches = [];
   const mail = [];
   const folders = new Map();
+  const jsonFiles = new Map();
   let rejectBatch = false;
   const iterator = items => {
     let index = 0;
@@ -27,7 +28,16 @@ function harness() {
       getFoldersByName: value => iterator(children.filter(child => child.getName() === value)),
       createFolder: value => { const child = folder(value, result); children.push(child); return child; },
       getFilesByName: value => iterator(files.has(value) ? [files.get(value)] : []),
-      createFile: blob => {
+      createFile: (blob, content, mime) => {
+        if (mime === 'application/json') {
+          const file = { getId: () => 'snapshot-' + jsonFiles.size, getName: () => blob,
+            getMimeType: () => mime, getSize: () => Buffer.byteLength(content), isTrashed: () => false,
+            getParents: () => iterator([result]), getBlob: () => ({ getDataAsString: () => content }) };
+          const fileId = file.getId();
+          file.getId = () => fileId;
+          jsonFiles.set(fileId, file);
+          return file;
+        }
         const file = { getId: () => 'image-' + files.size };
         files.set(blob.name, file);
         return file;
@@ -48,14 +58,16 @@ function harness() {
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     MailApp: { getRemainingDailyQuota: () => 1, sendEmail: message => mail.push(message) },
+    ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/test/exec' }) },
     Utilities: {
+      getUuid: () => '11111111-1111-4111-8111-111111111111',
       base64EncodeWebSafe: text => Buffer.from(text).toString("base64url"),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (algorithm, value) => [...createHash(algorithm).update(value).digest()],
       formatDate: () => '2026-12-06', base64Decode: input => [...Buffer.from(input, 'base64')],
-      newBlob: (data, mime, name) => ({ data, mime, name })
+      newBlob: (data, mime, name) => ({ data, mime, name, getBytes: () => Buffer.from(data) })
     },
-    DriveApp: { getFolderById: id => folders.get(id) },
+    DriveApp: { getFolderById: id => folders.get(id), getFileById: id => jsonFiles.get(id) },
     SpreadsheetApp: { openById: () => ({
       getSpreadsheetTimeZone: () => 'America/Los_Angeles',
       getSheetByName: name => sheets.get(name)?.sheet,
@@ -238,7 +250,7 @@ test('editing an existing update picture writes only its image cell and note', (
 test('mentions send only the selected update and reserve the request before sending', () => {
   const h = harness();
   h.seed('DRI_Master', { DRI_ID: 'D1', DRI_Name: 'Reviewer', Email_or_Contact: 'reviewer@gmail.com', Active: true });
-  h.seed('Update_Log', { Update_ID: 'U1', Project_ID: 'P001', Fact: 'Check fit', Impact: 'Review', Publish_Status: 'Draft' });
+  h.seed('Update_Log', { Update_ID: 'U1', Project_ID: 'P001', Fact: 'Check fit', Impact: 'Review', Publish_Status: 'Draft', Image_URL: 'https://example.com/image.png' });
   h.seed('Update_Log', { Update_ID: 'U2', Project_ID: 'P001', Fact: 'Private update' });
   h.seed('DRI_Master', { DRI_ID: 'D2', DRI_Name: 'Outside', Email_or_Contact: 'reviewer@example.com', Active: true });
   const id = h.uuid();
@@ -252,4 +264,27 @@ test('mentions send only the selected update and reserve the request before send
   assert.equal(message.to, 'reviewer@gmail.com');
   const encoded = message.body.split('#item.').at(-1);
   assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64url').toString()), ['Mock Alpha', '', '', 'Check fit', 'Review', '']);
+  assert.equal(h.call('notifyUpdate', { ...payload, includeImages: true }).notificationStatus, 'sent');
+  const withImage = h.mail[1].body.split('#item.').at(-1);
+  assert.deepEqual(JSON.parse(Buffer.from(withImage, 'base64url').toString()).slice(6),
+    ['https://example.com/image.png', '', '', '']);
+});
+
+test('task mail opens a token-scoped snapshot with the whole task and highlighted update', () => {
+  const h = harness();
+  h.seed('DRI_Master', { DRI_ID: 'D1', DRI_Name: 'Reviewer', Email_or_Contact: 'reviewer@gmail.com', Active: true });
+  h.seed('Task_Master', { Task_ID: 'T1', Task_Name: 'Review DFM', Project_ID: 'P001', Image_URL: 'https://example.com/task.png' });
+  h.seed('Update_Log', { Update_ID: 'U1', Task_ID: 'T1', Project_ID: 'P001', Fact: 'Selected', Publish_Status: 'Draft' });
+  h.seed('Update_Log', { Update_ID: 'U2', Task_ID: 'T1', Project_ID: 'P001', Fact: 'History', Publish_Status: 'Published' });
+  h.seed('Update_Log', { Update_ID: 'U3', Task_ID: 'T1', Project_ID: 'P001', Fact: 'Archived', Publish_Status: 'Archived' });
+  h.seed('Update_Log', { Update_ID: 'U4', Task_ID: 'T2', Project_ID: 'P001', Fact: 'Other task' });
+  const result = h.call('notifyUpdate', { updateId: 'U1', recipientId: 'D1', confirmShare: true, includeImages: true });
+  assert.equal(result.notificationStatus, 'sent');
+  const [, fileId, secret] = /\.([\w-]+)\.([a-f0-9-]{36})$/.exec(h.mail[0].body);
+  const got = h.call('readTaskShare', { fileId, secret }, h.uuid(), { token: '' });
+  assert.equal(got.ok, true);
+  assert.equal(got.snapshot.highlighted, 'U1');
+  assert.deepEqual(got.snapshot.updates.map(row => row.id), ['U1', 'U2']);
+  assert.equal(got.snapshot.image[0], 'https://example.com/task.png');
+  assert.equal(h.call('readTaskShare', { fileId, secret: '0'.repeat(36) }).code, 'NOT_FOUND');
 });

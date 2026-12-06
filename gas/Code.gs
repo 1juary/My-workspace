@@ -49,6 +49,7 @@ function doPost(event) {
     let req;
     try { req = JSON.parse(raw); } catch (_) { fail_('INVALID_INPUT', '请求必须为 JSON'); }
     if (!req || typeof req !== 'object' || Array.isArray(req)) fail_('INVALID_INPUT', '请求必须为对象');
+    if (req.action === 'readTaskShare') return json_({ ok: true, snapshot: readTaskShare_(req.payload) });
     return json_({ ok: true, ...dispatch_(req) });
   } catch (error) {
     if (!error.code) console.error('Workbench operation failed:', error.name);
@@ -744,11 +745,85 @@ function prepareUpdateNotification_(db, p) {
   if (task && task.Project_ID !== update.Project_ID) fail_('INVALID_INPUT', '动态的任务归属已变更，请刷新');
   const snapshot = [project.Project_Name || project.Project_Code, task?.Task_Name || '',
     update.Update_Date || '', update.Fact || '', update.Impact || '', update.Next_Step || ''].map(String);
-  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(snapshot), Utilities.Charset.UTF_8).replace(/=+$/, '');
-  if (encoded.length > 16000) fail_('INVALID_INPUT', '动态内容过长，无法生成网页链接');
-  if (MailApp.getRemainingDailyQuota() < 1) fail_('MAIL_QUOTA', '今日邮件发送额度已用完');
-  const url = 'https://1juary.github.io/My-workspace/report.html#item.' + encoded;
+  if (p.includeImages === true) {
+    snapshot.push(link_(update.Image_URL), String(update.Image_Description || ''),
+      link_(task?.Image_URL), String(task?.Image_Description || ''));
+  }
+
+  let remaining;
+  try {
+    remaining = MailApp.getRemainingDailyQuota();
+  } catch (error) {
+    console.error('MailApp quota check failed:', error.message);
+    fail_('MAIL_UNAVAILABLE', '发信服务不可用。请在 GAS 编辑器运行 checkMailAuthorization 并检查执行日志');
+  }
+  if (remaining < 1) fail_('MAIL_QUOTA', '今日邮件发送额度已用完');
+  const base = 'https://1juary.github.io/My-workspace/report.html';
+  let url;
+  if (task) {
+    url = taskShareUrl_(db, task, project, update.Update_ID, p.includeImages === true, base);
+  } else {
+    const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(snapshot), Utilities.Charset.UTF_8).replace(/=+$/, '');
+    if (encoded.length > 16000) fail_('INVALID_INPUT', '动态内容过长，无法生成网页链接');
+    url = base + '#item.' + encoded;
+  }
   const message = str_(p.message, '留言', false, 2000);
   return { to: email, subject: ('[PM 工作台] ' + snapshot[0] + (snapshot[1] ? ' · ' + snapshot[1] : '')).replace(/[\r\n]+/g, ' ').slice(0, 160),
     body: [person.DRI_Name + '，请查看这条项目动态。', message, '打开事项页面：' + url].filter(Boolean).join('\n\n') };
+}
+
+
+// Run in the Apps Script editor to verify or grant MailApp access without sending email.
+function checkMailAuthorization() {
+  const remaining = MailApp.getRemainingDailyQuota();
+  console.log('MailApp remaining recipients today: ' + remaining);
+  return remaining;
+}
+
+function taskShareUrl_(db, task, project, highlighted, includeImages, base) {
+  const related = (kind, id) => db.tables[kind + '_Resource_Relation'].rows
+    .filter(({ data }) => data[kind + '_ID'] === id)
+    .map(({ data }) => db.tables.Resource_Master.byId.get(String(data.Resource_ID))?.data)
+    .filter(row => row && !archived_(row))
+    .map(row => [String(row.Resource_Name || ''), String(row.Link || '')]);
+  const image = row => includeImages ? [String(row.Image_URL || ''), String(row.Image_Description || '')] : [];
+  const updates = db.tables.Update_Log.rows.map(row => row.data)
+    .filter(row => row.Task_ID === task.Task_ID && row.Project_ID === task.Project_ID && row.Publish_Status !== 'Archived')
+    .sort((a, b) => String(b.Update_Date || '').localeCompare(String(a.Update_Date || '')) ||
+      String(b.Created_At || '').localeCompare(String(a.Created_At || '')))
+    .map(row => ({
+      id: row.Update_ID, date: row.Update_Date, type: row.Update_Type, status: row.Publish_Status,
+      fact: row.Fact, impact: row.Impact, next: row.Next_Step,
+      image: image(row), resources: related('Update', row.Update_ID)
+    }));
+  const snapshot = {
+    title: task.Task_Name, project: project.Project_Name || project.Project_Code, highlighted,
+    details: [['任务编号', task.Task_ID], ['状态', task.Status], ['进度', task.Progress === '' ? '' : Math.round(task.Progress * 100) + '%'],
+      ['负责人', task.DRI], ['优先级', task.Priority], ['截止日期', task.Due_Date], ['协作者', task.Collaborators]],
+    image: image(task), resources: related('Task', task.Task_ID), updates
+  };
+  const secret = Utilities.getUuid();
+  const name = 'PM-Task-Share-' + secret + '.json';
+  const endpoint = ScriptApp.getService().getUrl()?.replace(/\/dev$/, '/exec');
+  if (!endpoint) fail_('CONFIGURATION', '请先部署工作台 Web 应用');
+  const json = JSON.stringify(snapshot);
+  if (Utilities.newBlob(json).getBytes().length > 2000000) fail_('INVALID_INPUT', '任务快照超过分享大小上限');
+  const file = DriveApp.getFolderById(db.rootId).createFile(name, json, 'application/json');
+  return base + '#task.' + encodeURIComponent(endpoint) + '.' + file.getId() + '.' + secret;
+}
+
+function readTaskShare_(payload) {
+  const { fileId, secret } = payload || {};
+  if (typeof fileId !== 'string' || !/^[\w-]{10,150}$/.test(fileId) ||
+      typeof secret !== 'string' || !/^[a-f0-9-]{36}$/.test(secret)) fail_('NOT_FOUND', '分享链接无效');
+  let file;
+  try { file = DriveApp.getFileById(fileId); } catch (_) { fail_('NOT_FOUND', '分享链接无效'); }
+  const rootId = PropertiesService.getScriptProperties().getProperty('DRIVE_ROOT_FOLDER_ID');
+  if (file.isTrashed() || file.getName() !== 'PM-Task-Share-' + secret + '.json' ||
+      file.getMimeType() !== 'application/json' || file.getSize() > 2000000) fail_('NOT_FOUND', '分享链接无效');
+  const parents = file.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === rootId) return JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+  }
+  fail_('NOT_FOUND', '分享链接无效');
 }
