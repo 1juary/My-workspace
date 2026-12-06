@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>项目工作台</title>
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/views.css">
+  <link rel="stylesheet" href="./styles/workbench.css">
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <strong class="brand">PM 工作台</strong>
+    <nav aria-label="工作台">
+      <a href="#overview" data-route="overview" aria-current="page">工作台概览</a>
+      <a href="#boss" data-route="boss">BOSS 汇报</a>
+      <a href="#records" data-route="records">项目记录</a>
+      <a href="#capture" data-route="capture">快速记录</a>
+      <a href="#risk" data-route="risk">Risk Center</a>
+      <a href="#timeline" data-route="timeline">项目时间轴</a>
+      <a href="#directory" data-route="directory">DRI 与资源库</a>
+      <a href="#queue" data-route="queue">同步队列 <span id="nav-count" class="mono"></span></a>
+    </nav>
+  </aside>
+  <div class="workspace">
+    <header class="toolbar">
+      <div class="connection-state" role="status">
+        <span id="mode" class="badge">正在加载</span>
+        <span id="sync-state"></span>
+      </div>
+      <div class="actions">
+        <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
+        <button id="refresh" type="button">刷新</button>
+        <button id="open-settings" type="button">连接配置</button>
+      </div>
+    </header>
+    <main>
+      <section id="startup-help" class="panel" role="status" hidden></section>
+      <div id="business-toolbar" class="business-toolbar" hidden>
+        <label for="project-scope">项目筛选</label>
+        <select id="project-scope"></select>
+      </div>
+      <div id="workbench-view" hidden></div>
+      <section id="overview" aria-labelledby="overview-title">
+        <div class="heading">
+          <h1 id="overview-title">工作台概览</h1>
+          <button id="open-project" class="primary" type="button">登记项目</button>
+        </div>
+        <p id="snapshot-info" class="muted" role="status"></p>
+        <div class="metrics" id="metrics" aria-label="数据概览"></div>
+        <div class="panel">
+          <h2>项目</h2>
+          <div class="scroll-table" tabindex="0" aria-label="项目表">
+            <table>
+              <thead><tr><th scope="col">代号</th><th scope="col">项目名称</th><th scope="col">阶段</th><th scope="col">状态</th></tr></thead>
+              <tbody id="projects"></tbody>
+            </table>
+          </div>
+          <p id="projects-empty" class="empty" hidden></p>
+        </div>
+      </section>
+      <section id="queue" class="panel queue" aria-labelledby="queue-title">
+        <div class="heading">
+          <h2 id="queue-title">同步队列</h2>
+          <button id="sync-now" type="button">同步</button>
+        </div>
+        <p id="queue-info" class="muted" role="status"></p>
+        <ul id="queue-items"></ul>
+      </section>
+    </main>
+  </div>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <div class="heading">
+        <h2 id="settings-title">连接配置</h2>
+        <button type="button" data-close="settings" aria-label="关闭连接配置">关闭</button>
+      </div>
+      <div id="settings-target">
+        <p class="muted">第 1 步，共 2 步 · 选择数据源</p>
+        <label for="spreadsheet-id">Google Sheets 链接或 ID</label>
+        <input id="spreadsheet-id" name="spreadsheetId" autocomplete="off" required>
+        <label for="drive-root-id">Google Drive 根目录链接或 ID</label>
+        <input id="drive-root-id" name="driveRootId" autocomplete="off" required>
+      </div>
+      <div id="settings-endpoint" hidden>
+        <p class="muted">第 2 步，共 2 步 · 连接 GAS</p>
+        <label for="gas-url">GAS Web App 部署地址</label>
+        <input id="gas-url" name="url" type="url" autocomplete="off" required disabled>
+        <label for="api-token">API Token</label>
+        <input id="api-token" name="token" type="password" autocomplete="off" maxlength="512" required disabled>
+      </div>
+      <p id="settings-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="use-mock" type="button">切换到演示</button>
+        <button id="previous-step" type="button" hidden>上一步</button>
+        <button id="settings-submit" class="primary" type="submit">下一步</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="project-dialog" aria-labelledby="project-title">
+    <form id="project-form">
+      <div class="heading">
+        <h2 id="project-title">登记项目</h2>
+        <button type="button" data-close="project-dialog" aria-label="关闭登记项目">关闭</button>
+      </div>
+      <label for="project-code">项目代号</label>
+      <input id="project-code" name="Project_Code" maxlength="120" required>
+      <label for="project-name">项目名称</label>
+      <input id="project-name" name="Project_Name" maxlength="1000">
+      <p id="project-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="primary" type="submit">保存项目</button></div>
+    </form>
+  </dialog>
+  <p id="activity" class="activity" role="status" hidden></p>
+  <noscript>启用 JavaScript 后即可使用工作台。</noscript>
+  <script>
+    setTimeout(() => {
+      const mode = document.getElementById('mode');
+      if (!mode || mode.dataset.kind) return;
+      const help = document.getElementById('startup-help');
+      const localFile = location.protocol === 'file:';
+      mode.textContent = '加载失败';
+      document.getElementById('overview').hidden = true;
+      document.getElementById('queue').hidden = true;
+      for (const id of ['commands', 'refresh', 'open-settings']) document.getElementById(id).disabled = true;
+      help.textContent = localFile
+        ? '浏览器未从本地文件加载工作台模块。请使用本地预览地址。'
+        : '工作台模块未成功加载。请刷新页面，并确认预览服务从项目根目录启动。';
+      if (localFile) {
+        const link = document.createElement('a');
+        link.href = 'http://127.0.0.1:8000/';
+        link.textContent = '打开本地预览';
+        help.append(' ', link);
+      }
+      help.hidden = false;
+    }, 1500);
+  </script>
+</body>
+</html>
+

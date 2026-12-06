@@ -1,0 +1,192 @@
+import { captureForm, attachForm } from './forms.js';
+import { commandPalette } from './commands.js';
+import { dataModel } from './model.js';
+import { button, dialog, el, panel, table } from './ui.js';
+import { renderBoss } from './views/bossView.js';
+import { renderCapture } from './views/captureView.js';
+import { renderRecords, taskDetails } from './views/recordsView.js';
+import { renderRisk } from './views/riskView.js';
+import { renderTimeline } from './views/timelineView.js';
+import { renderDirectory } from './views/directoryView.js';
+
+const pages = {
+  boss: ['BOSS 汇报', renderBoss], records: ['项目记录', renderRecords],
+  capture: ['快速记录', renderCapture], risk: ['Risk Center', renderRisk],
+  timeline: ['项目时间轴', renderTimeline], directory: ['DRI 与资源库', renderDirectory]
+};
+const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
+
+export function createWorkspace({ submit, notify, scanDrive }) {
+  const host = document.getElementById('workbench-view');
+  const overview = document.getElementById('overview');
+  const queue = document.getElementById('queue');
+  const filters = document.getElementById('business-toolbar');
+  const project = document.getElementById('project-scope');
+  const state = {};
+  let scope = '';
+  let currentView;
+  let snapshot;
+  let source;
+  let signature = {};
+  let drawer;
+  let mode;
+  const route = () => location.hash.slice(1) || 'overview';
+  function current() {
+    return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+      openAttach, current, mode, discoverDrive };
+  }
+  function openCapture(kind, options = {}) {
+    if (!snapshot) return notify('数据尚未就绪');
+    const ctx = current();
+    const newest = options.task && ctx.model.allTasks.get(options.task.Task_ID);
+    if (options.task && !newest) return notify('该任务已不可用');
+    let shell;
+    const form = captureForm(ctx, kind, { ...options, task: newest, onSaved: () => shell.close() });
+    shell = dialog(options.editing ? '编辑任务' : options.risk?.flow ? '流转风险' : captureTitles[kind], form);
+    shell.acceptImage = form.acceptImage;
+    return shell;
+  }
+  function discoverDrive() {
+    if (mode !== 'gas') return notify('连接 GAS 后可扫描 Drive');
+    const body = el('div', '', 'view-stack');
+    body.append(el('p', '正在扫描项目根目录', 'muted'));
+    const shell = dialog('扫描 Drive 项目', body);
+    scanDrive().then(result => {
+      if (!shell.open) return;
+      const folders = [...result.discoveredNew, ...result.linkCandidates];
+      body.replaceChildren(table(['目录', '操作'], folders.map(item => [
+        item.folderName, item.needsReview ? '已有绑定，需核对' : button(item.projectId ? '绑定已有项目' : '登记项目', () => {
+          const ctx = current();
+          const existing = ctx.model.projectById.get(item.projectId);
+          shell.close();
+          openCapture('Project', { folder: item, projectCode: existing?.Project_Code || item.folderName });
+        })
+      ]), '没有待登记或待绑定的目录'));
+    }).catch(error => { if (shell.open) body.replaceChildren(el('p', error.message, 'error')); });
+  }
+  function openAttach(kind, id) {
+    let shell;
+    const form = attachForm(kind, id, async (action, payload) => { await submit(action, payload); shell.close(); });
+    shell = dialog('挂接报告与目录', form);
+  }
+  function openTask(id) {
+    const ctx = current();
+    const task = ctx.model.allTasks.get(id);
+    if (!task) return notify('该任务已不可用');
+    if (drawer?.shell.open) drawer.shell.close();
+    const body = taskDetails(ctx, task);
+    const shell = dialog(task.Task_Name, body, 'task-drawer');
+    drawer = { id, shell, body };
+    shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
+  }
+  function navTo(name) {
+    if (route() === name) return;
+    location.hash = name;
+  }
+  function render(force = false) {
+    const active = route();
+    const isPage = Object.hasOwn(pages, active);
+    overview.hidden = isPage;
+    queue.hidden = isPage;
+    host.hidden = !isPage;
+    filters.hidden = !isPage;
+    document.querySelectorAll('[data-route]').forEach(link => {
+      if (link.dataset.route === active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    if (drawer?.shell.open && snapshot && drawer.snapshot !== snapshot) {
+      const ctx = current();
+      const task = ctx.model.allTasks.get(drawer.id);
+      if (task) {
+        const body = taskDetails(ctx, task);
+        drawer.body.replaceWith(body);
+        drawer.body = body;
+        drawer.snapshot = snapshot;
+      } else drawer.shell.close();
+    }
+    if (!isPage) {
+      currentView?.cleanup?.();
+      currentView = undefined;
+      signature = {};
+      return;
+    }
+    if (!snapshot) {
+      currentView?.cleanup?.();
+      currentView = undefined;
+      signature = {};
+      host.replaceChildren(panel('', [el('p', '等待首次读取数据', 'muted')]));
+      filters.hidden = true;
+      return;
+    }
+    const model = dataModel(snapshot.data, scope);
+    const options = [new Option('全部项目', ''), ...model.allProjects.map(row =>
+      new Option(row.Project_Code + ' · ' + row.Project_Name, row.Project_ID))];
+    if (!options.some(option => option.value === scope)) scope = '';
+    if (signature.snapshot !== snapshot || signature.active !== active || force) {
+      project.replaceChildren(...options);
+      project.value = scope;
+    }
+    const unchanged = signature.active === active && signature.scope === scope && signature.source === source;
+    if (!force && unchanged && (signature.snapshot === snapshot || active === 'capture')) return;
+    currentView?.cleanup?.();
+    currentView = pages[active][1](current());
+    signature = { active, snapshot, scope, source };
+    host.replaceChildren(currentView.content);
+  }
+  function openCommands() {
+    const commands = Object.entries(pages).map(([key, [label]]) => ({ label, run: () => navTo(key) }));
+    if (snapshot) {
+      for (const [kind, label] of Object.entries(captureTitles)) commands.push({ label, run: () => openCapture(kind) });
+      for (const task of current().model.tasks) commands.push({ label: '任务 · ' + task.Task_Name, run: () => openTask(task.Task_ID) });
+    }
+    commandPalette(commands);
+  }
+  function acceptGlobal(file) {
+    if (!snapshot) return notify('数据尚未就绪');
+    const opened = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (opened) {
+      if (opened.acceptImage) opened.acceptImage(file);
+      return;
+    }
+    if (route() === 'capture' && currentView?.takeImage) currentView.takeImage(file);
+    else openCapture('Update', { defaultImage: file });
+  }
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (!document.querySelector('dialog[open]')) openCommands();
+    }
+  });
+  document.addEventListener('paste', event => {
+    const image = [...(event.clipboardData?.files || [])].find(file => file.type.startsWith('image/'));
+    if (image) { event.preventDefault(); acceptGlobal(image); }
+  });
+  document.addEventListener('dragover', event => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
+  });
+  document.addEventListener('drop', event => {
+    const files = [...(event.dataTransfer?.files || [])];
+    if (files.length) event.preventDefault();
+    const image = files.find(file => file.type.startsWith('image/'));
+    if (image) acceptGlobal(image);
+  });
+  window.addEventListener('hashchange', () => render());
+  project.addEventListener('change', () => { scope = project.value; render(true); });
+  document.getElementById('commands').addEventListener('click', openCommands);
+  return {
+    render(value, connection, kind) {
+      if (source !== connection) {
+        scope = '';
+        for (const key of Object.keys(state)) delete state[key];
+        for (const shell of document.querySelectorAll('dialog[open]')) {
+          if (!['settings', 'project-dialog'].includes(shell.id)) shell.close();
+        }
+      }
+      snapshot = value;
+      source = connection;
+      mode = kind;
+      render();
+    }
+  };
+}
+

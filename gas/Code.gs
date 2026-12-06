@@ -1,0 +1,516 @@
+const TABLES = {
+  Project_Master: 'Project_ID Project_Code Project_Name Customer Project_Owner Planned_Start_Date Actual_Start_Date Drive_Root_Folder_ID Drive_Root_URL Project_Phase Project_Status Target_Date Actual_Close_Date Active Created_At Created_By Updated_At Updated_By Record_Version Is_Archived'.split(' '),
+  Task_Master: 'Task_ID Project_ID Parent_Task_ID Category Task_Name Task_Type DRI Priority Start_Date Due_Date Status Progress Completion_Date Sort_Order Created_At Created_By Updated_At Updated_By Record_Version Is_Archived Image_URL DRI_ID Collaborators'.split(' '),
+  Update_Log: 'Update_ID Project_ID Task_ID Update_Date Update_Type Fact Impact Next_Step Status_After_Update Progress_After_Update Boss_Attention Publish_Status Source Created_At Created_By Image_URL'.split(' '),
+  DRI_Master: 'DRI_ID DRI_Name Entity_Type Organization Department_Role Email_or_Contact Active Notes Created_At Created_By Updated_At Updated_By Record_Version Is_Archived'.split(' '),
+  Resource_Master: 'Resource_ID Resource_Name Resource_Type Category Description Drive_File_ID Link Scope Owner_Project_ID Created_At Created_By Updated_At Updated_By Record_Version Is_Archived'.split(' '),
+  Project_Resource_Relation: 'Relation_ID Project_ID Resource_ID Relation_Type Notes Created_At'.split(' '),
+  Task_Resource_Relation: 'Relation_ID Task_ID Resource_ID Relation_Type Notes Created_At'.split(' '),
+  Update_Resource_Relation: 'Relation_ID Update_ID Resource_ID Relation_Type Notes Created_At'.split(' ')
+};
+
+
+const ACTOR = 'WebWorkbench';
+const STATUSES = ['Not Started', 'In Progress', 'Blocked', 'Done', 'Cancelled'];
+const RELATIONS = {
+  Project: ['Project File', 'Reference', 'Client Doc', 'Deliverable'],
+  Task: ['Input', 'Reference', 'Output', 'Attachment'],
+  Update: ['Evidence', 'Reference', 'Attachment']
+};
+
+function doGet() {
+  return json_({ ok: true, service: 'Personal PM Workbench', schemaVersion: '1.2' });
+}
+
+function doPost(event) {
+  try {
+    const raw = event?.postData?.contents;
+    if (!raw || raw.length > 7600000) fail_('INVALID_INPUT', '请求为空或超过大小上限');
+    let req;
+    try { req = JSON.parse(raw); } catch (_) { fail_('INVALID_INPUT', '请求必须为 JSON'); }
+    if (!req || typeof req !== 'object' || Array.isArray(req)) fail_('INVALID_INPUT', '请求必须为对象');
+    return json_({ ok: true, ...dispatch_(req) });
+  } catch (error) {
+    if (!error.code) console.error('Workbench operation failed:', error.name);
+    return json_({ ok: false, code: error.code || 'SERVICE_ERROR', error: error.code ? error.message : 'Google 服务操作失败，可用原请求 ID 重试' });
+  }
+}
+
+function dispatch_(req) {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('API_TOKEN');
+  const sheetId = props.getProperty('SPREADSHEET_ID');
+  const rootId = props.getProperty('DRIVE_ROOT_FOLDER_ID');
+  if (!token || typeof req.token !== 'string' || req.token.length > 512 ||
+      !equalDigest_(hash_(req.token), hash_(token))) fail_('UNAUTHORIZED', 'Token 无效');
+  if (!sheetId || !rootId) fail_('CONFIGURATION', '服务端未配置 Sheet 或 Drive 根目录');
+  if ((req.spreadsheetId && req.spreadsheetId !== sheetId) || (req.driveRootId && req.driveRootId !== rootId)) {
+    fail_('TARGET_MISMATCH', '浏览器配置与服务端目标不一致');
+  }
+  const p = req.payload ?? {};
+  if (typeof p !== 'object' || Array.isArray(p)) fail_('INVALID_INPUT', 'payload 必须为对象');
+  const actions = { registerProject: register_, createTask: createTask_, updateTask: updateTask_,
+    createUpdate: createUpdate_, attachResource: attach_, archiveRecord: archive_ };
+  if (req.action === 'getBootstrapData' || req.action === 'scanDriveProjects') {
+    const db = database_(sheetId, rootId);
+    if (req.action === 'getBootstrapData') {
+      return { schemaVersion: '1.2', data: Object.fromEntries(Object.entries(db.tables).map(
+        ([name, t]) => [name, t.rows.map(row => row.data)])),
+        taskRevisions: Object.fromEntries(db.tables.Task_Master.rows.map(row => [row.data.Task_ID, revision_(row)])) };
+    }
+    return scan_(db);
+  }
+  if (!Object.hasOwn(actions, req.action)) fail_('UNKNOWN_ACTION', '未知操作');
+  const id = String(req.client_request_id || '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    fail_('INVALID_INPUT', '写入请求需要 UUID v4 类型的 client_request_id');
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) fail_('BUSY', '另一笔写入正在处理');
+  try {
+    const key = 'PM_REQUEST_' + id;
+    const digest = hash_(canonical_([req.action, p]));
+    const cache = CacheService.getScriptCache();
+    const db = database_(sheetId, rootId);
+    db.operationKey = id + '-' + digest.slice(0, 12);
+    const cached = cache.get(sheetId + ':' + key);
+    const metadata = cached || db.ss.createDeveloperMetadataFinder().withKey(key).find()[0]?.getValue();
+    if (metadata) {
+      const prior = JSON.parse(metadata);
+      if (prior.digest !== digest) fail_('REQUEST_CONFLICT', '同一请求 ID 已用于其他内容');
+      return { ...prior.result, deduplicated: true };
+    }
+    const result = actions[req.action](db, p, id);
+    const journal = JSON.stringify({ digest, result });
+    db.requests.push({ createDeveloperMetadata: { developerMetadata: {
+      metadataKey: key, metadataValue: journal, location: { spreadsheet: true }, visibility: 'PROJECT'
+    } } });
+    Sheets.Spreadsheets.batchUpdate({ requests: db.requests }, sheetId);
+    try { cache.put(sheetId + ':' + key, journal, 21600); } catch (_) { /* The Sheets receipt remains authoritative. */ }
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function database_(sheetId, rootId) {
+  const ss = SpreadsheetApp.openById(sheetId);
+  const zone = ss.getSpreadsheetTimeZone();
+  const tables = {};
+  for (const [name, headers] of Object.entries(TABLES)) {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet || sheet.getLastColumn() !== headers.length) fail_('SCHEMA_MISMATCH', name + ' 的列数不符合 V1.2');
+    const values = sheet.getRange(1, 1, sheet.getLastRow(), headers.length).getValues();
+    if (headers.some((field, index) => values[0][index] !== field)) fail_('SCHEMA_MISMATCH', name + ' 的表头不符合 V1.2');
+    const rows = [];
+    const byId = new Map();
+    values.slice(1).forEach((cells, index) => {
+      if (cells[0] === '') return;
+      const data = Object.fromEntries(headers.map((field, col) => [field, cellValue_(cells[col], field, zone)]));
+      const id = String(cells[0]);
+      if (byId.has(id)) fail_('SCHEMA_MISMATCH', name + ' 存在重复主键');
+      const row = { data, index: index + 1 };
+      rows.push(row);
+      byId.set(id, row);
+    });
+    tables[name] = { sheetId: sheet.getSheetId(), headers, rows, byId };
+  }
+  const now = new Date();
+  return { ss, rootId, tables, requests: [], now: now.toISOString(), today: Utilities.formatDate(now, 'Asia/Shanghai', 'yyyy-MM-dd') };
+}
+
+function cellValue_(value, field, zone) {
+  if (!(value instanceof Date)) return value;
+  return field.endsWith('_Date') ? Utilities.formatDate(value, zone, 'yyyy-MM-dd') : value.toISOString();
+}
+
+function scan_(db) {
+  const root = DriveApp.getFolderById(db.rootId);
+  const iterator = root.getFolders();
+  const candidates = [];
+  while (iterator.hasNext()) {
+    const folder = iterator.next();
+    const folderName = folder.getName().trim();
+    if (!folderName || /^[._]/.test(folderName) || folderName === '00_PM_Attachments') continue;
+    const rows = db.tables.Project_Master.rows;
+    const existing = rows.find(({ data }) => data.Drive_Root_Folder_ID === folder.getId()) ||
+      rows.find(({ data }) => String(data.Project_Code).trim().toLowerCase() === folderName.toLowerCase());
+    const match = existing?.data;
+    if (match?.Drive_Root_Folder_ID === folder.getId()) continue;
+    candidates.push({ folderName, folderId: folder.getId(), folderUrl: folder.getUrl(),
+      projectId: match?.Project_ID || '', needsReview: Boolean(match?.Drive_Root_Folder_ID || archived_(match)) });
+  }
+  candidates.sort((a, b) => a.folderName.localeCompare(b.folderName));
+  return { rootName: root.getName(), discoveredNew: candidates.filter(item => !item.projectId),
+    linkCandidates: candidates.filter(item => item.projectId), autoLinked: [] };
+}
+
+function register_(db, p, id) {
+  const code = str_(p.Project_Code, 'Project_Code', true, 120);
+  if (/[\\/]/.test(code) || /^[._]/.test(code) || code === '00_PM_Attachments') fail_('INVALID_INPUT', '项目代号不能用作目录名称');
+  const table = db.tables.Project_Master;
+  const matches = table.rows.filter(row => String(row.data.Project_Code).trim().toLowerCase() === code.toLowerCase());
+  if (matches.length > 1) fail_('CONFLICT', '项目代号重复，需在表中核对');
+  const existing = matches[0];
+  const folderId = str_(p.Drive_Root_Folder_ID, 'Drive_Root_Folder_ID');
+  const projectId = existing?.data.Project_ID || 'P-' + id;
+  const status = enum_(p.Project_Status ?? '正常', ['正常', '风险', '延期', '暂停', '关闭'], 'Project_Status');
+  const fields = { Project_ID: projectId, Project_Code: code, Project_Name: str_(p.Project_Name, 'Project_Name') || code,
+    Customer: str_(p.Customer, 'Customer'), Project_Owner: str_(p.Project_Owner, 'Project_Owner'),
+    Planned_Start_Date: date_(p.Planned_Start_Date), Actual_Start_Date: date_(p.Actual_Start_Date),
+    Project_Phase: str_(p.Project_Phase, 'Project_Phase'), Project_Status: status,
+    Target_Date: date_(p.Target_Date), Actual_Close_Date: date_(p.Actual_Close_Date),
+    Active: bool_(p.Active ?? true, 'Active'), ...audit_(db), Is_Archived: false };
+  if (existing && (!folderId || existing.data.Drive_Root_Folder_ID || archived_(existing.data))) {
+    fail_('CONFLICT', '该项目代号已存在或已归档');
+  }
+  const resourceIds = p.attachedResource ? addResource_(db, 'Project', projectId, projectId, p.attachedResource, id) : [];
+  const linked = folderId ? projectFolder_(db, folderId) : null;
+  if (linked && table.rows.some(row => row !== existing && row.data.Drive_Root_Folder_ID === folderId)) {
+    fail_('CONFLICT', '该目录已绑定其他项目');
+  }
+  if (existing) {
+    patch_(db, 'Project_Master', existing, { ...version_(db, existing), Drive_Root_Folder_ID: folderId, Drive_Root_URL: linked.getUrl() });
+  } else {
+    const folder = linked || subfolder_(DriveApp.getFolderById(db.rootId), code);
+    if (table.rows.some(row => row.data.Drive_Root_Folder_ID === folder.getId())) {
+      fail_('CONFLICT', '该目录已绑定其他项目');
+    }
+    append_(db, 'Project_Master', { ...fields, Drive_Root_Folder_ID: folder.getId(), Drive_Root_URL: folder.getUrl() });
+  }
+  return { projectId, resourceIds };
+}
+
+function createTask_(db, p, id) {
+  const project = find_(db, 'Project_Master', p.Project_ID);
+  const taskId = 'T-' + id;
+  const projectId = project.data.Project_ID;
+  const parent = str_(p.Parent_Task_ID, 'Parent_Task_ID');
+  if (parent && find_(db, 'Task_Master', parent).data.Project_ID !== projectId) fail_('INVALID_INPUT', '父任务必须属于同一项目');
+  const fields = taskFields_(p);
+  fields.Status = fields.Status || 'Not Started';
+  fields.Progress = fields.Progress ?? 0;
+  if (fields.Status === 'Done') { fields.Progress = 1; fields.Completion_Date = db.today; }
+  checkTaskDates_(fields);
+  const taskName = str_(p.Task_Name, 'Task_Name', true);
+  const resourceIds = p.attachedResource ? addResource_(db, 'Task', taskId, projectId, p.attachedResource, id) : [];
+  const imageUrl = image_(db, project, 'Tasks', p, db.today);
+  append_(db, 'Task_Master', { Task_ID: taskId, Project_ID: projectId, Parent_Task_ID: parent,
+    Category: '其他', Task_Name: taskName, Task_Type: 'Action', Priority: 'Medium',
+    ...fields, Image_URL: imageUrl, ...audit_(db), Is_Archived: false });
+  return { taskId, resourceIds };
+}
+
+function updateTask_(db, p, id) {
+  const task = find_(db, 'Task_Master', p.Task_ID);
+  const project = find_(db, 'Project_Master', task.data.Project_ID);
+  checkRevision_(task, p);
+  const fields = taskFields_(p);
+  if (p.Task_Name !== undefined) fields.Task_Name = str_(p.Task_Name, 'Task_Name', true);
+  checkTaskDates_({ ...task.data, ...fields });
+  applyStatus_(fields, task.data, db.today);
+  const resourceIds = p.attachedResource ? addResource_(db, 'Task', task.data.Task_ID, project.data.Project_ID, p.attachedResource, id) : [];
+  if (p.imageBase64 || p.Image_URL !== undefined) fields.Image_URL = image_(db, project, 'Tasks', p, db.today);
+  patch_(db, 'Task_Master', task, { ...fields, ...version_(db, task) });
+  return { taskId: task.data.Task_ID, resourceIds };
+}
+
+function createUpdate_(db, p, id) {
+  const project = find_(db, 'Project_Master', p.Project_ID);
+  const projectId = project.data.Project_ID;
+  const task = p.Task_ID ? find_(db, 'Task_Master', p.Task_ID) : null;
+  if (task && task.data.Project_ID !== projectId) fail_('INVALID_INPUT', '任务不属于该项目');
+  const updateId = 'U-' + id;
+  const day = date_(p.Update_Date) || db.today;
+  const status = p.Status_After_Update ? enum_(p.Status_After_Update, STATUSES, 'Status_After_Update') : '';
+  const progress = p.Progress_After_Update === undefined || p.Progress_After_Update === '' ? '' : progress_(p.Progress_After_Update);
+  const fact = str_(p.Fact, 'Fact', true, 10000);
+  const impact = str_(p.Impact, 'Impact', false, 10000);
+  const next = str_(p.Next_Step, 'Next_Step', false, 10000);
+  const type = enum_(p.Update_Type ?? 'Progress', ['Progress', 'Risk', 'Blocker', 'Decision', 'Milestone', 'General'], 'Update_Type');
+  const publish = enum_(p.Publish_Status ?? 'Draft', ['Draft', 'Published', 'Archived'], 'Publish_Status');
+  const boss = bool_(p.Boss_Attention ?? false, 'Boss_Attention');
+  if (task && (status || progress !== '')) {
+    checkRevision_(task, p);
+    const fields = {};
+    if (status) fields.Status = status;
+    if (progress !== '') fields.Progress = progress;
+    applyStatus_(fields, task.data, day);
+    patch_(db, 'Task_Master', task, { ...fields, ...version_(db, task) });
+  }
+  const resourceIds = p.attachedResource ? addResource_(db, 'Update', updateId, projectId, p.attachedResource, id) : [];
+  const imageUrl = image_(db, project, 'Updates', p, day);
+  append_(db, 'Update_Log', { Update_ID: updateId, Project_ID: projectId, Task_ID: task?.data.Task_ID || '',
+    Update_Date: day, Update_Type: type, Fact: fact, Impact: impact, Next_Step: next,
+    Status_After_Update: status, Progress_After_Update: status === 'Done' || (task?.data.Status === 'Done' && !status && progress !== '') ? 1 : progress,
+    Boss_Attention: boss, Publish_Status: publish, Source: ACTOR, Created_At: db.now, Created_By: ACTOR, Image_URL: imageUrl });
+  return { updateId, resourceIds };
+}
+
+
+function attach_(db, p, id) {
+  const kind = enum_(p.ownerType, Object.keys(RELATIONS), 'ownerType');
+  const owner = find_(db, kind === 'Update' ? 'Update_Log' : kind + '_Master', p.ownerId);
+  const project = find_(db, 'Project_Master', owner.data.Project_ID);
+  const resourceIds = addResource_(db, kind, owner.data[kind + '_ID'], project.data.Project_ID, p.resource, id);
+  return { resourceIds };
+}
+
+function addResource_(db, kind, ownerId, projectId, resource, id) {
+  if (!resource || typeof resource !== 'object' || Array.isArray(resource)) fail_('INVALID_INPUT', '缺少资源对象');
+  const name = str_(resource.Resource_Name, 'Resource_Name', true);
+  const type = enum_(resource.Resource_Type ?? 'Document',
+    ['Presentation', 'Section', 'Spreadsheet', 'Folder', 'Wiki', 'Document', 'WebPage', 'Image'], 'Resource_Type');
+  const relation = enum_(resource.Relation_Type ?? RELATIONS[kind][0], RELATIONS[kind], 'Relation_Type');
+  const notes = str_(resource.Notes, 'Notes', false, 10000);
+  const category = str_(resource.Category, 'Category');
+  const description = str_(resource.Description, 'Description', false, 10000);
+  const link = link_(resource.Link);
+  const folder = link_(resource.Parent_Folder_URL);
+  if (!link && !folder) fail_('INVALID_INPUT', '需要报告或目录链接');
+  const entries = [];
+  if (link) entries.push([link, type, name, 'file']);
+  if (folder && folder !== link) entries.push([folder, 'Folder', name + ' · 所在目录', 'folder']);
+  return entries.map(([url, resourceType, resourceName, suffix]) => {
+    const resources = db.tables.Resource_Master.rows;
+    const existing = resources.find(({ data }) => !archived_(data) && data.Link === url &&
+      data.Resource_Type === resourceType && data.Scope === 'Project' && data.Owner_Project_ID === projectId);
+    const resourceId = existing?.data.Resource_ID || 'R-' + id + '-' + suffix;
+    if (!existing) {
+      const driveId = url.match(/^https:\/\/(?:drive|docs)\.google\.com\/[^?#]*\/(?:d|folders)\/([\w-]+)/)?.[1] || '';
+      append_(db, 'Resource_Master', { Resource_ID: resourceId, Resource_Name: resourceName, Resource_Type: resourceType,
+        Category: category, Description: description, Drive_File_ID: driveId, Link: url, Scope: 'Project',
+        Owner_Project_ID: projectId, ...audit_(db), Is_Archived: false });
+    }
+    const table = kind + '_Resource_Relation';
+    const ownerField = kind + '_ID';
+    if (!db.tables[table].rows.some(({ data }) =>
+      data[ownerField] === ownerId && data.Resource_ID === resourceId && data.Relation_Type === relation)) {
+      append_(db, table, { Relation_ID: 'L-' + id + '-' + suffix, [ownerField]: ownerId, Resource_ID: resourceId,
+        Relation_Type: relation, Notes: notes, Created_At: db.now });
+    }
+    return resourceId;
+  });
+}
+
+function archive_(db, p) {
+  const table = enum_(p.table, ['Project_Master', 'Task_Master', 'DRI_Master', 'Resource_Master'], 'table');
+  const row = find_(db, table, p.recordId, true);
+  if (!archived_(row.data)) {
+    checkRevision_(row, p, table === 'Task_Master');
+    patch_(db, table, row, { Is_Archived: true, ...version_(db, row) });
+  }
+  return { recordId: p.recordId, table };
+}
+
+function projectFolder_(db, id) {
+  const folder = DriveApp.getFolderById(id);
+  const parents = folder.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === db.rootId) return folder;
+  }
+  fail_('INVALID_INPUT', '项目目录须为已配置 Drive 根目录的一级子目录');
+}
+
+function subfolder_(parent, name) {
+  const folders = parent.getFoldersByName(name);
+  if (!folders.hasNext()) return parent.createFolder(name);
+  const folder = folders.next();
+  if (folders.hasNext()) fail_('CONFLICT', 'Drive 中存在同名目录，需先确认目标');
+  return folder;
+}
+
+function image_(db, project, kind, p, day) {
+  if (!p.imageBase64) return link_(p.Image_URL);
+  const data = typeof p.imageBase64 === 'string' &&
+    p.imageBase64.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!data || data[2].length > 7000000 || data[2].length % 4 !== 0) fail_('INVALID_INPUT', '截图须为 JPEG、PNG 或 WebP，且不超过约 5 MB');
+  const bytes = Utilities.base64Decode(data[2]);
+  const signature = bytes.slice(0, 12).map(b => b & 255);
+  const valid = data[1] === 'jpeg' ? signature.slice(0, 3).join() === '255,216,255' :
+    data[1] === 'png' ? signature.slice(0, 8).join() === '137,80,78,71,13,10,26,10' :
+    signature.slice(0, 4).join() === '82,73,70,70' && signature.slice(8, 12).join() === '87,69,66,80';
+  if (!valid) fail_('INVALID_INPUT', '截图内容与声明格式不一致');
+  const stem = str_(p.imageFilename, 'imageFilename', false, 200)
+    .replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 90) || 'Screenshot';
+  const filename = stem + '_' + db.operationKey + '.' + (data[1] === 'jpeg' ? 'jpg' : data[1]);
+  const existingId = project.data.Drive_Root_Folder_ID;
+  const folder = existingId ? projectFolder_(db, existingId) :
+    subfolder_(DriveApp.getFolderById(db.rootId), str_(project.data.Project_Code, 'Project_Code', true));
+  if (!existingId) {
+    if (db.tables.Project_Master.rows.some(row => row !== project && row.data.Drive_Root_Folder_ID === folder.getId())) {
+      fail_('CONFLICT', '该目录已绑定其他项目');
+    }
+    patch_(db, 'Project_Master', project, { Drive_Root_Folder_ID: folder.getId(), Drive_Root_URL: folder.getUrl(), ...version_(db, project) });
+  }
+  let target = subfolder_(subfolder_(folder, '00_PM_Attachments'), kind);
+  if (kind === 'Updates') target = subfolder_(target, day.slice(0, 7));
+  const files = target.getFilesByName(filename);
+  const file = files.hasNext() ? files.next() : target.createFile(Utilities.newBlob(bytes, 'image/' + data[1], filename));
+  return 'https://drive.google.com/file/d/' + file.getId() + '/view';
+}
+
+function find_(db, table, key, allowArchived = false) {
+  const row = db.tables[table].byId.get(str_(key, TABLES[table][0], true));
+  if (!row || (!allowArchived && archived_(row.data))) fail_('NOT_FOUND', '对应记录不存在或已归档');
+  return row;
+}
+
+function append_(db, table, fields) {
+  const { sheetId, headers } = db.tables[table];
+  const values = headers.map(field => {
+    if (table === 'Task_Master' && field === 'DRI_ID') {
+      const formulaValue = '=IF(INDEX(G:G,ROW())="","",IFERROR(XLOOKUP(INDEX(G:G,ROW()),DRI_Master!$B$2:$B,DRI_Master!$A$2:$A,""),""))';
+      return { userEnteredValue: { formulaValue } };
+    }
+    return cell_(field, fields[field]);
+  });
+  db.requests.push({ appendCells: { sheetId, rows: [{ values }], fields: 'userEnteredValue,userEnteredFormat.numberFormat' } });
+}
+
+function patch_(db, table, row, fields) {
+  const { sheetId, headers } = db.tables[table];
+  for (const [field, value] of Object.entries(fields)) {
+    const columnIndex = headers.indexOf(field);
+    const cell = cell_(field, value);
+    db.requests.push({ updateCells: { start: { sheetId, rowIndex: row.index, columnIndex },
+      rows: [{ values: [cell] }], fields: cell.userEnteredFormat ? 'userEnteredValue,userEnteredFormat.numberFormat' : 'userEnteredValue' } });
+  }
+}
+
+function cell_(field, value) {
+  if (value === '' || value === undefined) return {};
+  if (field.endsWith('_Date')) {
+    const serial = Date.parse(value + 'T00:00:00Z') / 86400000 + 25569;
+    return { userEnteredValue: { numberValue: serial }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } };
+  }
+  if (field === 'Progress' || field === 'Progress_After_Update') {
+    return { userEnteredValue: { numberValue: value }, userEnteredFormat: { numberFormat: { type: 'PERCENT', pattern: '0.##%' } } };
+  }
+  if (typeof value === 'number') return { userEnteredValue: { numberValue: value } };
+  if (typeof value === 'boolean') return { userEnteredValue: { boolValue: value } };
+  return { userEnteredValue: { stringValue: value } };
+}
+
+function taskFields_(p) {
+  const fields = {};
+  for (const field of ['Category', 'DRI', 'Collaborators']) if (p[field] !== undefined) fields[field] = str_(p[field], field);
+  for (const field of ['Start_Date', 'Due_Date']) if (p[field] !== undefined) fields[field] = date_(p[field]);
+  if (p.Task_Type !== undefined) fields.Task_Type = enum_(p.Task_Type, ['Action', 'Milestone', 'Deliverable', 'Risk', 'Decision'], 'Task_Type');
+  if (p.Priority !== undefined) fields.Priority = enum_(p.Priority, ['High', 'Medium', 'Low'], 'Priority');
+  if (p.Status !== undefined) fields.Status = enum_(p.Status, STATUSES, 'Status');
+  if (p.Progress !== undefined) fields.Progress = progress_(p.Progress);
+  if (p.Sort_Order !== undefined) {
+    if (!Number.isSafeInteger(p.Sort_Order) || p.Sort_Order < 0) fail_('INVALID_INPUT', 'Sort_Order 须为非负整数');
+    fields.Sort_Order = p.Sort_Order;
+  }
+  return fields;
+}
+
+function checkTaskDates_(fields) {
+  if (fields.Start_Date && fields.Due_Date && fields.Start_Date > fields.Due_Date) {
+    fail_('INVALID_INPUT', '截止日期不得早于开始日期');
+  }
+}
+
+function applyStatus_(fields, old, day) {
+  const status = fields.Status ?? old.Status;
+  if (status === 'Done' && (fields.Status !== undefined || fields.Progress !== undefined)) {
+    fields.Progress = 1;
+    if (!old.Completion_Date) fields.Completion_Date = day;
+  } else if (old.Status === 'Done' && fields.Status !== undefined) {
+    fields.Completion_Date = '';
+    if (fields.Progress === undefined) fields.Progress = 0;
+  }
+}
+
+function audit_(db) {
+  return { Created_At: db.now, Created_By: ACTOR, Updated_At: db.now, Updated_By: ACTOR, Record_Version: 1 };
+}
+
+function version_(db, row) {
+  return { Updated_At: db.now, Updated_By: ACTOR, Record_Version: Number(row.data.Record_Version || 0) + 1 };
+}
+
+function revision_(row) {
+  // DRI_ID is a derived lookup and is never written by a task edit.
+  const { DRI_ID, ...data } = row.data;
+  return hash_(canonical_(data));
+}
+
+function checkRevision_(row, p, checkSnapshot = true) {
+  if (!Number.isSafeInteger(p.expectedVersion) || p.expectedVersion !== Number(row.data.Record_Version || 0) ||
+      (checkSnapshot && p.expectedRevision !== revision_(row))) {
+    fail_('VERSION_CONFLICT', '记录有改动，请刷新并核对后再试');
+  }
+}
+
+function archived_(row) {
+  return row?.Is_Archived === true || String(row?.Is_Archived).trim().toUpperCase() === 'TRUE';
+}
+
+function str_(value, field, required = false, max = 1000) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if ((value != null && typeof value !== 'string') || text.length > max || (required && !text)) {
+    fail_('INVALID_INPUT', field + ' 格式无效或为空');
+  }
+  return text;
+}
+
+function enum_(value, options, field) {
+  if (!options.includes(value)) fail_('INVALID_INPUT', field + ' 不在允许范围内');
+  return value;
+}
+
+function bool_(value, field) {
+  if (typeof value !== 'boolean') fail_('INVALID_INPUT', field + ' 须为布尔值');
+  return value;
+}
+
+function date_(value) {
+  const day = str_(value, '日期', false, 10);
+  if (!day) return '';
+  const parsed = new Date(day + 'T00:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== day) fail_('INVALID_INPUT', '日期须为有效的 YYYY-MM-DD');
+  return day;
+}
+
+function link_(value) {
+  const url = str_(value, '链接', false, 3000);
+  if (url && !/^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s\\]*)?$/i.test(url)) fail_('INVALID_INPUT', '链接须为有效的 HTTP(S) 地址');
+  return url;
+}
+
+function progress_(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) fail_('INVALID_INPUT', '进度须为 0–100 的数值');
+  return value > 1 ? value / 100 : value;
+}
+
+function hash_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
+    .map(byte => (byte & 255).toString(16).padStart(2, '0')).join('');
+}
+
+function equalDigest_(a, b) {
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function canonical_(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonical_).join(',') + ']';
+  if (!value || typeof value !== 'object') return JSON.stringify(value);
+  return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical_(value[key])).join(',') + '}';
+}
+
+function fail_(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  throw error;
+}
+
+function json_(value) {
+  return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
+

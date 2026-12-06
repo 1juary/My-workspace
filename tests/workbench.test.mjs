@@ -1,0 +1,82 @@
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mockSnapshot, applyMockWrite } from '../src/mock.js';
+import { dataModel, riskRows, reportSnapshot, timelineEvents, driLoads } from '../src/model.js';
+import { shareUrl, parseReport } from '../src/share.js';
+import { createMarkdown, createWorkbook } from '../src/export.js';
+import { calendarEvents } from '../src/views/timelineView.js';
+import { driveImage } from '../src/attachments.js';
+
+test('dashboard and share snapshot include published prose only and scoped project counts', () => {
+  const snapshot = mockSnapshot();
+  const model = dataModel(snapshot.data, 'MOCK-P01');
+  const report = reportSnapshot(model, '2026-12-06');
+  assert.equal(report.projects.length, 1);
+  assert.equal(report.metrics[1], 1);
+  assert.equal(report.updates[0][3], '完成样机检查项初审');
+  const url = new URL(shareUrl(report, 'https://example.com/repo/index.html#boss'));
+  assert.equal(url.pathname, '/repo/report.html');
+  assert.deepEqual(parseReport(url.hash), report);
+  assert.doesNotMatch(JSON.stringify(report), /供应商待确认|Image_URL|Task_ID|DRI_ID/);
+  assert.throws(() => parseReport('#v1.Zm9v'));
+  assert.throws(() => shareUrl({ ...report, updates: [['x'.repeat(17000)]] }, url));
+});
+
+test('risk flow uses latest project-level transition and links task signals', () => {
+  const snapshot = mockSnapshot();
+  for (const [Update_ID, Update_Date, Status_After_Update] of [
+    ['p1', '2026-12-01', 'Blocked'], ['p2', '2026-12-02', 'Done']
+  ]) snapshot.data.Update_Log.push({ Update_ID, Update_Date, Project_ID: 'MOCK-P02', Task_ID: '',
+    Update_Type: 'Risk', Fact: '通用风险', Status_After_Update, Publish_Status: 'Draft' });
+  const rows = riskRows(dataModel(snapshot.data, 'MOCK-P02'));
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find(row => !row.task).status, 'Done');
+  assert.equal(rows.find(row => row.task).type, 'Blocker');
+});
+
+test('timeline distinguishes done, overdue and milestone and adapts for Calendar', () => {
+  const snapshot = mockSnapshot();
+  for (const task of snapshot.data.Task_Master) task.Due_Date = '2026-12-01';
+  const model = dataModel(snapshot.data);
+  const events = timelineEvents(model, '2026-12-06');
+  assert.equal(events.find(event => event.task.Task_ID === 'MOCK-T03').overdue, false);
+  assert.equal(events.find(event => event.task.Task_ID === 'MOCK-T01').kind, '里程碑');
+  assert.equal(events.find(event => event.task.Task_ID === 'MOCK-T02').overdue, true);
+  assert.deepEqual(calendarEvents(events)[0].start, { date: '2026-12-01' });
+  assert.equal(driLoads(model).find(row => row.DRI_Name === '验证小组').counts.Done, 1);
+});
+
+test('mock update appends history, updates task state and creates report and directory relations', () => {
+  const snapshot = mockSnapshot();
+  applyMockWrite(snapshot, 'createUpdate', { Task_ID: 'MOCK-T02', Project_ID: 'MOCK-P02',
+    Fact: '已完成', Status_After_Update: 'Done', Publish_Status: 'Published',
+    attachedResource: { Resource_Name: '报告', Resource_Type: 'Document', Link: 'https://example.com/report',
+      Parent_Folder_URL: 'https://example.com/folder', Relation_Type: 'Evidence' } });
+  const task = snapshot.data.Task_Master[1];
+  assert.equal(task.Record_Version, 2);
+  assert.equal(task.Progress, 1);
+  assert.equal(snapshot.data.Update_Log.length, 3);
+  const updateId = snapshot.data.Update_Log.at(-1).Update_ID;
+  const resources = dataModel(snapshot.data, 'MOCK-P02').related('Update', updateId);
+  assert.deepEqual(resources.map(row => row.Resource_Type), ['Document', 'Folder']);
+});
+
+test('Markdown and Excel render the same whitelisted cells', () => {
+  const report = reportSnapshot(dataModel(mockSnapshot().data), '2026-12-06');
+  report.risks[0][3] = '风险 | 已公开\n第二行';
+  const md = createMarkdown(report);
+  assert.ok(md.includes('风险 \\| 已公开 第二行'));
+  assert.doesNotMatch(md, /供应商待确认到货时间/);
+  const xlsx = { utils: { book_new: () => [], aoa_to_sheet: rows => ({ rows }),
+    book_append_sheet: (book, sheet, name) => book.push([name, sheet.rows]) } };
+  const book = createWorkbook(xlsx, report);
+  assert.equal(book.length, 4);
+  assert.equal(book[2][1][1][3], report.risks[0][3]);
+});
+
+test('screenshot previews reject script URLs and translate Drive file links', () => {
+  assert.equal(driveImage('javascript:alert(1)'), '');
+  assert.equal(driveImage('https://drive.google.com/file/d/mock_id/view'), 'https://drive.google.com/thumbnail?id=mock_id&sz=w420');
+});
+

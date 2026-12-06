@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.clasprc.json
+.clasp.json
+.local/
+exports/
+/Gemini*.md
+/Google Apps Script *.md
+/personal_pm_workbench.md

@@ -1,0 +1,22 @@
+export const TABLE_NAMES = Object.freeze([
+  'Project_Master', 'Task_Master', 'Update_Log', 'DRI_Master', 'Resource_Master',
+  'Project_Resource_Relation', 'Task_Resource_Relation', 'Update_Resource_Relation'
+]);
+
+export const WRITE_ACTIONS = Object.freeze([
+  'registerProject', 'createTask', 'updateTask', 'createUpdate', 'attachResource', 'archiveRecord'
+]);
+
+export function validateBootstrap(result) {
+  if (result.schemaVersion !== '1.2' || !result.taskRevisions ||
+      typeof result.taskRevisions !== 'object' || Array.isArray(result.taskRevisions) ||
+      !TABLE_NAMES.every(name => Array.isArray(result.data?.[name]))) {
+    throw new Error('服务端未返回完整的 Schema V1.2 数据');
+  }
+  return { data: result.data, taskRevisions: result.taskRevisions };
+}
+
+export function isArchived(record) {
+  return String(record.Is_Archived).trim().toLowerCase() === 'true';
+}
+

@@ -1,0 +1,176 @@
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+function harness() {
+  const sheets = new Map();
+  const metadata = new Map();
+  const cache = new Map();
+  const batches = [];
+  const folders = new Map();
+  let rejectBatch = false;
+  const iterator = items => {
+    let index = 0;
+    return { hasNext: () => index < items.length, next: () => items[index++] };
+  };
+  function folder(name, parent) {
+    const id = 'folder-' + folders.size;
+    const children = [];
+    const files = new Map();
+    const result = {
+      getId: () => id, getName: () => name, getUrl: () => 'https://drive.google.com/drive/folders/' + id,
+      getParents: () => iterator(parent ? [parent] : []), getFolders: () => iterator(children),
+      getFoldersByName: value => iterator(children.filter(child => child.getName() === value)),
+      createFolder: value => { const child = folder(value, result); children.push(child); return child; },
+      getFilesByName: value => iterator(files.has(value) ? [files.get(value)] : []),
+      createFile: blob => {
+        const file = { getId: () => 'image-' + files.size };
+        files.set(blob.name, file);
+        return file;
+      },
+      fileCount: () => files.size
+    };
+    folders.set(id, result);
+    return result;
+  }
+  const root = folder('Mock root');
+  const projectFolder = root.createFolder('Mock Alpha');
+  root.createFolder('Shared reference');
+  const config = { API_TOKEN: 'local-test-only', SPREADSHEET_ID: 'mock-sheet', DRIVE_ROOT_FOLDER_ID: root.getId() };
+  const context = vm.createContext({
+    console: { error() {} },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: text => ({ setMimeType: () => JSON.parse(text) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => config[key] }) },
+    CacheService: { getScriptCache: () => ({ get: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (algorithm, value) => [...createHash(algorithm).update(value).digest()],
+      formatDate: () => '2026-12-06', base64Decode: input => [...Buffer.from(input, 'base64')],
+      newBlob: (data, mime, name) => ({ data, mime, name })
+    },
+    DriveApp: { getFolderById: id => folders.get(id) },
+    SpreadsheetApp: { openById: () => ({
+      getSpreadsheetTimeZone: () => 'America/Los_Angeles',
+      getSheetByName: name => sheets.get(name)?.sheet,
+      createDeveloperMetadataFinder: () => ({ withKey: key => ({
+        find: () => metadata.has(key) ? [{ getValue: () => metadata.get(key) }] : []
+      }) })
+    }) },
+    Sheets: { Spreadsheets: { batchUpdate: ({ requests }) => {
+      if (rejectBatch) { rejectBatch = false; throw new Error('Injected Sheets failure'); }
+      batches.push(requests);
+      const byId = id => [...sheets.values()].find(value => value.sheet.getSheetId() === id);
+      const value = cell => Object.values(cell.userEnteredValue ?? {})[0] ?? '';
+      for (const request of requests) {
+        if (request.appendCells) {
+          const append = request.appendCells;
+          byId(append.sheetId).values.push(append.rows[0].values.map(value));
+        } else if (request.updateCells) {
+          const patch = request.updateCells;
+          const start = patch.start;
+          byId(start.sheetId).values[start.rowIndex][start.columnIndex] = value(patch.rows[0].values[0]);
+        } else {
+          const receipt = request.createDeveloperMetadata.developerMetadata;
+          metadata.set(receipt.metadataKey, receipt.metadataValue);
+        }
+      }
+    } } }
+  });
+  vm.runInContext(readFileSync(new URL('../gas/Code.gs', import.meta.url), 'utf8'), context);
+  const schema = vm.runInContext('TABLES', context);
+  for (const [name, fields] of Object.entries(schema)) {
+    const values = [[...fields]];
+    const id = sheets.size + 1;
+    sheets.set(name, { values, sheet: {
+      getSheetId: () => id, getLastColumn: () => values[0].length, getLastRow: () => values.length,
+      getRange: () => ({ getValues: () => values.map(row => [...row]) })
+    } });
+  }
+  const rows = table => sheets.get(table).values;
+  const seed = (table, data) => rows(table).push(schema[table].map(field => data[field] ?? ''));
+  seed('Project_Master', { Project_ID: 'P001', Project_Code: 'Mock Alpha', Drive_Root_Folder_ID: projectFolder.getId(), Record_Version: 1 });
+  let seq = 0;
+  const uuid = () => '11111111-1111-4111-8111-' + String(++seq).padStart(12, '0');
+  const call = (action, payload = {}, id = uuid(), options = {}) => context.doPost({ postData: { contents: JSON.stringify({
+    token: config.API_TOKEN, action, client_request_id: id, payload, ...options
+  }) } });
+  return { call, seed, rows, uuid, batches, cache, folders, projectFolder, reject: () => { rejectBatch = true; } };
+}
+
+test('auth, configuration, exact headers, and scan without writes', () => {
+  const h = harness();
+  assert.equal(h.call('getBootstrapData', {}, h.uuid(), { token: 'bad' }).code, 'UNAUTHORIZED');
+  assert.equal(h.call('getBootstrapData', {}, h.uuid(), { spreadsheetId: 'other' }).code, 'TARGET_MISMATCH');
+  assert.equal(Object.keys(h.call('getBootstrapData').data).length, 8);
+  assert.equal(h.call('scanDriveProjects').discoveredNew.length, 1);
+  assert.equal(h.batches.length, 0);
+  h.rows('Task_Master')[0][1] = 'Wrong';
+  assert.equal(h.call('getBootstrapData').code, 'SCHEMA_MISMATCH');
+});
+
+test('creation validates input and writes a typed task with a lookup formula', () => {
+  const h = harness();
+  assert.equal(h.call('createTask', { Project_ID: 'P001', Task_Name: 'Bad', Due_Date: '2026-02-30' }).code, 'INVALID_INPUT');
+  assert.equal(h.call('createTask', { Project_ID: 'missing', Task_Name: 'Bad' }).code, 'NOT_FOUND');
+  const result = h.call('createTask', { Project_ID: 'P001', Task_Name: '=literal', Progress: 75 });
+  assert.equal(result.ok, true);
+  assert.match(h.rows('Task_Master')[1][21], /XLOOKUP/);
+  assert.equal(h.rows('Task_Master')[1][11], 0.75);
+  const request = h.batches[0][0].appendCells;
+  assert.equal(request.rows[0].values[4].userEnteredValue.stringValue, '=literal');
+});
+
+test('dynamic update, resources and task status commit together and survive cache eviction', () => {
+  const h = harness();
+  const task = h.call('createTask', { Project_ID: 'P001', Task_Name: 'Test' });
+  const snapshot = h.call('getBootstrapData');
+  const id = h.uuid();
+  const payload = { Project_ID: 'P001', Task_ID: task.taskId, Fact: 'Ready', Status_After_Update: 'Done',
+    expectedVersion: 1, expectedRevision: snapshot.taskRevisions[task.taskId], attachedResource: {
+      Resource_Name: 'Report', Link: 'https://example.com/report', Parent_Folder_URL: 'https://example.com/folder', Relation_Type: 'Evidence'
+    } };
+  h.reject();
+  assert.equal(h.call('createUpdate', payload, id).code, 'SERVICE_ERROR');
+  assert.equal(h.rows('Update_Log').length, 1);
+  assert.equal(h.call('createUpdate', payload, id).ok, true);
+  h.cache.clear();
+  assert.equal(h.call('createUpdate', payload, id).deduplicated, true);
+  assert.equal(h.call('createUpdate', { ...payload, Fact: 'Changed' }, id).code, 'REQUEST_CONFLICT');
+  assert.equal(h.rows('Task_Master')[1][11], 1);
+  assert.equal(h.rows('Task_Master')[1][18], 2);
+  assert.equal(h.rows('Update_Log').length, 2);
+  assert.equal(h.rows('Resource_Master').length, 3);
+  assert.equal(h.rows('Update_Resource_Relation').length, 3);
+});
+
+test('manual edit conflicts with cached revision and soft archive preserves the row', () => {
+  const h = harness();
+  const task = h.call('createTask', { Project_ID: 'P001', Task_Name: 'Test' });
+  const before = h.call('getBootstrapData');
+  h.rows('Task_Master')[1][4] = 'Edited in Sheets';
+  assert.equal(h.call('updateTask', { Task_ID: task.taskId, Status: 'Blocked', expectedVersion: 1,
+    expectedRevision: before.taskRevisions[task.taskId] }).code, 'VERSION_CONFLICT');
+  const after = h.call('getBootstrapData');
+  assert.equal(h.call('archiveRecord', { table: 'Task_Master', recordId: task.taskId, expectedVersion: 1,
+    expectedRevision: after.taskRevisions[task.taskId] }).ok, true);
+  assert.equal(h.rows('Task_Master')[1][19], true);
+});
+
+test('Drive image is created lazily and reused when the Sheets write fails', () => {
+  const h = harness();
+  const id = h.uuid();
+  const payload = { Project_ID: 'P001', Fact: 'Image',
+    imageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ZkAAAAASUVORK5CYII=' };
+  h.reject();
+  assert.equal(h.call('createUpdate', payload, id).code, 'SERVICE_ERROR');
+  assert.equal(h.call('createUpdate', payload, id).ok, true);
+  const targets = [...h.folders.values()].filter(folder => folder.getName() === '2026-12');
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].fileCount(), 1);
+  assert.match(h.rows('Update_Log')[1][15], /^https:\/\/drive\.google\.com\/file\/d\//);
+});
+

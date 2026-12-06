@@ -1,0 +1,238 @@
+import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent } from './model.js';
+import { imagePicker } from './attachments.js';
+import { button, el, field } from './ui.js';
+
+const selectStatus = STATUS.map(status => [status, STATUS_LABEL[status]]);
+const none = (text = '请选择') => ['', text];
+const priorities = ['High', 'Medium', 'Low'];
+const projectStatus = ['正常', '风险', '延期', '暂停', '关闭'];
+const schemaName = { Project: 'registerProject', Task: 'createTask', Update: 'createUpdate' };
+
+function resourceFields(kind, required = false) {
+  const group = el('fieldset', '', 'form-grid resource-fields');
+  group.append(el('legend', required ? '关联资源' : '报告与目录链接'));
+  const fields = [
+    field('资源名称', 'Resource_Name', { required, maxLength: 1000 }),
+    field('资源类型', 'Resource_Type', { choices: RESOURCE_TYPES, value: 'Document' }),
+    field('报告文件 URL', 'Link', { type: 'url' }),
+    field('所在目录 URL', 'Parent_Folder_URL', { type: 'url' }),
+    field('关联类型', 'Relation_Type', { choices: RELATION_TYPES[kind], value: RELATION_TYPES[kind][0] })
+  ];
+  group.append(...fields.map(control => control.wrapper));
+  function read(data) {
+    const report = String(data.get('Link') || '').trim();
+    const folder = String(data.get('Parent_Folder_URL') || '').trim();
+    const name = String(data.get('Resource_Name') || '').trim();
+    if (!report && !folder && !required && !name) return undefined;
+    if (!report && !folder) throw new Error('请填写报告文件或所在目录链接');
+    if (!name) throw new Error('请填写资源名称');
+    for (const value of [report, folder].filter(Boolean)) {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('报告与目录需要 HTTP(S) 链接');
+    }
+    return { Resource_Name: name, Resource_Type: data.get('Resource_Type'), Relation_Type: data.get('Relation_Type'),
+      Link: report, Parent_Folder_URL: folder };
+  }
+  return { group, read };
+}
+
+function submitForm(form, caption, submit) {
+  const error = el('p', '', 'error');
+  error.setAttribute('role', 'alert');
+  const send = el('button', caption, 'primary');
+  send.type = 'submit';
+  const actions = el('div', '', 'dialog-actions');
+  actions.append(send);
+  form.append(error, actions);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true;
+    error.textContent = '';
+    try { await submit(new FormData(form)); }
+    catch (errorValue) { error.textContent = errorValue.message || '保存失败'; }
+    finally { send.disabled = false; }
+  });
+}
+
+export function attachForm(kind, id, submit) {
+  const form = el('form');
+  const fields = resourceFields(kind, true);
+  form.append(fields.group);
+  submitForm(form, '保存资源', data => submit('attachResource', {
+    ownerType: kind, ownerId: id, resource: fields.read(data)
+  }));
+  return form;
+}
+
+export function captureForm(ctx, kind, options = {}) {
+  const { model, snapshot, submit } = ctx;
+  const { task, projectId, risk, folder, projectCode, editing = false, defaultImage, onSaved = () => {} } = options;
+  const form = el('form', '', 'capture-form');
+  const fields = el('div', '', 'form-grid');
+  const values = [];
+  const add = (label, name, config) => {
+    values.push(name);
+    const control = field(label, name, config);
+    fields.append(control.wrapper);
+    return control.input;
+  };
+  let project;
+  let taskSelect;
+  let parentSelect;
+  let status;
+  let progress;
+  let appliedStatus = 'Not Started';
+  const originalStatus = task?.Status || '';
+  if (kind !== 'Project') {
+    project = add('项目', 'Project_ID', { required: true, choices: [none(), ...model.allProjects.map(row => [row.Project_ID, row.Project_Code + ' · ' + row.Project_Name])],
+      value: task?.Project_ID || projectId || ctx.scope || (model.allProjects.length === 1 ? model.allProjects[0].Project_ID : '') });
+    if (task || risk?.flow) project.disabled = true;
+  }
+  if (kind === 'Project') {
+    add('项目代号', 'Project_Code', { required: true, maxLength: 120, value: projectCode || '' });
+    if (folder) fields.append(el('p', 'Drive 目录 · ' + folder.folderName, 'muted'));
+    add('项目名称', 'Project_Name', { maxLength: 1000 });
+    add('客户', 'Customer', { maxLength: 1000 });
+    add('项目负责人', 'Project_Owner', { maxLength: 1000 });
+    add('项目阶段', 'Project_Phase', { maxLength: 1000 });
+    add('项目状态', 'Project_Status', { choices: projectStatus, value: '正常' });
+    add('计划开始', 'Planned_Start_Date', { type: 'date' });
+    add('目标日期', 'Target_Date', { type: 'date' });
+  } else if (kind === 'Task') {
+    add('任务名称', 'Task_Name', { required: true, value: task?.Task_Name, maxLength: 1000 });
+    add('类型', 'Task_Type', { choices: TASK_TYPES, value: task?.Task_Type || 'Action' });
+    if (!editing) parentSelect = add('父任务', 'Parent_Task_ID', { choices: [none('无')] });
+    add('分类', 'Category', { value: task?.Category || '', maxLength: 1000 });
+    const dri = add('DRI', 'DRI', { value: task?.DRI || '', maxLength: 1000 });
+    const list = el('datalist');
+    list.id = 'dri-options-' + crypto.randomUUID();
+    for (const person of model.people) {
+      const option = el('option');
+      option.value = person.DRI_Name;
+      list.append(option);
+    }
+    form.append(list);
+    dri.setAttribute('list', list.id);
+    add('协作者', 'Collaborators', { value: task?.Collaborators || '', maxLength: 1000 });
+    add('优先级', 'Priority', { choices: priorities, value: task?.Priority || 'Medium' });
+    add('开始日期', 'Start_Date', { type: 'date', value: task?.Start_Date || '' });
+    add('截止日期', 'Due_Date', { type: 'date', value: task?.Due_Date || '' });
+    status = add('状态', 'Status', { choices: selectStatus, value: originalStatus || 'Not Started' });
+    progress = add('进度（%）', 'Progress', { type: 'number', min: 0, max: 100, step: 'any', value: percent(task?.Progress) });
+  } else {
+    taskSelect = add('关联任务', 'Task_ID', { choices: [none('项目级动态')] });
+    if (task || risk?.flow) taskSelect.disabled = true;
+    const kindField = add('动态类型', 'Update_Type', { choices: UPDATE_TYPES, value: risk?.type || 'Progress' });
+    if (risk) kindField.disabled = true;
+    add('日期', 'Update_Date', { required: true, type: 'date', value: today() });
+    const fact = add('事实', 'Fact', { type: 'textarea', required: true, maxLength: 10000, value: risk?.fact || '' });
+    if (risk?.flow && !task) fact.readOnly = true;
+    add('影响', 'Impact', { type: 'textarea', value: risk?.impact || '', maxLength: 10000 });
+    add('下一步', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
+    status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
+    progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
+    add('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: 'Draft' });
+    add('管理层关注', 'Boss_Attention', { type: 'checkbox' });
+  }
+  function setTaskChoices() {
+    const control = taskSelect || parentSelect;
+    if (!control) return;
+    const candidates = [...model.allTasks.values()].filter(row => row.Project_ID === project.value);
+    control.replaceChildren(new Option(taskSelect ? '项目级动态' : '无', ''),
+      ...candidates.map(row => new Option(row.Task_Name, row.Task_ID)));
+    if (task) control.value = task.Task_ID;
+  }
+  project?.addEventListener('change', setTaskChoices);
+  setTaskChoices();
+  status?.addEventListener('change', () => {
+    if (status.value === 'Done') { progress.value = 100; progress.readOnly = true; }
+    else {
+      if (appliedStatus === 'Done') progress.value = kind === 'Task' ? 0 : '';
+      progress.readOnly = false;
+    }
+    appliedStatus = status.value;
+  });
+  if (status) {
+    appliedStatus = status.value;
+    if (status.value === 'Done') { progress.value = 100; progress.readOnly = true; }
+  }
+  const image = kind === 'Project' ? null : imagePicker();
+  form.acceptImage = file => image?.accept(file);
+  if (image && defaultImage) void image.accept(defaultImage);
+  if (image) {
+    const destination = el('p', '', 'muted');
+    const updateDate = fields.querySelector('[name=Update_Date]');
+    function showDestination() {
+      const code = model.projectById.get(project.value)?.Project_Code;
+      const month = (updateDate?.value || today()).slice(0, 7);
+      destination.textContent = code ? code + '/00_PM_Attachments/' + (kind === 'Task' ? 'Tasks' : 'Updates/' + month) : '选择项目后显示图片保存路径';
+    }
+    project.addEventListener('change', showDestination);
+    updateDate?.addEventListener('change', showDestination);
+    showDestination();
+    image.zone.prepend(destination);
+    form.addEventListener('paste', event => {
+      const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith('image/'));
+      if (file) { event.preventDefault(); event.stopPropagation(); void image.accept(file); }
+    });
+  }
+  const resources = resourceFields(kind);
+  form.append(fields);
+  if (image) form.append(image.zone);
+  form.append(resources.group);
+  submitForm(form, '保存', async data => {
+    const payload = {};
+    for (const name of values) {
+      const value = data.get(name);
+      if (value !== null) payload[name] = typeof value === 'string' ? value.trim() : value;
+    }
+    if (kind === 'Project' && (!payload.Project_Code || /^[._]/.test(payload.Project_Code) ||
+        /[\\/]/.test(payload.Project_Code) || payload.Project_Code === '00_PM_Attachments')) {
+      throw new Error('请输入可用作目录名称的项目代号');
+    }
+    if (folder) payload.Drive_Root_Folder_ID = folder.folderId;
+    if (project) payload.Project_ID = project.value;
+    if (kind === 'Update') {
+      payload.Task_ID = taskSelect.value;
+      payload.Update_Type = risk?.type || payload.Update_Type;
+      payload.Boss_Attention = data.has('Boss_Attention');
+      if (!payload.Fact) throw new Error('请填写事实');
+      if (risk?.flow && !payload.Status_After_Update) throw new Error('请选择流转后的状态');
+    }
+    if (kind === 'Task') {
+      if (!payload.Task_Name) throw new Error('请填写任务名称');
+      if (payload.Start_Date && payload.Due_Date && payload.Start_Date > payload.Due_Date) throw new Error('截止日期不得早于开始日期');
+      if (editing) {
+        delete payload.Project_ID;
+        payload.Task_ID = task.Task_ID;
+      }
+    }
+    for (const key of ['Progress', 'Progress_After_Update']) {
+      if (payload[key] === '') delete payload[key];
+      else if (payload[key] !== undefined) payload[key] = Number(payload[key]) / 100;
+    }
+    const linked = editing ? task : model.allTasks.get(payload.Task_ID);
+    if (linked && (editing || payload.Status_After_Update || payload.Progress_After_Update !== undefined)) {
+      payload.expectedVersion = Number(linked.Record_Version || 0);
+      payload.expectedRevision = snapshot.taskRevisions[linked.Task_ID];
+    }
+    Object.assign(payload, image?.read());
+    const attached = resources.read(data);
+    if (attached) payload.attachedResource = attached;
+    await submit(editing ? 'updateTask' : schemaName[kind], payload);
+    onSaved();
+  });
+  return form;
+}
+
+export function tabs(items, selected, onChange) {
+  const group = el('div', '', 'actions tabs');
+  for (const [id, label] of items) {
+    const control = button(label, () => onChange(id));
+    control.setAttribute('aria-pressed', String(id === selected));
+    group.append(control);
+  }
+  return group;
+}
+

@@ -1,0 +1,114 @@
+import { STATUS, STATUS_LABEL, TASK_TYPES, isOverdue, percent } from '../model.js';
+import { imagePreview } from '../attachments.js';
+import { tabs } from '../forms.js';
+import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
+
+export function taskStatus(task) {
+  const tone = task.Status === 'Done' ? 'good' : task.Status === 'Blocked' ? 'risk' : task.Status === 'In Progress' ? 'info' : '';
+  return badge(STATUS_LABEL[task.Status] || task.Status, tone);
+}
+
+function dateCell(task) {
+  return isOverdue(task) ? badge(task.Due_Date, 'risk') : task.Due_Date;
+}
+
+export function renderRecords(ctx) {
+  const { model } = ctx;
+  const state = ctx.state.records ||= { mode: 'table', status: '', type: '', dri: '', category: '', query: '' };
+  const content = el('div', '', 'view-stack');
+  const results = el('div');
+  const header = el('div', '', 'filters');
+  const count = el('p', '', 'muted');
+  count.setAttribute('role', 'status');
+  function selector(label, key, options) {
+    return dropdown(label, [['', '全部'], ...options], value => { state[key] = value; draw(); }, state[key]);
+  }
+  const search = field('搜索任务', '', { type: 'search', value: state.query });
+  search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
+  const switcher = el('div');
+  function draw() {
+    const query = state.query.trim().toLowerCase();
+    const rows = model.tasks.filter(task =>
+      (!state.status || state.status === task.Status) &&
+      (!state.type || state.type === task.Task_Type) &&
+      (!state.category || state.category === task.Category) &&
+      (!state.dri || state.dri === task.DRI) &&
+      (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
+      .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
+    count.textContent = rows.length + ' 条任务';
+    clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; draw(); })]);
+    if (state.mode === 'table') {
+      results.replaceChildren(panel('', [table(['任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期'], rows.map(task => [
+        button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'text-button'),
+        model.projectById.get(task.Project_ID)?.Project_Code, [task.Task_Type, task.Category].filter(Boolean).join(' / '),
+        task.DRI, taskStatus(task), percent(task.Progress) + '%', dateCell(task)
+      ]))]));
+      return;
+    }
+    const board = el('div', '', 'kanban');
+    const statuses = unique([...STATUS, ...rows.map(row => row.Status)]);
+    for (const status of [...STATUS, ...statuses.filter(status => !STATUS.includes(status))]) {
+      const tasks = rows.filter(task => task.Status === status);
+      const lane = panel((STATUS_LABEL[status] || status) + ' · ' + tasks.length);
+      lane.classList.add('lane');
+      for (const task of tasks) {
+        const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'kanban-card');
+        card.append(el('span', [model.projectById.get(task.Project_ID)?.Project_Code, task.DRI,
+          percent(task.Progress) + '%', task.Due_Date].filter(Boolean).join(' · '), 'muted'));
+        if (isOverdue(task)) card.dataset.overdue = 'true';
+        lane.append(card);
+      }
+      board.append(lane);
+    }
+    results.replaceChildren(board);
+  }
+  header.append(search.wrapper,
+    selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])),
+    selector('类型', 'type', TASK_TYPES),
+    selector('分类', 'category', unique(model.tasks.map(row => row.Category))),
+    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI))));
+  content.append(heading('项目记录', [button('新建任务', () => ctx.openCapture('Task'), 'primary')]), switcher, header, count, results);
+  if (ctx.scope) {
+    const project = model.projectById.get(ctx.scope);
+    if (project) content.append(panel('项目资源', [
+      resourceList(model.related('Project', ctx.scope)), button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))
+    ]));
+  }
+  draw();
+  return { content };
+}
+
+export function taskDetails(ctx, task) {
+  const { model } = ctx;
+  const body = el('div', '', 'view-stack');
+  const actions = el('div', '', 'actions');
+  actions.append(button('追加动态', () => ctx.openCapture('Update', { task }), 'primary'),
+    button('编辑任务', () => ctx.openCapture('Task', { task, editing: true })),
+    button('挂接报告', () => ctx.openAttach('Task', task.Task_ID)));
+  const info = el('dl', '', 'task-meta');
+  for (const [label, value] of [
+    ['项目', model.projectById.get(task.Project_ID)?.Project_Name], ['状态', STATUS_LABEL[task.Status] || task.Status],
+    ['进度', percent(task.Progress) + '%'], ['DRI', task.DRI], ['优先级', task.Priority],
+    ['截止日期', task.Due_Date], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
+  ]) { info.append(el('dt', label), el('dd', value || '—')); }
+  body.append(actions, info);
+  if (task.Image_URL) body.append(imagePreview(task.Image_URL));
+  body.append(panel('关联资源', [resourceList(model.related('Task', task.Task_ID))]));
+  const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
+  const list = el('div', '', 'view-stack');
+  for (const update of history) {
+    const entry = el('article', '', 'update-entry');
+    entry.append(el('p', [update.Update_Date, update.Update_Type, update.Publish_Status].filter(Boolean).join(' · '), 'muted'),
+      el('h3', update.Fact || '动态'));
+    if (update.Impact) entry.append(el('p', '影响 · ' + update.Impact));
+    if (update.Next_Step) entry.append(el('p', '下一步 · ' + update.Next_Step));
+    if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图'));
+    const resources = model.related('Update', update.Update_ID);
+    if (resources.length) entry.append(resourceList(resources));
+    entry.append(button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'text-button'));
+    list.append(entry);
+  }
+  body.append(panel('动态记录', history.length ? [list] : [el('p', '暂无动态', 'muted')]));
+  return body;
+}
+

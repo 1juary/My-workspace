@@ -1,0 +1,96 @@
+import { COLORS, STATUS, STATUS_LABEL, activeLoad, driLoads, reportSnapshot, yes } from '../model.js';
+import { METRICS, PROJECT_HEADERS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
+import { shareUrl } from '../share.js';
+import { badge, button, dialog, el, heading, panel, table } from '../ui.js';
+
+export function reportCards(report) {
+  const grid = el('div', '', 'metrics');
+  METRICS.forEach((label, index) => {
+    const card = el('div', '', 'metric');
+    card.append(el('span', label), el('strong', String(report.metrics[index])));
+    grid.append(card);
+  });
+  return grid;
+}
+
+export function reportSections(report) {
+  const projects = report.projects.map((row) => {
+    const [code, name, phase, status, date, count, done, late] = row;
+    const completion = el('div', '', 'health');
+    const bar = el('progress');
+    bar.max = Math.max(count, 1);
+    bar.value = done;
+    bar.setAttribute('aria-label', '已完成任务');
+    completion.append(bar, el('span', done + ' / ' + count, 'mono'));
+    return [code, name, phase, badge(status, status === '正常' ? 'good' : ['风险', '延期'].includes(status) ? 'risk' : ''),
+      date, completion, late];
+  });
+  return [
+    reportCards(report),
+    panel('项目健康度', [table([...PROJECT_HEADERS.slice(0, 5), '已完成 / 任务数', '已逾期'], projects)]),
+    panel('管理层风险雷达', [table(UPDATE_HEADERS, report.risks, '暂无已发布的管理层关注事项')]),
+    panel('已发布动态', [table(UPDATE_HEADERS, report.updates, '暂无已发布动态')])
+  ];
+}
+
+export function renderBoss(ctx) {
+  const { model, notify } = ctx;
+  const report = reportSnapshot(model);
+  const charts = [];
+  let alive = true;
+  const content = el('div', '', 'view-stack');
+  const excel = button('导出 Excel', async () => {
+    excel.disabled = true;
+    try { await saveExcel(report); } catch (error) { notify(error.message); }
+    finally { excel.disabled = false; }
+  });
+  const share = button('生成汇报链接', () => {
+    try {
+      const url = shareUrl(report);
+      const body = el('div', '', 'view-stack');
+      const field = el('input');
+      field.value = url;
+      field.readOnly = true;
+      field.setAttribute('aria-label', '汇报链接');
+      const copy = button('复制链接', async () => {
+        try { await navigator.clipboard.writeText(url); notify('已复制汇报链接'); }
+        catch { field.select(); notify('请复制选中的链接'); }
+      }, 'primary');
+      body.append(el('p', '链接包含当前项目统计和已发布动态。持有链接的人可查看此快照。', 'muted'), field, copy);
+      if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+        body.append(el('p', '当前为本机预览。云端部署后，从正式地址生成可转发的链接。', 'muted'));
+      }
+      dialog('只读汇报链接', body);
+    } catch (error) { notify(error.message); }
+  });
+  const [cards, projects, risks, updates] = reportSections(report);
+  const entries = model.updates.filter(update => yes(update.Boss_Attention) || ['Risk', 'Blocker'].includes(update.Update_Type));
+  const draftCount = entries.filter(update => update.Publish_Status !== 'Published').length;
+  if (draftCount) risks.append(el('p', '另有 ' + draftCount + ' 条待发布事项', 'muted'));
+  const chartGrid = el('div', '', 'chart-grid');
+  const load = driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 12);
+  const counts = STATUS.map(status => model.tasks.filter(task => task.Status === status).length);
+  const doughnut = el('canvas');
+  doughnut.setAttribute('aria-label', '任务状态环形图');
+  const stacked = el('canvas');
+  stacked.setAttribute('aria-label', '负责人任务状态堆叠图');
+  const statusBody = el('div', '', 'chart-area');
+  const loadBody = el('div', '', 'chart-area');
+  statusBody.append(doughnut);
+  loadBody.append(stacked);
+  chartGrid.append(panel('任务状态', [statusBody, el('p', STATUS.map((status, i) => STATUS_LABEL[status] + ' ' + counts[i]).join(' · '), 'muted')]),
+    panel('DRI 任务负荷', [loadBody, el('p', load.length ? load.map(row => row.DRI_Name + ' ' + activeLoad(row)).join(' · ') : '暂无任务', 'muted')]));
+  content.append(heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]), cards, projects, chartGrid, risks, updates);
+  loadLibrary('Chart').then(Chart => {
+    if (!alive || !content.isConnected) return;
+    const options = { responsive: true, maintainAspectRatio: false, animation: false };
+    if (counts.some(Boolean)) charts.push(new Chart(doughnut, { type: 'doughnut',
+      data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: COLORS }] }, options }));
+    if (load.length) charts.push(new Chart(stacked, { type: 'bar',
+      data: { labels: load.map(row => row.DRI_Name), datasets: STATUS.map((status, index) =>
+        ({ label: STATUS_LABEL[status], data: load.map(row => row.counts[status] || 0), backgroundColor: COLORS[index] })) },
+      options: { ...options, scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } } } }));
+  }).catch(() => { chartGrid.querySelectorAll('.chart-area').forEach(node => { node.hidden = true; }); });
+  return { content, cleanup() { alive = false; charts.forEach(chart => chart.destroy()); } };
+}
+

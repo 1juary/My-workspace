@@ -1,0 +1,329 @@
+
+import { createApi } from './api.js';
+import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } from './config.js';
+import { mockSnapshot, applyMockWrite } from './mock.js';
+import { isArchived } from './schema.js';
+import { byQueueOrder, createQueue, enqueue, openStore } from './store.js';
+import { createWorkspace } from './workspace.js';
+
+const byId = id => document.getElementById(id);
+const settings = byId('settings');
+const settingsForm = byId('settings-form');
+const projectDialog = byId('project-dialog');
+const projectForm = byId('project-form');
+const standalonePreview = globalThis.PM_STANDALONE_PREVIEW === true;
+let demoSnapshot = mockSnapshot();
+const storeReady = Promise.resolve().then(() => openStore()).catch(() => null);
+const actionNames = {
+  registerProject: '登记项目', createTask: '新建任务', updateTask: '更新任务',
+  createUpdate: '追加动态', attachResource: '挂接资源', archiveRecord: '归档'
+};
+let session;
+let settingsStep = 1;
+let activityTimer;
+
+function node(tag, value, className = '') {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+function showMessage(id, text = '') {
+  const element = byId(id);
+  element.textContent = text;
+  element.hidden = !text;
+}
+
+function notify(message) {
+  showMessage('activity', message);
+  clearTimeout(activityTimer);
+  activityTimer = setTimeout(() => showMessage('activity'), 4500);
+}
+
+function localTime(timestamp) {
+  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp));
+}
+
+function render() {
+  const current = session;
+  const mock = !current.config;
+  const mode = byId('mode');
+  byId('startup-help').hidden = true;
+  byId('commands').disabled = false;
+  byId('open-settings').hidden = standalonePreview;
+  byId('open-settings').disabled = standalonePreview;
+  mode.textContent = mock ? '本地演示模式' : current.live ? '已连接 GAS 模式' : 'GAS 模式 · 连接待确认';
+  mode.dataset.kind = mock ? 'mock' : current.live ? 'live' : 'offline';
+  byId('sync-state').textContent = mock ? '' : current.error || (current.refreshing ? '正在刷新' : '自动同步');
+  byId('refresh').disabled = mock || Boolean(current.refreshing) || !current.api;
+  byId('open-project').disabled = !mock && !current.queue;
+  byId('sync-now').disabled = !current.queue || !current.records.length;
+  byId('nav-count').textContent = current.records.length ? String(current.records.length) : '';
+
+  const data = current.snapshot?.data;
+  const projects = (data?.Project_Master || []).filter(row => !isArchived(row));
+  const tasks = (data?.Task_Master || []).filter(row => !isArchived(row));
+  const metrics = [
+    ['在册项目', projects.length], ['任务总数', tasks.length],
+    ['阻塞任务', tasks.filter(task => task.Status === 'Blocked').length], ['动态记录', data?.Update_Log.length || 0]
+  ];
+  byId('metrics').replaceChildren(...metrics.map(([label, value]) => {
+    const card = node('div', '', 'metric');
+    card.append(node('span', label), node('strong', data ? String(value) : '—'));
+    return card;
+  }));
+  byId('projects').replaceChildren(...projects.map(project => {
+    const row = document.createElement('tr');
+    const fields = [project.Project_Code, project.Project_Name, project.Project_Phase, project.Project_Status];
+    row.append(...fields.map((value, index) => node('td', value || '—', index === 0 ? 'mono' : '')));
+    return row;
+  }));
+  showMessage('projects-empty', projects.length ? '' : data ? '暂无在册项目。' : '暂无可读数据。');
+  showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :
+    current.savedAt ? '数据更新时间 ' + localTime(current.savedAt) : '等待首次读取数据。');
+
+  showMessage('queue-info', mock ? '连接 GAS 后可使用离线写入队列。' :
+    !current.store ? '浏览器本地存储不可用，当前仅支持读取。' :
+    current.records.length ? '待处理 ' + current.records.length + ' 笔' : '没有待处理的写入。');
+  byId('queue-items').replaceChildren(...current.records.map((record, index) => {
+    const item = document.createElement('li');
+    const subject = record.payload.Project_Code || record.payload.Task_Name || '';
+    const status = record.state === 'blocked' ? '需要处理' : record.retryAt > Date.now() ? '等待重试' : '待同步';
+    item.append(node('span', [actionNames[record.action], subject, status, record.error].filter(Boolean).join(' · ')));
+    if (index === 0 && record.state === 'blocked') {
+      const discard = node('button', '清除本地记录');
+      discard.type = 'button';
+      discard.onclick = async () => {
+        if (session !== current || !window.confirm('清除此条本地记录？已提交到 Google Sheets 的内容会保留。')) return;
+        try {
+          await current.store.remove(record.id);
+          await readQueue(current);
+          await flush(current);
+        } catch {
+          notify('无法清除本地记录');
+        }
+      };
+      item.append(discard);
+    }
+    return item;
+  }));
+  workspace.render(current.snapshot, current, mock ? 'mock' : 'gas');
+}
+
+async function submitAction(action, payload) {
+  const current = session;
+  if (!current.config) {
+    const next = structuredClone(demoSnapshot);
+    applyMockWrite(next, action, payload);
+    demoSnapshot = next;
+    current.snapshot = next;
+    render();
+    notify('已保存到演示数据');
+    return;
+  }
+  if (!current.queue) throw new Error('本地写入队列尚不可用');
+  await enqueue(current.store, current.key, action, payload);
+  if (session !== current) return;
+  notify('已加入同步队列');
+  try { await readQueue(current); }
+  catch { notify('已保存本地请求，暂时无法刷新队列'); }
+  finally { void flush(current); }
+}
+
+async function readQueue(current) {
+  if (!current.store || !current.key) return;
+  const records = (await current.store.requests(current.key)).sort(byQueueOrder);
+  const changed = records.length !== current.records.length ||
+    records.some((record, index) => record.id !== current.records[index].id ||
+      record.attempts !== current.records[index].attempts || record.state !== current.records[index].state);
+  current.records = records;
+  if (changed && session === current) render();
+}
+
+async function refresh(current = session) {
+  if (!current.api || current.refreshing || session !== current) return current.refreshing;
+  current.refreshing = (async () => {
+    try {
+      const snapshot = await current.api.bootstrap();
+      current.snapshot = snapshot;
+      current.savedAt = new Date().toISOString();
+      current.live = true;
+      current.error = '';
+      if (current.store && current.key) {
+        try { await current.store.saveSnapshot(current.key, snapshot); }
+        catch { current.error = '已读取数据，本地缓存保存失败'; }
+      }
+    } catch (error) {
+      current.live = false;
+      current.error = error.message;
+    } finally {
+      current.refreshing = null;
+      if (session === current) render();
+    }
+  })();
+  render();
+  return current.refreshing;
+}
+
+async function flush(current = session) {
+  if (!current.queue || session !== current) return;
+  try {
+    const completed = await current.queue.flush();
+    await readQueue(current);
+    if (completed && session === current) {
+      await current.refreshing;
+      await refresh(current);
+    }
+  } catch {
+    if (session === current) notify('同步队列暂时不可用，已保存的本地记录可在刷新后重试');
+  }
+}
+
+async function activate(config) {
+  const current = { config, snapshot: config ? null : demoSnapshot, records: [], error: '', live: false };
+  session = current;
+  if (projectDialog.open) projectDialog.close();
+  render();
+  if (!config) return;
+  current.api = createApi(config);
+  // Let a slow or blocked browser database coexist with live reads.
+  const refreshWhileOpening = setTimeout(() => { void refresh(current); }, 600);
+  try {
+    [current.key, current.store] = await Promise.all([connectionKey(config), storeReady]);
+    if (session !== current) return;
+    if (current.store) {
+      const cached = await current.store.snapshot(current.key);
+      if (cached && !current.snapshot) {
+        current.snapshot = cached.value;
+        current.savedAt = cached.savedAt;
+      } else if (current.live) {
+        await current.store.saveSnapshot(current.key, current.snapshot);
+      }
+      await readQueue(current);
+      current.queue = createQueue({ store: current.store, connection: current.key, api: current.api,
+        active: () => session === current && navigator.onLine });
+    }
+  } catch {
+    current.store = null;
+  } finally {
+    clearTimeout(refreshWhileOpening);
+  }
+  if (session !== current) return;
+  render();
+  if (!current.live) void refresh(current);
+  void flush(current);
+}
+
+function setSettingsStep(step) {
+  settingsStep = step;
+  for (const [id, visible] of [['settings-target', step === 1], ['settings-endpoint', step === 2]]) {
+    const panel = byId(id);
+    panel.hidden = !visible;
+    for (const input of panel.querySelectorAll('input')) input.disabled = !visible;
+  }
+  byId('previous-step').hidden = step === 1;
+  byId('settings-submit').textContent = step === 1 ? '下一步' : '保存并连接';
+  showMessage('settings-error');
+}
+
+byId('open-settings').onclick = () => {
+  settingsForm.reset();
+  for (const [field, value] of Object.entries(session.config || {})) settingsForm.elements.namedItem(field).value = value;
+  setSettingsStep(1);
+  settings.showModal();
+};
+byId('previous-step').onclick = () => {
+  setSettingsStep(1);
+  byId('spreadsheet-id').focus();
+};
+byId('use-mock').onclick = () => {
+  try {
+    saveConfig(null);
+    settings.close();
+    void activate(null);
+  } catch {
+    showMessage('settings-error', '浏览器无法清除本地连接配置');
+  }
+};
+settingsForm.onsubmit = event => {
+  event.preventDefault();
+  const field = name => settingsForm.elements.namedItem(name).value;
+  try {
+    if (settingsStep === 1) {
+      googleId(field('spreadsheetId'), 'sheet');
+      googleId(field('driveRootId'), 'drive');
+      setSettingsStep(2);
+      byId('gas-url').focus();
+      return;
+    }
+    const config = connectionConfig(Object.fromEntries(
+      ['spreadsheetId', 'driveRootId', 'url', 'token'].map(name => [name, field(name)])));
+    saveConfig(config);
+    settings.close();
+    void activate(config);
+  } catch (error) {
+    showMessage('settings-error', error.message);
+  }
+};
+
+byId('open-project').onclick = () => {
+  projectForm.reset();
+  showMessage('project-error');
+  projectDialog.showModal();
+};
+projectForm.onsubmit = async event => {
+  event.preventDefault();
+  const current = session;
+  const submit = projectForm.querySelector('[type=submit]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const payload = Object.fromEntries(new FormData(projectForm));
+    payload.Project_Code = payload.Project_Code.trim();
+    payload.Project_Name = payload.Project_Name.trim();
+    if (!payload.Project_Code || /^[._]/.test(payload.Project_Code) || /[\\/]/.test(payload.Project_Code) ||
+        payload.Project_Code === '00_PM_Attachments') throw new Error('请输入可用作目录名的项目代号');
+    await submitAction('registerProject', payload);
+    if (session === current) projectDialog.close();
+  } catch (error) {
+    showMessage('project-error', error.message);
+  } finally {
+    submit.disabled = false;
+  }
+};
+
+document.querySelectorAll('[data-close]').forEach(button => {
+  button.onclick = () => byId(button.dataset.close).close();
+});
+settings.addEventListener('close', () => settingsForm.reset());
+byId('refresh').onclick = () => void refresh();
+byId('sync-now').onclick = () => void flush();
+window.addEventListener('online', () => { void refresh(); void flush(); });
+window.addEventListener('offline', () => {
+  if (session.config) {
+    session.live = false;
+    session.error = '浏览器离线，写入将暂存';
+    render();
+  }
+});
+window.addEventListener('storage', event => {
+  if (event.storageArea === localStorage) {
+    const config = loadConfig();
+    if (JSON.stringify(config) !== JSON.stringify(session.config)) void activate(config);
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && navigator.onLine) {
+    void refresh();
+    void flush();
+  }
+});
+window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
+window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
+const workspace = createWorkspace({ submit: submitAction, notify, scanDrive: () => {
+  if (!session.api) throw new Error('GAS 连接尚未就绪');
+  return session.api.call('scanDriveProjects');
+} });
+void activate(standalonePreview ? null : loadConfig());
+
