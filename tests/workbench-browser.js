@@ -39,8 +39,26 @@ addEventListener('load', async () => {
     click(view(), '生成汇报链接');
     check(openDialog().querySelector('input').value.includes('/report.html#v1.'), 'read-only link');
     openDialog().close();
+    localStorage.setItem('pm-workbench.records.preferences.mock', JSON.stringify({
+      mode: 'board', status: 'Blocked', category: 'obsolete', overdue: true, query: 'obsolete'
+    }));
     route('records');
-    click(view(), '看板');
+    const recordFilters = view().querySelector('.filters');
+    const [status, , categoryFilter] = recordFilters.querySelectorAll('select');
+    check(status.value === 'Blocked' && categoryFilter.value === '' &&
+      recordFilters.querySelector('[type=checkbox]').checked && view().querySelector('.kanban'),
+      'restores valid filters and view while dropping obsolete choices');
+    const query = recordFilters.querySelector('[type=search]');
+    check(query.value === '', 'stored search is ignored');
+    query.value = 'temporary search';
+    query.dispatchEvent(new Event('input'));
+    route('boss');
+    route('records');
+    check(view().querySelector('.filters input[type=search]').value === '', 'search clears when returning');
+    click(view(), '重置筛选');
+    const savedFilters = JSON.parse(localStorage.getItem('pm-workbench.records.preferences.mock'));
+    check(savedFilters.mode === 'board' && savedFilters.status === '' && savedFilters.overdue === false,
+      'reset clears saved filters and keeps view');
     check(view().querySelectorAll('.kanban > .lane').length === 3 && view().querySelectorAll('.lane').length === 5, 'three primary lanes and two accessible statuses');
     const task = [...view().querySelectorAll('.kanban-card')].find(node => node.textContent.includes('核对工装'));
     task.click();

@@ -23,16 +23,49 @@ function dateCell(task) {
   return isOverdue(task) ? badge(task.Due_Date, 'risk') : task.Due_Date;
 }
 
+const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false };
+const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
+
+function loadRecordPreferences(mode) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECORD_PREFERENCES + '.' + mode));
+    return {
+      ...Object.fromEntries(['status', 'type', 'dri', 'category'].map(key =>
+        [key, typeof saved?.[key] === 'string' ? saved[key] : ''])),
+      overdue: saved?.overdue === true,
+      mode: saved?.mode === 'board' ? 'board' : 'table'
+    };
+  } catch {
+    return { ...RECORD_FILTERS, mode: 'table' };
+  }
+}
+
 export function renderRecords(ctx) {
   const { model } = ctx;
-  const state = ctx.state.records ||= { mode: 'table', status: '', type: '', dri: '', category: '', query: '' };
+  const state = ctx.state.records ||= { ...loadRecordPreferences(ctx.mode), query: '' };
+  function save() {
+    const { query, ...preferences } = state;
+    try { localStorage.setItem(RECORD_PREFERENCES + '.' + ctx.mode, JSON.stringify(preferences)); }
+    catch { /* Continue using the current page state. */ }
+  }
   const content = el('div', '', 'view-stack');
   const results = el('div');
   const header = el('div', '', 'filters');
   const count = el('p', '', 'muted');
   count.setAttribute('role', 'status');
-  function selector(label, key, options) {
-    return dropdown(label, [['', '全部'], ...options], value => { state[key] = value; draw(); }, state[key]);
+  const selects = [];
+  function selector(label, key, options, validOptions = options) {
+    const valueOf = option => Array.isArray(option) ? option[0] : option;
+    if (state[key] && !validOptions.some(option => valueOf(option) === state[key])) {
+      state[key] = '';
+      save();
+    }
+    if (state[key] && !options.some(option => valueOf(option) === state[key])) {
+      options = [...options, validOptions.find(option => valueOf(option) === state[key])];
+    }
+    const wrapper = dropdown(label, [['', '全部'], ...options], value => { state[key] = value; save(); draw(); }, state[key]);
+    selects.push(wrapper.querySelector('select'));
+    return wrapper;
   }
   const search = field('搜索任务', '', { type: 'search', value: state.query });
   search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
@@ -51,7 +84,7 @@ export function renderRecords(ctx) {
       (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
-    clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; draw(); })]);
+    clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
     if (state.mode === 'table') {
       results.replaceChildren(panel('', [table(['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'], rows.map(task => [
         el('span', task.Task_ID, 'mono'),
@@ -83,13 +116,23 @@ export function renderRecords(ctx) {
     results.replaceChildren(board, other);
   }
   const overdue = field('仅看逾期', '', { type: 'checkbox', value: state.overdue });
-  overdue.input.addEventListener('change', () => { state.overdue = overdue.input.checked; draw(); });
+  overdue.input.addEventListener('change', () => { state.overdue = overdue.input.checked; save(); draw(); });
+  const allTasks = [...model.allTasks.values()];
+  const categories = tasks => [...model.categories, ...unique(tasks.map(row => row.Category))
+    .filter(value => !model.categories.includes(value)).map(value => [value, value + '（历史分类）'])];
   header.append(search.wrapper, overdue.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])),
     selector('类型', 'type', TASK_TYPES),
-    selector('分类', 'category', [...model.categories, ...unique(model.tasks.map(row => row.Category))
-      .filter(value => !model.categories.includes(value)).map(value => [value, value + '（历史分类）'])]),
-    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI))));
+    selector('分类', 'category', categories(model.tasks), categories(allTasks)),
+    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI))),
+    button('重置筛选', () => {
+      Object.assign(state, RECORD_FILTERS, { query: '' });
+      search.input.value = '';
+      overdue.input.checked = false;
+      for (const select of selects) select.value = '';
+      save();
+      draw();
+    }));
   content.append(heading('项目记录', [button('新建任务', () => ctx.openCapture('Task'), 'primary')]), switcher, header, count, results);
   if (ctx.scope) {
     const project = model.projectById.get(ctx.scope);

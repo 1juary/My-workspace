@@ -238,6 +238,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   }
   function render(force = false) {
     const active = route();
+    if (active !== 'records' && state.records) state.records.query = '';
     const isPage = Object.hasOwn(pages, active);
     document.getElementById('route-title').textContent = pages[active]?.[0] || (active === 'queue' ? '同步队列' : '工作台概览');
     overview.hidden = isPage;
