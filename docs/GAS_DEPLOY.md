@@ -192,3 +192,11 @@ if (!result.ok) throw new Error(result.error);
 通过 Web App 调用时，更新现有部署到新版本并保留同一个 URL。沿用现有认证请求格式，
 使用 `action: "migrateCategoryMaster"` 和 `payload: { dryRun: true }`。正式迁移时
 显式使用 `dryRun: false`。凭证继续保存在脚本属性和本地连接设置中。
+
+
+## 动态 @ 邮件通知
+
+在 Apps Script 编辑器更新代码并部署新版本。部署账号需要授权 MailApp 发信。
+收件人从人员目录中选择，人员记录需填写有效邮箱。通知链接打开工作台的单条动态快照，
+持有链接的人可查看。快照不包含附件、资源链接或工作台凭证。确认分享后才发送，
+包括明确选中的草稿。若页面无法确认发送结果，请先向收件人核实。

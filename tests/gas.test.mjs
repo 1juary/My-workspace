@@ -10,6 +10,7 @@ function harness() {
   const metadata = new Map();
   const cache = new Map();
   const batches = [];
+  const mail = [];
   const folders = new Map();
   let rejectBatch = false;
   const iterator = items => {
@@ -46,7 +47,9 @@ function harness() {
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => config[key] }) },
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    MailApp: { getRemainingDailyQuota: () => 1, sendEmail: message => mail.push(message) },
     Utilities: {
+      base64EncodeWebSafe: text => Buffer.from(text).toString("base64url"),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (algorithm, value) => [...createHash(algorithm).update(value).digest()],
       formatDate: () => '2026-12-06', base64Decode: input => [...Buffer.from(input, 'base64')],
@@ -101,7 +104,7 @@ function harness() {
   const call = (action, payload = {}, id = uuid(), options = {}) => context.doPost({ postData: { contents: JSON.stringify({
     token: config.API_TOKEN, action, client_request_id: id, payload, ...options
   }) } });
-  return { call, seed, rows, uuid, sheets, batches, cache, folders, projectFolder, reject: () => { rejectBatch = true; } };
+  return { call, seed, rows, uuid, sheets, batches, mail, cache, folders, projectFolder, reject: () => { rejectBatch = true; } };
 }
 
 test('auth, configuration, exact headers, and scan without writes', () => {
@@ -230,4 +233,23 @@ test('editing an existing update picture writes only its image cell and note', (
   assert.equal(request.rows[0].values[0].note, 'New');
   assert.equal(h.rows('Update_Log')[1][5], 'Keep');
   assert.equal(h.call('editImage', payload).code, 'VERSION_CONFLICT');
+});
+
+test('mentions send only the selected update and reserve the request before sending', () => {
+  const h = harness();
+  h.seed('DRI_Master', { DRI_ID: 'D1', DRI_Name: 'Reviewer', Email_or_Contact: 'reviewer@gmail.com', Active: true });
+  h.seed('Update_Log', { Update_ID: 'U1', Project_ID: 'P001', Fact: 'Check fit', Impact: 'Review', Publish_Status: 'Draft' });
+  h.seed('Update_Log', { Update_ID: 'U2', Project_ID: 'P001', Fact: 'Private update' });
+  h.seed('DRI_Master', { DRI_ID: 'D2', DRI_Name: 'Outside', Email_or_Contact: 'reviewer@example.com', Active: true });
+  const id = h.uuid();
+  const payload = { updateId: 'U1', recipientId: 'D1', confirmShare: true, message: 'Please review' };
+  assert.equal(h.call('notifyUpdate', { ...payload, confirmShare: false }).code, 'INVALID_INPUT');
+  assert.equal(h.call('notifyUpdate', { ...payload, recipientId: 'D2' }).code, 'INVALID_INPUT');
+  assert.equal(h.call('notifyUpdate', payload, id).notificationStatus, 'sent');
+  assert.equal(h.call('notifyUpdate', payload, id).deduplicated, true);
+  assert.equal(h.mail.length, 1);
+  const message = h.mail[0];
+  assert.equal(message.to, 'reviewer@gmail.com');
+  const encoded = message.body.split('#item.').at(-1);
+  assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64url').toString()), ['Mock Alpha', '', '', 'Check fit', 'Review', '']);
 });

@@ -337,7 +337,10 @@ document.addEventListener('visibilitychange', () => {
 });
 window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
 window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
-const workspace = createWorkspace({ submit: submitAction, notify, scanDrive: () => {
+const workspace = createWorkspace({ submit: submitAction, notify, sendMention: (payload, id) => {
+  if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
+  return session.api.call('notifyUpdate', payload, id);
+}, scanDrive: () => {
   if (!session.api) throw new Error('GAS 连接尚未就绪');
   return session.api.call('scanDriveProjects');
 } });

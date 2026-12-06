@@ -1,7 +1,7 @@
 import { captureForm, attachForm, resourceEditor, imageEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel } from './model.js';
-import { button, dialog, el, panel, table } from './ui.js';
+import { button, dialog, el, field, panel, table } from './ui.js';
 import { renderBoss } from './views/bossView.js';
 import { renderCapture } from './views/captureView.js';
 import { renderRecords, taskDetails } from './views/recordsView.js';
@@ -16,7 +16,7 @@ const pages = {
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive }) {
+export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
   const queue = document.getElementById('queue');
@@ -41,7 +41,7 @@ export function createWorkspace({ submit, notify, scanDrive }) {
   const route = () => location.hash.slice(1) || 'overview';
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
+      openAttach, openResource, openImage, openMention, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
   }
   function openCapture(kind, options = {}) {
     if (!snapshot) return notify('数据尚未就绪');
@@ -83,6 +83,44 @@ export function createWorkspace({ submit, notify, scanDrive }) {
       shell.close();
     });
     const shell = dialog(row ? '编辑资源' : '新增资源', form);
+  }
+  function openMention(update) {
+    if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
+    const people = current().model.people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
+      /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(String(person.Email_or_Contact || '').trim()));
+    if (!people.length) return notify('请在 DRI_Master 中补充有效的 Gmail 邮箱');
+    const picker = field('收件人', 'recipientId', { required: true,
+      choices: [['', '请选择同事'], ...people.map(person => [person.DRI_ID, person.DRI_Name + ' · ' + person.Email_or_Contact])] });
+    const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
+    const consent = field('确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
+    const form = el('form', '', 'view-stack');
+    const status = el('p', '', 'muted');
+    status.setAttribute('role', 'status');
+    const send = el('button', '发送邮件', 'primary');
+    send.type = 'submit';
+    const description = '邮件链接只展示这条动态的快照。持有链接的人可以查看。';
+    form.append(el('p', update.Publish_Status === 'Draft' ? '这条动态仍是草稿。' + description : description, 'muted'),
+      picker.wrapper, message.wrapper, consent.wrapper, send, status);
+    let previousKey, requestId;
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (send.disabled || !form.reportValidity()) return;
+      const payload = { updateId: update.Update_ID, recipientId: picker.input.value,
+        message: message.input.value, confirmShare: consent.input.checked };
+      const key = JSON.stringify(payload);
+      if (key !== previousKey) requestId = crypto.randomUUID();
+      previousKey = key;
+      send.disabled = true;
+      status.textContent = '正在发送…';
+      try {
+        const result = await sendMention(payload, requestId);
+        status.textContent = result.notificationStatus === 'sent' ? '邮件已提交发送。' : '无法确认发送结果。请先和收件人核实。';
+      } catch (error) {
+        status.textContent = error.message;
+        send.disabled = false;
+      }
+    });
+    dialog('@ 同事', form);
   }
   function openImage(kind, row) {
     const form = imageEditor(kind, row, async payload => {

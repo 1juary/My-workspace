@@ -140,6 +140,7 @@ export function taskDetails(ctx, task) {
     const resources = model.related('Update', update.Update_ID);
     if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
     if (resources.length) entry.append(linkedResources(ctx, resources));
+    entry.append(button('@ 同事', () => ctx.openMention(update)));
     entry.append(button('编辑动态图片', () => ctx.openImage('Update', update)));
     entry.append(button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'text-button'));
     list.append(entry);

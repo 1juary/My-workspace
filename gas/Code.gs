@@ -71,7 +71,7 @@ function dispatch_(req) {
   if (typeof p !== 'object' || Array.isArray(p)) fail_('INVALID_INPUT', 'payload 必须为对象');
   if (req.action === 'migrateCategoryMaster') return migrateCategoryMaster_(sheetId, rootId, p.dryRun);
   const actions = { registerProject: register_, createTask: createTask_, updateTask: updateTask_,
-    createUpdate: createUpdate_, attachResource: attach_, archiveRecord: archive_, saveResource: saveResource_, removeResourceLink: removeResourceLink_, editImage: editImage_ };
+    createUpdate: createUpdate_, attachResource: attach_, archiveRecord: archive_, saveResource: saveResource_, removeResourceLink: removeResourceLink_, editImage: editImage_, notifyUpdate: prepareUpdateNotification_ };
   if (req.action === 'getBootstrapData' || req.action === 'scanDriveProjects') {
     const db = database_(sheetId, rootId);
     if (req.action === 'getBootstrapData') {
@@ -101,13 +101,24 @@ function dispatch_(req) {
       if (prior.digest !== digest) fail_('REQUEST_CONFLICT', '同一请求 ID 已用于其他内容');
       return { ...prior.result, deduplicated: true };
     }
-    const result = actions[req.action](db, p, id);
+    const output = actions[req.action](db, p, id);
+    const notification = req.action === 'notifyUpdate' ? output : null;
+    const result = notification ? { notificationStatus: 'unknown' } : output;
     const journal = JSON.stringify({ digest, result });
     db.requests.push({ createDeveloperMetadata: { developerMetadata: {
       metadataKey: key, metadataValue: journal, location: { spreadsheet: true }, visibility: 'PROJECT'
     } } });
     Sheets.Spreadsheets.batchUpdate({ requests: db.requests }, sheetId);
     try { cache.put(sheetId + ':' + key, journal, 21600); } catch (_) { /* The Sheets receipt remains authoritative. */ }
+    if (notification) {
+      // Reserve the request before sending so transport retries cannot resend it.
+      try {
+        MailApp.sendEmail(notification);
+        return { notificationStatus: 'sent' };
+      } catch (_) {
+        return { notificationStatus: 'unknown' };
+      }
+    }
     return result;
   } finally {
     lock.releaseLock();
@@ -717,4 +728,27 @@ function removeResourceLink_(db, p) {
     sheetId: db.tables[table].sheetId, dimension: 'ROWS', startIndex: row.index, endIndex: row.index + 1
   } } });
   return { relationId: p.relationId };
+}
+
+function prepareUpdateNotification_(db, p) {
+  const update = find_(db, 'Update_Log', p.updateId).data;
+  if (update.Publish_Status === 'Archived') fail_('NOT_FOUND', '动态已归档');
+  if (p.confirmShare !== true) fail_('INVALID_INPUT', '请确认分享此条动态');
+  const person = find_(db, 'DRI_Master', p.recipientId).data;
+  const email = str_(person.Email_or_Contact, '邮箱', true, 254);
+  if (String(person.Active).toLowerCase() === 'false' || !/^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(email)) {
+    fail_('INVALID_INPUT', '请在人员目录中设置有效的 Gmail 邮箱');
+  }
+  const project = find_(db, 'Project_Master', update.Project_ID).data;
+  const task = update.Task_ID ? find_(db, 'Task_Master', update.Task_ID).data : null;
+  if (task && task.Project_ID !== update.Project_ID) fail_('INVALID_INPUT', '动态的任务归属已变更，请刷新');
+  const snapshot = [project.Project_Name || project.Project_Code, task?.Task_Name || '',
+    update.Update_Date || '', update.Fact || '', update.Impact || '', update.Next_Step || ''].map(String);
+  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(snapshot), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  if (encoded.length > 16000) fail_('INVALID_INPUT', '动态内容过长，无法生成网页链接');
+  if (MailApp.getRemainingDailyQuota() < 1) fail_('MAIL_QUOTA', '今日邮件发送额度已用完');
+  const url = 'https://1juary.github.io/My-workspace/report.html#item.' + encoded;
+  const message = str_(p.message, '留言', false, 2000);
+  return { to: email, subject: ('[PM 工作台] ' + snapshot[0] + (snapshot[1] ? ' · ' + snapshot[1] : '')).replace(/[\r\n]+/g, ' ').slice(0, 160),
+    body: [person.DRI_Name + '，请查看这条项目动态。', message, '打开事项页面：' + url].filter(Boolean).join('\n\n') };
 }
