@@ -103,6 +103,20 @@ export function createWorkspace({ submit, notify, scanDrive }) {
     if (drawer?.shell.open) drawer.shell.close();
     const body = taskDetails(ctx, task);
     const shell = dialog(task.Task_Name, body, 'task-drawer');
+    const onBackdrop = event => {
+      const bounds = shell.getBoundingClientRect();
+      return event.target === shell && (event.clientX < bounds.left || event.clientX >= bounds.right ||
+        event.clientY < bounds.top || event.clientY >= bounds.bottom);
+    };
+    let startedOnBackdrop = false;
+    shell.addEventListener('pointerdown', event => {
+      startedOnBackdrop = event.button === 0 && onBackdrop(event);
+    });
+    shell.addEventListener('pointercancel', () => { startedOnBackdrop = false; });
+    shell.addEventListener('click', event => {
+      if (startedOnBackdrop && onBackdrop(event)) shell.close();
+      startedOnBackdrop = false;
+    });
     drawer = { id, shell, body };
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
   }

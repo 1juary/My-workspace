@@ -44,6 +44,23 @@ addEventListener('load', async () => {
     check(view().querySelectorAll('.lane').length === 5, 'kanban lane count');
     const task = [...view().querySelectorAll('.kanban-card')].find(node => node.textContent.includes('核对工装'));
     task.click();
+    const drawer = openDialog();
+    const inside = drawer.getBoundingClientRect().left + 15;
+    function pointer(type, x) {
+      drawer.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 20, button: 0, bubbles: true }));
+    }
+    pointer('pointerdown', inside);
+    pointer('click', inside);
+    check(drawer.open, 'inside click keeps drawer open');
+    if (!window.__testNarrow) {
+      pointer('pointerdown', inside);
+      pointer('click', 10);
+      check(drawer.open, 'drag from drawer does not close it');
+      pointer('pointerdown', 10);
+      pointer('click', 10);
+      check(!drawer.open, 'backdrop click closes drawer');
+      task.click();
+    }
     click(openDialog(), '追加动态');
     const form = openDialog().querySelector('form');
     const clipboard = new DataTransfer();
