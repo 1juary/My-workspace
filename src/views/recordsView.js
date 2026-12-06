@@ -72,11 +72,19 @@ export function renderRecords(ctx) {
   if (ctx.scope) {
     const project = model.projectById.get(ctx.scope);
     if (project) content.append(panel('项目资源', [
-      resourceList(model.related('Project', ctx.scope)), button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))
+      linkedResources(ctx, model.related('Project', ctx.scope)), button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))
     ]));
   }
   draw();
   return { content };
+}
+
+function linkedResources(ctx, resources) {
+  return resourceList(resources, row => {
+    const actions = el('div', '', 'actions');
+    actions.append(button('编辑资源', () => ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
+    return actions;
+  });
 }
 
 export function taskDetails(ctx, task) {
@@ -94,7 +102,9 @@ export function taskDetails(ctx, task) {
   ]) { info.append(el('dt', label), el('dd', value || '—')); }
   body.append(actions, info);
   if (task.Image_URL) body.append(imagePreview(task.Image_URL));
-  body.append(panel('关联资源', [resourceList(model.related('Task', task.Task_ID))]));
+  if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
+  actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
+  body.append(panel('关联资源', [linkedResources(ctx, model.related('Task', task.Task_ID))]));
   const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
   const list = el('div', '', 'view-stack');
   for (const update of history) {
@@ -105,7 +115,9 @@ export function taskDetails(ctx, task) {
     if (update.Next_Step) entry.append(el('p', '下一步 · ' + update.Next_Step));
     if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图'));
     const resources = model.related('Update', update.Update_ID);
-    if (resources.length) entry.append(resourceList(resources));
+    if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
+    if (resources.length) entry.append(linkedResources(ctx, resources));
+    entry.append(button('编辑动态图片', () => ctx.openImage('Update', update)));
     entry.append(button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'text-button'));
     list.append(entry);
   }

@@ -73,6 +73,9 @@ function harness() {
           const patch = request.updateCells;
           const start = patch.start;
           byId(start.sheetId).values[start.rowIndex][start.columnIndex] = value(patch.rows[0].values[0]);
+        } else if (request.deleteDimension) {
+          const { sheetId, startIndex, endIndex } = request.deleteDimension.range;
+          byId(sheetId).values.splice(startIndex, endIndex - startIndex);
         } else {
           const receipt = request.createDeveloperMetadata.developerMetadata;
           metadata.set(receipt.metadataKey, receipt.metadataValue);
@@ -201,4 +204,30 @@ test('Category migration preview changes known values and retains unknown and ar
   assert.deepEqual(preview.unknown.map(row => row.Task_ID), ['T2']);
   assert.equal(h.batches.length, 0);
   assert.equal(h.sheets.has('Category_Master'), false);
+});
+
+test('resource writes and unlink persist independently in Sheets', () => {
+  const h = harness();
+  const payload = { Resource_Name: 'Report', Resource_Type: 'Document', Link: 'https://example.com/report', Scope: 'Global' };
+  const created = h.call('saveResource', payload);
+  assert.equal(created.ok, true);
+  assert.equal(h.call('saveResource', { ...payload, Resource_ID: created.resourceId, Resource_Name: 'Renamed', expectedVersion: 1 }).ok, true);
+  h.seed('Project_Resource_Relation', { Relation_ID: 'L1', Resource_ID: created.resourceId, Project_ID: 'P001' });
+  assert.equal(h.call('removeResourceLink', { ownerType: 'Project', relationId: 'L1' }).ok, true);
+  assert.equal(h.rows('Project_Resource_Relation').length, 1);
+  assert.equal(h.rows('Resource_Master')[1][1], 'Renamed');
+  assert.equal(h.call('archiveRecord', { table: 'Resource_Master', recordId: created.resourceId, expectedVersion: 2 }).ok, true);
+});
+
+test('editing an existing update picture writes only its image cell and note', () => {
+  const h = harness();
+  h.seed('Update_Log', { Update_ID: 'U1', Project_ID: 'P001', Fact: 'Keep', Image_URL: 'https://example.com/old.png' });
+  const payload = { kind: 'Update', recordId: 'U1', previousUrl: 'https://example.com/old.png',
+    previousDescription: '', Image_URL: 'https://example.com/new.png', Image_Description: 'New' };
+  assert.equal(h.call('editImage', payload).ok, true);
+  const request = h.batches.at(-1)[0].updateCells;
+  assert.equal(request.fields, 'userEnteredValue,note');
+  assert.equal(request.rows[0].values[0].note, 'New');
+  assert.equal(h.rows('Update_Log')[1][5], 'Keep');
+  assert.equal(h.call('editImage', payload).code, 'VERSION_CONFLICT');
 });

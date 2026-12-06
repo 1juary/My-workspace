@@ -17,7 +17,7 @@ let demoSnapshot = mockSnapshot();
 const storeReady = Promise.resolve().then(() => openStore()).catch(() => null);
 const actionNames = {
   registerProject: '登记项目', createTask: '新建任务', updateTask: '更新任务',
-  createUpdate: '追加动态', attachResource: '挂接资源', archiveRecord: '归档'
+  createUpdate: '追加动态', attachResource: '挂接资源', archiveRecord: '归档', saveResource: '保存资源', removeResourceLink: '删除关联', editImage: '编辑图片'
 };
 let session;
 let settingsStep = 1;

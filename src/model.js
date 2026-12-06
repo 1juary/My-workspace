@@ -40,7 +40,7 @@ export function dataModel(data, scope = '') {
   function related(type, id) {
     return data[type + '_Resource_Relation']
       .filter(row => row[type + '_ID'] === id && resourceById.has(row.Resource_ID))
-      .map(row => ({ ...resourceById.get(row.Resource_ID), relation: row.Relation_Type }));
+      .map(row => ({ ...resourceById.get(row.Resource_ID), relation: row.Relation_Type, relationId: row.Relation_ID, ownerType: type }));
   }
   return { categories: getActiveCategories(data), allProjects, projects, tasks, updates, people, resources, projectById, taskById, allTasks, related };
 }

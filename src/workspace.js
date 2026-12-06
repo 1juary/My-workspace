@@ -1,4 +1,4 @@
-import { captureForm, attachForm } from './forms.js';
+import { captureForm, attachForm, resourceEditor, imageEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel } from './model.js';
 import { button, dialog, el, panel, table } from './ui.js';
@@ -33,7 +33,7 @@ export function createWorkspace({ submit, notify, scanDrive }) {
   const route = () => location.hash.slice(1) || 'overview';
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, current, mode, discoverDrive };
+      openAttach, openResource, openImage, removeLink, archiveResource, current, mode, discoverDrive };
   }
   function openCapture(kind, options = {}) {
     if (!snapshot) return notify('数据尚未就绪');
@@ -68,6 +68,33 @@ export function createWorkspace({ submit, notify, scanDrive }) {
     let shell;
     const form = attachForm(kind, id, async (action, payload) => { await submit(action, payload); shell.close(); });
     shell = dialog('挂接报告与目录', form);
+  }
+  function openResource(row) {
+    const form = resourceEditor(current(), row, async payload => {
+      await submit('saveResource', payload);
+      shell.close();
+    });
+    const shell = dialog(row ? '编辑资源' : '新增资源', form);
+  }
+  function openImage(kind, row) {
+    const form = imageEditor(kind, row, async payload => {
+      await submit('editImage', payload);
+      shell.close();
+    });
+    const shell = dialog('编辑图片', form);
+    shell.acceptImage = form.acceptImage;
+  }
+  async function removeLink(row) {
+    if (!window.confirm('移除此处关联「' + row.Resource_Name + '」？')) return;
+    try { await submit('removeResourceLink', { ownerType: row.ownerType, relationId: row.relationId }); }
+    catch (error) { notify(error.message); }
+  }
+  async function archiveResource(row) {
+    if (!window.confirm('从资源目录及所有关联视图移除「' + row.Resource_Name + '」？')) return;
+    try {
+      await submit('archiveRecord', { table: 'Resource_Master', recordId: row.Resource_ID,
+        expectedVersion: Number(row.Record_Version || 0) });
+    } catch (error) { notify(error.message); }
   }
   function openTask(id) {
     const ctx = current();

@@ -64,6 +64,33 @@ export function applyMockWrite(snapshot, action, payload) {
     task.Record_Version = Number(task.Record_Version || 0) + 1;
     taskRevisions[task.Task_ID] = makeId('REV');
   }
+  if (action === 'saveResource') {
+    const row = data.Resource_Master.find(item => item.Resource_ID === copy.Resource_ID);
+    if (row) Object.assign(row, copy, { Record_Version: Number(row.Record_Version || 0) + 1 });
+    else data.Resource_Master.push({ ...copy, Resource_ID: makeId('R'), Record_Version: 1 });
+    return;
+  }
+  if (action === 'removeResourceLink') {
+    const table = copy.ownerType + '_Resource_Relation';
+    data[table] = data[table].filter(row => row.Relation_ID !== copy.relationId);
+    return;
+  }
+  if (action === 'archiveRecord' && copy.table === 'Resource_Master') {
+    const row = data.Resource_Master.find(item => item.Resource_ID === copy.recordId);
+    if (row) row.Is_Archived = true;
+    return;
+  }
+  if (action === 'editImage') {
+    const table = copy.kind === 'Task' ? 'Task_Master' : 'Update_Log';
+    const row = data[table].find(item => item[copy.kind + '_ID'] === copy.recordId);
+    if (!row || (row.Image_URL || '') !== copy.previousUrl ||
+        (row.Image_Description || '') !== copy.previousDescription) throw new Error('图片已变更，请刷新后编辑');
+    const url = image || (copy.Image_URL ?? row.Image_URL) || '';
+    const fields = { Image_URL: url, Image_Description: url ? copy.Image_Description : '' };
+    if (copy.kind === 'Task') changeTask(row, fields);
+    else Object.assign(row, fields);
+    return;
+  }
   if (action === 'registerProject') {
     registerMockProject(snapshot, { ...copy, Project_Name: copy.Project_Name || '' });
     const row = data.Project_Master.at(-1);

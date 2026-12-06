@@ -4,7 +4,7 @@ export const TABLE_NAMES = Object.freeze([
 ]);
 
 export const WRITE_ACTIONS = Object.freeze([
-  'registerProject', 'createTask', 'updateTask', 'createUpdate', 'attachResource', 'archiveRecord'
+  'registerProject', 'createTask', 'updateTask', 'createUpdate', 'attachResource', 'archiveRecord', 'saveResource', 'removeResourceLink', 'editImage'
 ]);
 
 export function validateBootstrap(result) {

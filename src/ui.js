@@ -124,12 +124,13 @@ export function dialog(title, body, className = '') {
   return shell;
 }
 
-export function resourceList(resources) {
+export function resourceList(resources, controls) {
   if (!resources.length) return el('p', '暂无关联资源', 'muted');
   const list = el('ul', '', 'plain-list');
   for (const resource of resources) {
     const row = el('li');
     row.append(safeLink(resource.Link, resource.Resource_Name), el('span', resource.relation || resource.Resource_Type, 'muted'));
+    if (controls && resource.relationId) row.append(controls(resource));
     list.append(row);
   }
   return list;

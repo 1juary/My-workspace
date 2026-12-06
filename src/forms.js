@@ -1,5 +1,5 @@
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent } from './model.js';
-import { imagePicker } from './attachments.js';
+import { imagePicker, imagePreview } from './attachments.js';
 import { button, el, field } from './ui.js';
 
 const selectStatus = STATUS.map(status => [status, STATUS_LABEL[status]]);
@@ -166,6 +166,7 @@ export function captureForm(ctx, kind, options = {}) {
   form.acceptImage = file => image?.accept(file);
   if (image && defaultImage) void image.accept(defaultImage);
   if (image) {
+    image.zone.append(field('图片描述', 'Image_Description', { maxLength: 2000 }).wrapper);
     const destination = el('p', '', 'muted');
     const updateDate = fields.querySelector('[name=Update_Date]');
     function showDestination() {
@@ -224,6 +225,7 @@ export function captureForm(ctx, kind, options = {}) {
       payload.expectedRevision = snapshot.taskRevisions[linked.Task_ID];
     }
     Object.assign(payload, image?.read());
+    if (payload.imageBase64) payload.Image_Description = data.get("Image_Description") || "";
     const attached = resources.read(data);
     if (attached) payload.attachedResource = attached;
     await submit(editing ? 'updateTask' : schemaName[kind], payload);
@@ -242,3 +244,46 @@ export function tabs(items, selected, onChange) {
   return group;
 }
 
+
+export function resourceEditor(ctx, row, save) {
+  const form = el('form');
+  const controls = [
+    field('资源名称', 'Resource_Name', { value: row?.Resource_Name, required: true }),
+    field('资源类型', 'Resource_Type', { choices: RESOURCE_TYPES, value: row?.Resource_Type || 'Document' }),
+    field('链接', 'Link', { type: 'url', value: row?.Link, required: true }),
+    field('分类', 'Category', { value: row?.Category }),
+    field('说明', 'Description', { type: 'textarea', value: row?.Description }),
+    field('所属项目', 'Owner_Project_ID', { value: row?.Owner_Project_ID || ctx.scope,
+      choices: [['', '全局'], ...ctx.model.allProjects.map(project => [project.Project_ID, project.Project_Name])] })
+  ];
+  if (row) controls.at(-1).input.disabled = true;
+  form.append(...controls.map(control => control.wrapper));
+  submitForm(form, '保存资源', data => {
+    const payload = Object.fromEntries(data);
+    payload.Owner_Project_ID = row ? row.Owner_Project_ID || '' : payload.Owner_Project_ID;
+    payload.Scope = row?.Scope || (payload.Owner_Project_ID ? 'Project' : 'Global');
+    if (row) Object.assign(payload, { Resource_ID: row.Resource_ID, expectedVersion: Number(row.Record_Version || 0) });
+    return save(payload);
+  });
+  return form;
+}
+
+export function imageEditor(kind, row, save) {
+  const form = el('form');
+  const picker = imagePicker();
+  const description = field('图片描述', 'Image_Description', { type: 'textarea', maxLength: 2000,
+    value: row.Image_Description || '' });
+  const remove = field('移除当前图片', 'remove', { type: 'checkbox' });
+  if (row.Image_URL) form.append(imagePreview(row.Image_URL), remove.wrapper);
+  form.append(picker.zone, description.wrapper);
+  form.acceptImage = picker.accept;
+  submitForm(form, '保存图片', data => {
+    const image = picker.read();
+    if (data.has('remove') && image.imageBase64) throw new Error('请在移除图片和替换图片中选择一项');
+    if (data.has('remove')) image.Image_URL = '';
+    if (!row.Image_URL && !image.imageBase64) throw new Error('请选择图片');
+    return save({ kind, recordId: row[kind + '_ID'], previousUrl: row.Image_URL || '',
+      previousDescription: row.Image_Description || '', Image_Description: data.get('Image_Description'), ...image });
+  });
+  return form;
+}
