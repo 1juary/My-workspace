@@ -1,52 +1,76 @@
-# 工作台架构
+# 前后端架构与数据同步
 
-## 本地预览
+[返回部署手册](../README.md)
 
-如果浏览器无法连接本地预览端口，可运行 `node scripts/export-preview.mjs` 生成 `exports/PM-Workbench-Preview.html`，双击即可进入演示模式。该版本只使用示例数据。
+## 组件与职责
 
-在仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，用浏览器打开 [工作台](http://127.0.0.1:8000/)。需要现代浏览器及 HTTP localhost 或 HTTPS。默认演示数据为虚构样例，登记演示项目仅影响当前页面会话。
+| 组件 | 入口 | 职责 |
+| --- | --- | --- |
+| 静态托管 | `index.html` / `report.html`、`styles/` | GitHub Pages 提供网页和资源。工作台与汇报页有独立入口。 |
+| 页面与表单 | `src/app.js`、`src/workspace.js`、`src/forms.js`、`src/views/` | 载入连接、校验表单、渲染项目、任务、动态和各视图。 |
+| 请求与校验 | `src/api.js`、`src/schema.js` | 通过 HTTPS 调用 Apps Script，校验初始返回的数据结构。 |
+| 浏览器存储 | `src/config.js`、`src/store.js` | 保存连接、本地快照和待同步请求。 |
+| 后端 | `gas/Code.gs`、`gas/appsscript.json` | 验证 Token 和目标，读取工作表，处理批量写入和附件。 |
+| 数据 | Google Sheets / Drive | Sheets 保存业务行和附件链接，Drive 保存图片文件。 |
+| 汇报 | `src/views/bossView.js`、`src/share.js`、`src/report.js` | 筛选可分享文本，生成只读快照并解码展示。 |
 
-## 前端数据流
+## 网页写入到 Google Sheets 和 Drive
 
-| 模块 | 职责 |
-|---|---|
-| `index.html`、`styles/` | 原生 HTML 页面、连接弹窗、项目登记、同步队列与响应式布局 |
-| `src/config.js` | 提取 Google 链接 ID、验证 GAS 部署地址、读写本地连接配置 |
-| `src/api.js`、`src/schema.js` | GAS 请求、业务错误分类以及 V1.2 聚合响应校验 |
-| `src/store.js` | IndexedDB 快照与队列，UUID 生成、串行提交和指数退避 |
-| `src/mock.js`、`src/app.js` | 演示数据、页面渲染和连接生命周期 |
+以在已有任务下「追加动态」为例。
 
-连接配置只由浏览器的 localStorage 保存。不含 Token 原文的连接摘要用于划分 IndexedDB 数据。切换凭据或目标时，当前页面立即切换数据来源，原连接的队列留在其原命名空间。切回同一配置可继续同步。
+1. **表单收集字段。** 页面把项目 ID、任务 ID、动态日期、类型、事实、影响、下一步、发布状态等组成 `payload`。默认发布状态是 `Draft`。如果填写了更新后的任务状态或进度，提交会携带版本校验信息。普通动态可以只追加记录。
+2. **图片先在浏览器处理。** 粘贴、拖入或选择文件后，前端接受最多 30 MiB 的常用图片输入，解码后将最长边缩到最多 1800 像素，并以 JPEG 质量参数 0.84 编码。预览完成后，JPEG 的 Base64 数据随请求提交。服务端校验格式、文件签名和大小，解码后上限约 5 MiB。
+3. **先保存请求，再尝试发送。** 网页生成 UUID v4 作为 `client_request_id`，把动作、内容和请求 ID 写入 IndexedDB 的 `requests`。页面提示「已加入同步队列」时，请求已经写到本浏览器。
+4. **调用 GAS。** 前端向原始 `/exec` 发送 `POST`。请求体为 JSON，Content-Type 是 `text/plain;charset=utf-8`。请求包含 `action`、`payload`、`token`、`spreadsheetId`、`driveRootId` 和写入请求 ID。前端请求超时为 25 秒，Google 登录凭据不随请求发送。
+5. **服务端确认权限和数据结构。** GAS 校验脚本属性里的 Token，核对目标 ID，用部署账号打开 Sheets，验证 8 张表的表头，检查指定任务属于该项目。写请求借助脚本锁串行执行，查找相同 UUID 的历史回执。
+6. **写附件和表格。** 动态图片放在项目目录内的 `00_PM_Attachments/Updates/YYYY-MM/`，任务图片在 `00_PM_Attachments/Tasks/`。文件名带请求和内容摘要，重试时可以复用同名文件。后端把动态写入 `Update_Log`，把文件地址写入 `Image_URL`。如果带了任务状态或进度更新、关联资源，也会按请求生成对应写操作。
+7. **提交一批表格变更。** 本次 Sheets 行变更和去重回执一起进入 Sheets API `batchUpdate`。回执存在表格的开发者元数据中，脚本缓存用于加速查找。服务端处理成功后，浏览器移除对应队列项，并重新读取业务快照。
+8. **在网页核对结果。** 任务详情显示新动态。缩略图仍受 Google Drive 文件查看权限约束，可以通过「查看图片」和「打开原图」核对。
 
-GAS 模式先尝试从 IndexedDB 读取对应连接的上次快照，再后台拉取八张核心表。前台每分钟刷新一次，重新联网或切回页面时也会刷新。Google Sheets 中的手工编辑随下一次刷新进入网页。
+Drive 上传和 Sheets 写入是两次跨服务操作。如果图片已上传但 Sheets 写入失败，同一个请求重试会尝试复用该文件。最终未完成写入时，Drive 可能留下未关联附件。确认请求不再重试且没有表格引用后，再从 Drive 清理该文件。
 
-项目登记先落 IndexedDB，再发给 GAS。请求返回成功时从队列移除并刷新聚合数据。暂时失败时保留原请求与 ID，并退避重试。服务端业务拒绝时停在当前请求，队列保留错误原因，可清除该条本地记录后继续。支持 Web Locks 的浏览器会串行化同一连接在多个标签页中的队列执行。
+## Google Sheets 修改怎样出现在网页
 
-## 本地验证
+1. 在表格修改现有记录，例如在 `Update_Log` 修改 `Next_Step`，等待 Google Sheets 保存。
+2. 工作台启动、点击「刷新」、页面重新可见或达到前台在线刷新周期时，会调用 `getBootstrapData`。前台在线轮询间隔为 60 秒。
+3. GAS 读取当前的 8 张工作表，返回 `schemaVersion`、业务数据 `data` 和任务修订摘要 `taskRevisions`。工作台用新结果重新渲染页面并缓存快照。Sheets 端无需额外安装触发器。
+4. 草稿在工作台任务动态里可见。BOSS 汇报中的动态内容按已发布状态筛选。已经生成的分享链接使用生成时的快照。
 
-- `node --test tests/gas.test.mjs tests/frontend.test.mjs` 运行 GAS 和前端契约测试。
-- `node tests/browser-smoke.mjs "浏览器可执行文件的绝对路径"` 在 Chromium 或 Edge 中执行浏览器冒烟测试。测试使用本地替身响应，需要运行环境允许访问浏览器的环回 DevTools 端口。
-- 真实 GAS 部署步骤见 [GAS_DEPLOY.md](GAS_DEPLOY.md)。
+这里的双向同步是「网页写入 Sheets，网页再从 Sheets 拉取」。它以已保存的表格为准。浏览器先展示可用的本地快照，网络恢复后再拉取。直接改表格的单元格不会触发网页上的业务动作。例如修改 `Update_Log` 的历史字段会更新动态显示，要修改任务当前状态应操作 `Task_Master` 对应字段或使用工作台的任务编辑功能。
 
-## 业务页面
+## 浏览器保存与离线行为
 
-| 页面 | 用法 |
-|---|---|
-| BOSS 汇报 | 按项目筛选，查看健康度、状态与负荷图、管理层风险，以及已发布动态。可导出 Markdown 与 Excel。 |
-| 项目记录 | 在表格与看板间切换，按状态、类型、分类和 DRI 筛选。任务抽屉可编辑任务、追加动态、查看截图和挂接报告。选定项目后可挂接项目级资源。 |
-| 快速记录 | 新建项目、新建任务或追加动态。连接 GAS 后可扫描 Drive 一级目录并选择登记或绑定。截图粘贴与拖放支持预览、压缩及目录提示。 |
-| Risk Center | 聚合风险任务、阻塞任务，以及 Risk / Blocker 动态。项目级风险按项目、类型和事实聚合同条风险，流转会追加一条动态。 |
-| 项目时间轴 | 查看里程碑、项目目标日期和任务截止分布，按月份、类型和逾期筛选。Calendar 适配入口为 `calendarEvents()`。 |
-| DRI 与资源库 | 按实体类型查看任务负荷，按范围和资源类型查阅资料。 |
+| 保存位置 | 内容 | 生命周期 |
+| --- | --- | --- |
+| localStorage，键 `pm-workbench.connection.v1` | GAS 网址、表格 ID、Drive 根目录 ID、Token 原文 | 当前站点与浏览器配置文件内持久保存。切换到演示会清除连接设置。 |
+| IndexedDB，数据库 `pm-workbench`，`snapshots` | 每个连接最后成功读取的业务快照与保存时间 | 网络不可用时可显示上次读取内容。浏览器清理站点数据后会丢失。 |
+| IndexedDB，`requests` | 未完成的写请求，包括表单字段、图片 Base64、UUID、尝试次数 | 写入得到成功响应后才移除。浏览器关闭时没有后台同步，重新打开同一连接后可继续。 |
+| 页面内存 | 演示数据、当前界面状态、尚未提交的表单 | 重新加载页面后需要重建。 |
 
-使用 Cmd+K 或 Ctrl+K 搜索页面、录入命令与任务。在任务抽屉外粘贴截图会打开动态录入，在任务抽屉中会带入当前任务。Drive 私有图片的缩略图可见性取决于浏览器的 Google 登录状态，灯箱提供原图入口。
+IndexedDB 的连接键由 GAS 网址、两项目标 ID 和 Token 共同作 SHA-256 计算。更换 Token、目标或部署地址后会使用另一组缓存和队列。切换演示也不会删除原有连接的 IndexedDB 数据。清除浏览器站点数据会删除这些缓存和待提交内容，云端已写入的数据仍在 Sheets 和 Drive。
 
-## 汇报分享
+浏览器在线时每 5 秒检查写队列，并在网络恢复等时机触发提交。可重试错误采用指数退避，约 2 秒起步，最长 60 秒，实际发送时间还受检查周期和浏览器调度影响。浏览器支持 Web Locks 时，同一连接在多个标签页中的写队列会互斥。
 
-在正式部署地址生成的报告链接可转发。链接打开独立的只读页面，内容是生成时的项目统计、健康度与已发布动态。链接使用 URL 片段携带快照，页面不加载工作台连接配置。持有链接的人可查看快照，链接没有账户级授权、实时更新或撤回机制。内容超出容量时可缩小项目筛选范围或导出文件。
+| 情况 | 客户端和服务端行为 |
+| --- | --- |
+| 网络断开、请求超时、HTTP 429 / 5xx、`BUSY` 或 `SERVICE_ERROR` | 保留请求 UUID 和内容，稍后重试。 |
+| 服务已写入，但响应未到达浏览器 | 重试使用同一 UUID，GAS 在回执存在时返回原结果，避免重复新增。 |
+| 同一 UUID 携带不同内容 | GAS 返回 `REQUEST_CONFLICT`。 |
+| 表头、目标、Token 等业务校验失败 | 队列停在该请求，显示原因。根据情况修正配置后重新处理该操作。 |
+| 任务已被别人或 Sheets 修改 | 带版本或修订摘要的写入可能收到 `VERSION_CONFLICT`。先刷新并复核新值，再重新编辑。 |
 
-## 阶段 3 验证
+GAS 脚本锁覆盖同一脚本内的服务端写入，手工编辑 Sheets 仍可并发发生。版本检测能发现提交前已经读取到的变更，读取和提交之间仍有竞争窗口。当前设计适用于个人工作台和低频写入。
 
-- `node --test tests/gas.test.mjs tests/frontend.test.mjs tests/workbench.test.mjs`。
-- Windows 上运行 `./tests/workbench-browser.ps1`，用 Edge 验证演示页、截图、状态联动、资源挂接、导出数据结构、分享链接与快捷命令。浏览器测试用替身隔离 Chart.js 与 SheetJS 的网络加载。
+## BOSS 汇报与权限
 
+GitHub Pages 首页和汇报页可以公开访问。读写真实数据需要后端的 Token 校验。浏览器配置保存在当前站点，Drive 图片查看仍按文件权限判断。
+
+汇报链接在 URL 片段中携带编码后的只读快照，包含选定范围的项目统计和已发布动态文本。访客无需工作台配置或 Token。URL 编码允许解码和转发，也有长度限制。分享前核对内容，建议用无痕窗口预览。已经发出的快照没有账号级的撤回机制。页面更新后，重新生成链接才能反映最新数据。草稿的排除和跨浏览器打开效果仍需按 README 的步骤在实际部署中验收。
+
+## 测试入口
+
+```bash
+node --test tests/gas.test.mjs tests/frontend.test.mjs tests/workbench.test.mjs
+```
+
+Windows 环境还可在 PowerShell 运行 `./tests/workbench-browser.ps1` 和 `./tests/workbench-browser.ps1 -Mobile`，做桌面与移动尺寸的浏览器检查。自动化测试使用模拟环境，云端实测记录见 [README 验证章节](../README.md#5-验证双向同步)。
