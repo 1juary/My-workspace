@@ -117,3 +117,7 @@ input[type=range] { accent-color: var(--sage); }
 @media (max-width: 760px) { #overview .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .shared-update-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.recipient-list { max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.recipient-list .field { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: .55rem; overflow-wrap: anywhere; }
+.mention-results:empty { display: none; }
