@@ -1,7 +1,7 @@
 import { COLORS, STATUS, STATUS_LABEL, activeLoad, driLoads, reportSnapshot, yes } from '../model.js';
-import { METRICS, PROJECT_HEADERS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
+import { METRICS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
 import { shareUrl } from '../share.js';
-import { badge, button, dialog, el, heading, panel, table } from '../ui.js';
+import { badge, button, dialog, el, heading, panel, projectHealthCard, table } from '../ui.js';
 
 export function reportCards(report) {
   const grid = el('div', '', 'metrics');
@@ -14,21 +14,24 @@ export function reportCards(report) {
 }
 
 export function reportSections(report) {
-  const projects = report.projects.map((row) => {
-    const [code, name, phase, status, date, count, done, late] = row;
-    const completion = el('div', '', 'health');
-    const bar = el('progress');
-    bar.max = Math.max(count, 1);
-    bar.value = done;
-    bar.setAttribute('aria-label', '已完成任务');
-    completion.append(bar, el('span', done + ' / ' + count, 'mono'));
-    return [code, name, phase, badge(status, status === '正常' ? 'good' : ['风险', '延期'].includes(status) ? 'risk' : ''),
-      date, completion, late];
-  });
+  const projects = el('div', '', 'project-grid');
+  for (const row of report.projects) projects.append(projectHealthCard(row));
+  if (!projects.childElementCount) projects.append(el('p', '暂无项目', 'empty'));
+  const radar = el('div', '', 'radar-grid');
+  for (const [date, project, type, fact, impact, next] of report.risks) {
+    const card = el('article', '', 'radar-card');
+    const top = el('div', '', 'heading');
+    top.append(badge(type, type === 'Blocker' ? 'risk' : 'warn'), el('span', [project, date].filter(Boolean).join(' · '), 'mono'));
+    card.append(top, el('h3', fact));
+    if (impact) card.append(el('p', '影响 · ' + impact));
+    if (next) card.append(el('p', '下一步 · ' + next));
+    radar.append(card);
+  }
+  if (!radar.childElementCount) radar.append(el('p', '暂无已发布的管理层关注事项', 'empty'));
   return [
     reportCards(report),
-    panel('项目健康度', [table([...PROJECT_HEADERS.slice(0, 5), '已完成 / 任务数', '已逾期'], projects)]),
-    panel('管理层风险雷达', [table(UPDATE_HEADERS, report.risks, '暂无已发布的管理层关注事项')]),
+    panel('项目健康度', [projects]),
+    panel('管理层风险雷达', [radar]),
     panel('已发布动态', [table(UPDATE_HEADERS, report.updates, '暂无已发布动态')])
   ];
 }

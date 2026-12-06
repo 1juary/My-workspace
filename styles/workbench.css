@@ -67,3 +67,23 @@ progress { width: 5.5rem; accent-color: var(--green); }
   .task-drawer { padding: 0.8rem; }
 }
 
+
+.project-grid, .radar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; }
+.spec-card, .radar-card, .kanban-card, .update-entry { background: var(--bg-elevated); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1rem; overflow-wrap: anywhere; }
+.spec-card h3, .radar-card h3 { margin: .65rem 0 .3rem; }
+.radar-card { border-left: 3px solid var(--terracotta); }
+.health-segments { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 1rem 0 .4rem; }
+.health-segments span { height: 7px; background: var(--bg-canvas); }
+.health-segments .filled { background: var(--sage); }
+.tabs { display: inline-flex; width: fit-content; padding: 2px; gap: 2px; background: var(--bg-canvas); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.tabs button { background: transparent; border-color: transparent; }
+.tabs button[aria-pressed=true] { background: var(--bg-elevated); border-color: var(--line); }
+.filters { padding: .8rem; border: 1px solid var(--line); background: var(--bg-paper); border-radius: var(--radius-md); }
+.task-drawer { border-radius: 0; border-width: 0 0 0 1px; }
+.task-drawer .dialog-heading { position: sticky; top: -1.25rem; background: var(--paper); padding-block: .75rem; z-index: 1; }
+.update-entry + .update-entry { margin-top: .6rem; }
+.drop-zone { background: var(--bg-elevated); border-radius: var(--radius-sm); }
+@media (prefers-reduced-motion: no-preference) {
+  .task-drawer[open] { animation: drawer-in .18s ease-out; }
+  @keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+}

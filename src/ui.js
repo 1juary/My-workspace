@@ -135,3 +135,16 @@ export function resourceList(resources) {
   return list;
 }
 
+
+export function projectHealthCard([code, name, phase, status, date, count, done, late]) {
+  const card = el('article', '', 'spec-card');
+  const top = el('div', '', 'heading');
+  top.append(el('strong', code, 'mono'), badge(status, status === '正常' ? 'good' : 'warn'));
+  const segments = el('div', '', 'health-segments');
+  segments.setAttribute('aria-hidden', 'true');
+  const filled = count ? Math.round(done * 10 / count) : 0;
+  for (let i = 0; i < 10; i++) segments.append(el('span', '', i < filled ? 'filled' : ''));
+  card.append(top, el('h3', name), el('p', [phase, date].filter(Boolean).join(' · '), 'muted'),
+    segments, el('p', '已完成 ' + done + ' / ' + count + (late == null ? '' : ' · 已逾期 ' + late), 'mono'));
+  return card;
+}

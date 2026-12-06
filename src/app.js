@@ -1,3 +1,4 @@
+import { projectHealthCard } from './ui.js';
 
 import { createApi } from './api.js';
 import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } from './config.js';
@@ -73,11 +74,17 @@ function render() {
     card.append(node('span', label), node('strong', data ? String(value) : '—'));
     return card;
   }));
+  const counts = new Map();
+  for (const task of tasks) {
+    const tally = counts.get(task.Project_ID) || { total: 0, done: 0 };
+    tally.total++;
+    if (task.Status === 'Done') tally.done++;
+    counts.set(task.Project_ID, tally);
+  }
   byId('projects').replaceChildren(...projects.map(project => {
-    const row = document.createElement('tr');
-    const fields = [project.Project_Code, project.Project_Name, project.Project_Phase, project.Project_Status];
-    row.append(...fields.map((value, index) => node('td', value || '—', index === 0 ? 'mono' : '')));
-    return row;
+    const tally = counts.get(project.Project_ID);
+    return projectHealthCard([project.Project_Code, project.Project_Name, project.Project_Phase,
+      project.Project_Status, project.Target_Date, tally?.total || 0, tally?.done || 0]);
   }));
   showMessage('projects-empty', projects.length ? '' : data ? '暂无在册项目。' : '暂无可读数据。');
   showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :

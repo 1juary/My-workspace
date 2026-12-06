@@ -1,18 +1,44 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
-
 :root {
-  --ink: #1c1a16;
-  --canvas: #e8e3dc;
-  --paper: #f5f2ed;
-  --signal: #f2cf4d;
-  --blue: #1e5bff;
-  --green: #2a6f4e;
-  --amber: #c87d20;
-  --red: #c44536;
-  --line: #c4bbaf;
-  --muted: #625b51;
-  --mono: 'JetBrains Mono', Consolas, monospace;
-  font: 15px/1.55 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --bg-canvas: #E6E1D9;
+  --bg-paper: #F4F1EB;
+  --bg-elevated: #FAF8F4;
+  --bg-carbon: #181714;
+  --bg-carbon-elevated: #24221E;
+  --ink-primary: #181714;
+  --ink-secondary: #5B564E;
+  --ink-muted: #8A8378;
+  --ink-inverse: #F4F1EB;
+  --ink-inverse-muted: rgba(244,241,235,.56);
+  --border-hairline: rgba(24,23,20,.11);
+  --border-strong: rgba(24,23,20,.24);
+  --border-carbon: rgba(244,241,235,.09);
+  --signal-yellow: #F2CF4D;
+  --signal-yellow-hover: #E6C139;
+  --signal-yellow-border: #C9A626;
+  --cobalt: #1E5BFF;
+  --cobalt-soft: rgba(30,91,255,.09);
+  --sage: #256D4B;
+  --sage-soft: rgba(37,109,75,.10);
+  --amber: #C2781A;
+  --amber-soft: rgba(194,120,26,.11);
+  --terracotta: #C44536;
+  --terracotta-soft: rgba(196,69,54,.10);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --font-sans: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --sidebar-width: 244px;
+  --ink: var(--ink-primary);
+  --paper: var(--bg-paper);
+  --canvas: var(--bg-canvas);
+  --signal: var(--signal-yellow);
+  --line: var(--border-hairline);
+  --muted: var(--ink-secondary);
+  --blue: var(--cobalt);
+  --red: var(--terracotta);
+  --green: var(--sage);
+  --mono: var(--font-mono);
+  font: 13px/1.5 var(--font-sans);
   color: var(--ink);
   background: var(--canvas);
   font-variant-numeric: tabular-nums;
@@ -40,3 +66,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .error { color: #922d23; margin-top: 0.75rem; }
 
+
+button, input, select, textarea, dialog { border-radius: var(--radius-sm); }
+button.primary { background: var(--signal-yellow); border-color: var(--signal-yellow-border); }
+button.primary:hover { background: var(--signal-yellow-hover); }

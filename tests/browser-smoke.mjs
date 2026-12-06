@@ -30,7 +30,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   const file = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!/^(index\.html|(?:src|styles)\/[\w.-]+)$/.test(file)) { res.writeHead(404).end(); return; }
+  if (!/^(index\.html|(?:src(?:\/views)?|styles)\/[\w.-]+)$/.test(file)) { res.writeHead(404).end(); return; }
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   try {
     let content = await readFile(new URL('../' + file, import.meta.url), 'utf8');
