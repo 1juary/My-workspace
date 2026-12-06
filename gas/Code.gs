@@ -10,6 +10,26 @@ const TABLES = {
 };
 
 
+const CATEGORY_HEADERS = ['Category_ID', 'Category_Name', 'Sort_Order', 'Active', 'Notes'];
+const STANDARD_CATEGORIES = [
+  ["C01", "项目记录", 1, true, "项目级会议纪要、综合追踪与常规事项"],
+  ["C02", "备料", 2, true, "BOM、NRE、关键物料/模组寻源与交期追踪"],
+  ["C03", "设计DFM", 3, true, "结构、硬件、光学、接口等可制造性设计与评审"],
+  ["C04", "设计变更", 4, true, "ECN、原理图/PCB/结构/器件选型变更"],
+  ["C05", "制程", 5, true, "SMT、组装、测试等常规制造制程事项"],
+  ["C06", "制程变更", 6, true, "产线工艺路线、组装流程或制程参数变更"],
+  ["C07", "DOE", 7, true, "实验设计、参数验证与技术攻关测试"],
+  ["C08", "可靠性", 8, true, "高低温、老化、跌落、寿命等可靠性与环境测试"],
+  ["C09", "产前准备", 9, true, "试产前物料齐套、SOP、产线排期与导入准备"],
+  ["C10", "工艺", 10, true, "点胶、AA、焊接、装配等专项工艺开发与优化"],
+  ["C11", "品质", 11, true, "IQC/IPQC/OQC、来料检、不良分析与质量管控"],
+  ["C12", "设备", 12, true, "生产设备、自动化机台与测试仪器导入/调试"],
+  ["C13", "治具", 13, true, "AA治具、测试治具、组装夹具设计与验收"],
+  ["C14", "生产过程", 14, true, "试产/量产现场异常、良率追踪与产线问题处理"],
+  ["C15", "出货", 15, true, "包装、OBA、物流发运与客户交付验收"],
+  ["C16", "规格", 16, true, "产品规格书(ERS)、二代预研、需求冻结与技术标准"]
+];
+
 const ACTOR = 'WebWorkbench';
 const STATUSES = ['Not Started', 'In Progress', 'Blocked', 'Done', 'Cancelled'];
 const RELATIONS = {
@@ -49,13 +69,14 @@ function dispatch_(req) {
   }
   const p = req.payload ?? {};
   if (typeof p !== 'object' || Array.isArray(p)) fail_('INVALID_INPUT', 'payload 必须为对象');
+  if (req.action === 'migrateCategoryMaster') return migrateCategoryMaster_(sheetId, rootId, p.dryRun);
   const actions = { registerProject: register_, createTask: createTask_, updateTask: updateTask_,
     createUpdate: createUpdate_, attachResource: attach_, archiveRecord: archive_ };
   if (req.action === 'getBootstrapData' || req.action === 'scanDriveProjects') {
     const db = database_(sheetId, rootId);
     if (req.action === 'getBootstrapData') {
-      return { schemaVersion: '1.2', data: Object.fromEntries(Object.entries(db.tables).map(
-        ([name, t]) => [name, t.rows.map(row => row.data)])),
+      return { schemaVersion: '1.2', data: { ...Object.fromEntries(Object.entries(db.tables).map(
+        ([name, t]) => [name, t.rows.map(row => row.data)])), Category_Master: categoryRows_(db.ss) },
         taskRevisions: Object.fromEntries(db.tables.Task_Master.rows.map(row => [row.data.Task_ID, revision_(row)])) };
     }
     return scan_(db);
@@ -188,6 +209,7 @@ function createTask_(db, p, id) {
   const parent = str_(p.Parent_Task_ID, 'Parent_Task_ID');
   if (parent && find_(db, 'Task_Master', parent).data.Project_ID !== projectId) fail_('INVALID_INPUT', '父任务必须属于同一项目');
   const fields = taskFields_(p);
+  validateCategory_(db, fields.Category);
   fields.Status = fields.Status || 'Not Started';
   fields.Progress = fields.Progress ?? 0;
   if (fields.Status === 'Done') { fields.Progress = 1; fields.Completion_Date = db.today; }
@@ -196,7 +218,7 @@ function createTask_(db, p, id) {
   const resourceIds = p.attachedResource ? addResource_(db, 'Task', taskId, projectId, p.attachedResource, id) : [];
   const imageUrl = image_(db, project, 'Tasks', p, db.today);
   append_(db, 'Task_Master', { Task_ID: taskId, Project_ID: projectId, Parent_Task_ID: parent,
-    Category: '其他', Task_Name: taskName, Task_Type: 'Action', Priority: 'Medium',
+    Category: '项目记录', Task_Name: taskName, Task_Type: 'Action', Priority: 'Medium',
     ...fields, Image_URL: imageUrl, ...audit_(db), Is_Archived: false });
   return { taskId, resourceIds };
 }
@@ -206,6 +228,7 @@ function updateTask_(db, p, id) {
   const project = find_(db, 'Project_Master', task.data.Project_ID);
   checkRevision_(task, p);
   const fields = taskFields_(p);
+  if (p.Category !== undefined) validateCategory_(db, fields.Category);
   if (p.Task_Name !== undefined) fields.Task_Name = str_(p.Task_Name, 'Task_Name', true);
   checkTaskDates_({ ...task.data, ...fields });
   applyStatus_(fields, task.data, db.today);
@@ -514,3 +537,111 @@ function json_(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
 
+
+function categoryRows_(ss) {
+  const sheet = ss.getSheetByName('Category_Master');
+  if (!sheet || !sheet.getLastRow()) return [];
+  const [headers, ...rows] = sheet.getRange(1, 1, sheet.getLastRow(), CATEGORY_HEADERS.length).getValues();
+  if (sheet.getLastColumn() !== CATEGORY_HEADERS.length ||
+      CATEGORY_HEADERS.some((field, index) => headers[index] !== field)) {
+    fail_('SCHEMA_MISMATCH', 'Category_Master 表头不符合预期');
+  }
+  return rows.filter(row => row[0] !== '').sort((a, b) => Number(a[2]) - Number(b[2]))
+    .map(row => Object.fromEntries(CATEGORY_HEADERS.map((field, index) => [field, row[index]])));
+}
+
+function validateCategory_(db, value) {
+  const enabled = categoryRows_(db.ss).filter(row => row.Active === true);
+  if (enabled.length && !enabled.some(row => row.Category_Name === value)) {
+    fail_('INVALID_INPUT', 'Invalid Category: ' + (value || '（空白）') + '，请从 Category_Master 中选择');
+  }
+}
+
+function categoryTarget_(value, name) {
+  if (STANDARD_CATEGORIES.some(row => row[1] === value)) return value;
+  const dfm = ['功能小板', '结构及硬件', '头环结构', '腕部硬件', '数据接口',
+    '无线通信', '五合一解串板', '项目管理', '音频系统', 'Orbit 串行板及 IMU', '摄像头模组'];
+  if (dfm.includes(value)) return '设计DFM';
+  if (value === '摄像头及光学') return /备料|采购|交期/.test(name) ? '备料' : '设计DFM';
+  if (['软件联调', '图像处理'].includes(value)) return 'DOE';
+  if (value === '软件升级') return '设计变更';
+  if (value === '二代预研') return '规格';
+  return null;
+}
+
+function categoryFormulaChecks_(ss) {
+  return ['BOSS_汇报视图', '项目记录_只读视图'].map(name => {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet) return { name, ok: false, missing: true };
+    const errors = [];
+    sheet.getDataRange().getDisplayValues().forEach((row, r) => row.forEach((value, c) => {
+      if (/^#(?:REF!|N\/A|VALUE!|ERROR!|DIV\/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!)$/.test(value)) {
+        errors.push({ row: r + 1, column: c + 1, value });
+      }
+    }));
+    return { name, ok: errors.length === 0, errors };
+  });
+}
+
+function migrateCategoryMaster_(sheetId, rootId, dryRun) {
+  if (typeof dryRun !== 'boolean') fail_('INVALID_INPUT', 'dryRun 必须明确指定 true 或 false');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) fail_('BUSY', '另一个操作正在执行');
+  try {
+    const db = database_(sheetId, rootId);
+    const sheet = db.ss.getSheetByName('Category_Master');
+    const existing = categoryRows_(db.ss);
+    const ids = new Set(existing.map(row => row.Category_ID));
+    const dictionaryConflicts = existing.filter(row => {
+      const standard = STANDARD_CATEGORIES.find(entry => entry[0] === row.Category_ID);
+      return !standard || standard.some((value, index) => value !== row[CATEGORY_HEADERS[index]]);
+    });
+    const missing = STANDARD_CATEGORIES.filter(row => !ids.has(row[0]));
+    const changes = [];
+    const unknown = [];
+    for (const row of db.tables.Task_Master.rows) {
+      if (archived_(row.data)) continue;
+      const { Task_ID, Task_Name, Category } = row.data;
+      const next = categoryTarget_(Category, Task_Name);
+      if (next === null) unknown.push({ Task_ID, Task_Name, Category });
+      else if (next !== Category) changes.push({ Task_ID, Task_Name, from: Category, to: next });
+    }
+    const result = { dryRun, createSheet: !sheet, missing, changes, unknown, dictionaryConflicts,
+      duplicateIds: existing.length !== ids.size, validationRange: 'D2:D1000' };
+    if (!dryRun) {
+      if (dictionaryConflicts.length || result.duplicateIds) fail_('SCHEMA_MISMATCH', '请先处理 Category_Master 冲突');
+      const category = sheet || db.ss.insertSheet('Category_Master');
+      if (!category.getLastRow()) category.getRange(1, 1, 1, 5).setValues([CATEGORY_HEADERS]);
+      if (missing.length) category.getRange(category.getLastRow() + 1, 1, missing.length, 5).setValues(missing);
+      category.getRange(1, 1, 1, 5).setFontWeight('bold');
+      category.setFrozenRows(1);
+      SpreadsheetApp.flush();
+      for (const change of changes) {
+        patch_(db, 'Task_Master', find_(db, 'Task_Master', change.Task_ID), { Category: change.to });
+      }
+      if (db.requests.length) Sheets.Spreadsheets.batchUpdate({ requests: db.requests }, sheetId);
+      const taskSheet = db.ss.getSheetByName('Task_Master');
+      if (taskSheet.getMaxRows() < 1000) taskSheet.insertRowsAfter(taskSheet.getMaxRows(), 1000 - taskSheet.getMaxRows());
+      if (category.getMaxRows() < 100) category.insertRowsAfter(category.getMaxRows(), 100 - category.getMaxRows());
+      const validation = SpreadsheetApp.newDataValidation()
+        .requireValueInRange(category.getRange('B2:B100'), true).setAllowInvalid(false).build();
+      taskSheet.getRange('D2:D1000').setDataValidation(validation);
+      SpreadsheetApp.flush();
+    }
+    result.formulaChecks = categoryFormulaChecks_(db.ss);
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function runCategoryMigrationDryRun() { return runCategoryMigration_(true); }
+function runCategoryMigrationApply() { return runCategoryMigration_(false); }
+
+function runCategoryMigration_(dryRun) {
+  const props = PropertiesService.getScriptProperties();
+  const result = migrateCategoryMaster_(props.getProperty('SPREADSHEET_ID'),
+    props.getProperty('DRIVE_ROOT_FOLDER_ID'), dryRun);
+  console.log(JSON.stringify(result));
+  return result;
+}

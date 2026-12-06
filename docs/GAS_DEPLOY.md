@@ -179,3 +179,16 @@ if (!result.ok) throw new Error(result.error);
 - Drive 与 Sheets 是两个服务。若图片上传后 Sheets 批次失败，同载荷重试复用同一文件。放弃重试后，已经创建的文件可留在原目录等待人工处理。
 - 本地测试执行 `node --test tests/gas.test.mjs`。上线前在测试副本验证浏览器跨域、GAS 鉴权、任务公式计算、截图预览及真实批次失败重试。
 
+
+
+## 任务分类迁移
+
+将仓库中的 `gas/Code.gs` 更新到绑定目标表格的 Apps Script 项目。编辑器运行
+`runCategoryMigrationDryRun`，在执行日志中检查 `changes`、`unknown`、
+`dictionaryConflicts` 和 `formulaChecks`。预览只读。确认后运行
+`runCategoryMigrationApply`，再次检查公式结果。未映射的旧值会保留，可在项目记录页筛选。
+已有迁移记录可重复运行，已初始化的分类和已归并的任务不会重复写入。
+
+通过 Web App 调用时，更新现有部署到新版本并保留同一个 URL。沿用现有认证请求格式，
+使用 `action: "migrateCategoryMaster"` 和 `payload: { dryRun: true }`。正式迁移时
+显式使用 `dryRun: false`。凭证继续保存在脚本属性和本地连接设置中。

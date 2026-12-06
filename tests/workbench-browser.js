@@ -66,6 +66,13 @@ addEventListener('load', async () => {
     check(openDialog().querySelector('.update-entry .image-button'), 'saved screenshot preview');
     openDialog().close();
     route('capture');
+    click(view(), '新建任务');
+    const category = view().querySelector('select[name="Category"]');
+    check(category?.required && category.options.length === 17, '16 required task categories');
+    check(category.options[1].value === '项目记录' && category.options[16].value === '规格', 'category order');
+    check(!category.checkValidity(), 'empty category rejected');
+    category.value = 'DOE';
+    check(category.checkValidity(), 'standard category accepted');
     click(view(), '新建项目');
     const project = view().querySelector('form');
     set(project, 'Project_Code', 'SMOKE');

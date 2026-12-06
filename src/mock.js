@@ -1,8 +1,10 @@
+import { STANDARD_CATEGORIES } from './categories.js';
 import { TABLE_NAMES } from './schema.js';
 import { today } from './model.js';
 
 export function mockSnapshot() {
   const data = Object.fromEntries(TABLE_NAMES.map(name => [name, []]));
+  data.Category_Master = STANDARD_CATEGORIES.map(row => ({ ...row }));
   const due = today();
   const lastWeek = today(new Date(Date.now() - 7 * 86400000));
   data.Project_Master.push(
@@ -12,11 +14,11 @@ export function mockSnapshot() {
   );
   data.Task_Master.push(
     { Task_ID: 'MOCK-T01', Project_ID: 'MOCK-P01', Task_Name: '确认样机测试项', Status: 'In Progress', Progress: 0.6,
-      Task_Type: 'Milestone', Category: '验证', DRI: '验证小组', DRI_ID: 'MOCK-D01', Due_Date: due, Record_Version: 1 },
+      Task_Type: 'Milestone', Category: 'DOE', DRI: '验证小组', DRI_ID: 'MOCK-D01', Due_Date: due, Record_Version: 1 },
     { Task_ID: 'MOCK-T02', Project_ID: 'MOCK-P02', Task_Name: '核对工装到货时间', Status: 'Blocked', Progress: 0.3,
-      Task_Type: 'Risk', Category: '交付', DRI: '采购小组', Due_Date: lastWeek, Record_Version: 1 },
+      Task_Type: 'Risk', Category: '出货', DRI: '采购小组', Due_Date: lastWeek, Record_Version: 1 },
     { Task_ID: 'MOCK-T03', Project_ID: 'MOCK-P03', Task_Name: '归档试产检查表', Status: 'Done', Progress: 1,
-      Task_Type: 'Deliverable', Category: '试产', DRI: '验证小组', DRI_ID: 'MOCK-D01', Due_Date: due, Record_Version: 1 }
+      Task_Type: 'Deliverable', Category: '产前准备', DRI: '验证小组', DRI_ID: 'MOCK-D01', Due_Date: due, Record_Version: 1 }
   );
   data.Update_Log.push({ Update_ID: 'MOCK-U01', Project_ID: 'MOCK-P02', Task_ID: 'MOCK-T02', Update_Date: due,
     Fact: '供应商待确认到货时间', Update_Type: 'Blocker', Publish_Status: 'Draft' },

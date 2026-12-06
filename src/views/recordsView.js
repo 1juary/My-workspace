@@ -65,7 +65,8 @@ export function renderRecords(ctx) {
   header.append(search.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])),
     selector('类型', 'type', TASK_TYPES),
-    selector('分类', 'category', unique(model.tasks.map(row => row.Category))),
+    selector('分类', 'category', [...model.categories, ...unique(model.tasks.map(row => row.Category))
+      .filter(value => !model.categories.includes(value)).map(value => [value, value + '（历史分类）'])]),
     selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI))));
   content.append(heading('项目记录', [button('新建任务', () => ctx.openCapture('Task'), 'primary')]), switcher, header, count, results);
   if (ctx.scope) {

@@ -103,7 +103,12 @@ export function captureForm(ctx, kind, options = {}) {
     add('任务名称', 'Task_Name', { required: true, value: task?.Task_Name, maxLength: 1000 });
     add('类型', 'Task_Type', { choices: TASK_TYPES, value: task?.Task_Type || 'Action' });
     if (!editing) parentSelect = add('父任务', 'Parent_Task_ID', { choices: [none('无')] });
-    add('分类', 'Category', { value: task?.Category || '', maxLength: 1000 });
+    const category = task?.Category || '';
+    const choices = [none('请选择分类'), ...model.categories];
+    const legacy = category && !model.categories.includes(category);
+    if (legacy) choices.push([category, category + '（历史分类）']);
+    const categorySelect = add('分类', 'Category', { choices, value: category, required: true });
+    if (legacy) categorySelect.selectedOptions[0].disabled = true;
     const dri = add('DRI', 'DRI', { value: task?.DRI || '', maxLength: 1000 });
     const list = el('datalist');
     list.id = 'dri-options-' + crypto.randomUUID();
@@ -201,6 +206,7 @@ export function captureForm(ctx, kind, options = {}) {
       if (risk?.flow && !payload.Status_After_Update) throw new Error('请选择流转后的状态');
     }
     if (kind === 'Task') {
+      if (!model.categories.includes(payload.Category)) throw new Error('请从分类下拉框选择有效分类');
       if (!payload.Task_Name) throw new Error('请填写任务名称');
       if (payload.Start_Date && payload.Due_Date && payload.Start_Date > payload.Due_Date) throw new Error('截止日期不得早于开始日期');
       if (editing) {

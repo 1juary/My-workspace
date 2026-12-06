@@ -98,14 +98,15 @@ function harness() {
   const call = (action, payload = {}, id = uuid(), options = {}) => context.doPost({ postData: { contents: JSON.stringify({
     token: config.API_TOKEN, action, client_request_id: id, payload, ...options
   }) } });
-  return { call, seed, rows, uuid, batches, cache, folders, projectFolder, reject: () => { rejectBatch = true; } };
+  return { call, seed, rows, uuid, sheets, batches, cache, folders, projectFolder, reject: () => { rejectBatch = true; } };
 }
 
 test('auth, configuration, exact headers, and scan without writes', () => {
   const h = harness();
   assert.equal(h.call('getBootstrapData', {}, h.uuid(), { token: 'bad' }).code, 'UNAUTHORIZED');
   assert.equal(h.call('getBootstrapData', {}, h.uuid(), { spreadsheetId: 'other' }).code, 'TARGET_MISMATCH');
-  assert.equal(Object.keys(h.call('getBootstrapData').data).length, 8);
+  assert.equal(Object.keys(h.call('getBootstrapData').data).length, 9);
+  assert.deepEqual(h.call('getBootstrapData').data.Category_Master, []);
   assert.equal(h.call('scanDriveProjects').discoveredNew.length, 1);
   assert.equal(h.batches.length, 0);
   h.rows('Task_Master')[0][1] = 'Wrong';
@@ -174,3 +175,30 @@ test('Drive image is created lazily and reused when the Sheets write fails', () 
   assert.match(h.rows('Update_Log')[1][15], /^https:\/\/drive\.google\.com\/file\/d\//);
 });
 
+
+test('Category dictionary sorts enabled choices and rejects invalid task writes', () => {
+  const h = harness();
+  const rows = [['Category_ID', 'Category_Name', 'Sort_Order', 'Active', 'Notes'],
+    ['C03', '设计DFM', 3, true, ''], ['C02', '备料', 2, true, ''], ['C01', '项目记录', 1, false, '']];
+  h.sheets.set('Category_Master', { sheet: { getLastRow: () => rows.length, getLastColumn: () => 5,
+    getRange: () => ({ getValues: () => rows }) } });
+  assert.deepEqual(h.call('getBootstrapData').data.Category_Master.map(row => row.Category_Name),
+    ['项目记录', '备料', '设计DFM']);
+  assert.match(h.call('createTask', { Project_ID: 'P001', Task_Name: 'Invalid', Category: '项目记录' }).error,
+    /Invalid Category/);
+  assert.equal(h.call('createTask', { Project_ID: 'P001', Task_Name: 'Valid', Category: '备料' }).ok, true);
+});
+
+test('Category migration preview changes known values and retains unknown and archived rows', () => {
+  const h = harness();
+  h.seed('Task_Master', { Task_ID: 'T1', Category: '摄像头及光学', Task_Name: '模组采购' });
+  h.seed('Task_Master', { Task_ID: 'T2', Category: '未识别' });
+  h.seed('Task_Master', { Task_ID: 'T3', Category: '软件联调', Is_Archived: true });
+  const preview = h.call('migrateCategoryMaster', { dryRun: true });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.missing.length, 16);
+  assert.deepEqual(preview.changes.map(row => [row.Task_ID, row.to]), [['T1', '备料']]);
+  assert.deepEqual(preview.unknown.map(row => row.Task_ID), ['T2']);
+  assert.equal(h.batches.length, 0);
+  assert.equal(h.sheets.has('Category_Master'), false);
+});

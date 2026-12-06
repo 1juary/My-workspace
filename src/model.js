@@ -1,3 +1,4 @@
+import { getActiveCategories } from './categories.js';
 import { isArchived } from './schema.js';
 
 export const STATUS = ['Not Started', 'In Progress', 'Blocked', 'Done', 'Cancelled'];
@@ -41,7 +42,7 @@ export function dataModel(data, scope = '') {
       .filter(row => row[type + '_ID'] === id && resourceById.has(row.Resource_ID))
       .map(row => ({ ...resourceById.get(row.Resource_ID), relation: row.Relation_Type }));
   }
-  return { allProjects, projects, tasks, updates, people, resources, projectById, taskById, allTasks, related };
+  return { categories: getActiveCategories(data), allProjects, projects, tasks, updates, people, resources, projectById, taskById, allTasks, related };
 }
 
 export function driLoads(model) {
