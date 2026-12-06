@@ -87,3 +87,31 @@ progress { width: 5.5rem; accent-color: var(--green); }
   .task-drawer[open] { animation: drawer-in .18s ease-out; }
   @keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 }
+
+.capture-focus { width: min(100%, 768px); margin-inline: auto; }
+.kanban { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.other-lanes, .optional-fields { padding: .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-elevated); }
+.other-lanes > .lane { margin-top: .5rem; }
+.optional-fields > summary, .other-lanes > summary { cursor: pointer; font-weight: 600; }
+.progress-cell, .timeline-item { display: flex; align-items: center; gap: .5rem; }
+.progress-cell progress { height: .45rem; }
+.inline-update:not(:empty) { padding: .85rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-elevated); }
+.history-rail { margin-inline-start: .45rem; padding-inline-start: .9rem; border-inline-start: 2px solid var(--line); }
+.update-entry, .timeline-item { position: relative; }
+.update-entry::before, .timeline-item::before { content: ''; position: absolute; inset-inline-start: calc(-.9rem - 5px); top: .85rem; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
+.timeline-item { flex-wrap: wrap; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.timeline-item[data-overdue=true]::before { background: var(--terracotta); }
+.timeline-item[data-milestone=true]::before { background: var(--signal); border-radius: 0; transform: rotate(45deg); }
+.risk-fact, .risk-next { margin-block: .5rem; padding: .5rem; background: var(--bg-paper); }
+.risk-next { background: rgba(30,91,255,.06); }
+.month-track, .month-track span { display: block; height: 4px; border-radius: 2px; background: var(--line); }
+.month-track span { background: var(--sage); }
+.drop-zone kbd { background: var(--ink); color: var(--signal); padding: .15rem .35rem; border-radius: 3px; }
+input[type=range] { accent-color: var(--sage); }
+@media (max-width: 760px) { .kanban { grid-template-columns: minmax(0, 1fr); } }
+
+#overview .metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.metric-alert { border-inline-start: 3px solid var(--terracotta); }
+.metric-progress { display: block; width: 100%; height: .45rem; margin-top: .35rem; }
+.task-summary { display: block; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { #overview .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

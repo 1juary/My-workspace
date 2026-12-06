@@ -56,6 +56,10 @@ export function imagePicker() {
   const input = el('input');
   input.type = 'file';
   input.accept = 'image/*';
+  const shortcut = el('kbd', 'Ctrl+V');
+  label.prepend(shortcut, ' ');
+  const choose = button('选择图片', () => input.click());
+  input.hidden = true;
   label.append(input);
   const status = el('p', '', 'muted');
   const preview = el('div');
@@ -95,7 +99,7 @@ export function imagePicker() {
     event.stopPropagation();
     void accept(event.dataTransfer.files[0]);
   });
-  zone.append(label, status, preview, remove);
+  zone.append(label, choose, status, preview, remove);
   return { zone, accept, read() {
     if (pending) throw new Error('截图仍在压缩，请稍候');
     return value || {};

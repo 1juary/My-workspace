@@ -65,13 +65,22 @@ function render() {
   const data = current.snapshot?.data;
   const projects = (data?.Project_Master || []).filter(row => !isArchived(row));
   const tasks = (data?.Task_Master || []).filter(row => !isArchived(row));
+  const completion = tasks.length ? Math.round(tasks.filter(task => task.Status === 'Done').length / tasks.length * 100) : 0;
   const metrics = [
     ['在册项目', projects.length], ['任务总数', tasks.length],
-    ['阻塞任务', tasks.filter(task => task.Status === 'Blocked').length], ['动态记录', data?.Update_Log.length || 0]
+    ['阻塞任务', tasks.filter(task => task.Status === 'Blocked').length], ['动态记录', data?.Update_Log.length || 0], ['完成率', completion + '%']
   ];
   byId('metrics').replaceChildren(...metrics.map(([label, value]) => {
     const card = node('div', '', 'metric');
     card.append(node('span', label), node('strong', data ? String(value) : '—'));
+    if (label === '阻塞任务' && value) card.classList.add('metric-alert');
+    if (label === '完成率' && data) {
+      const bar = node('progress', '', 'metric-progress');
+      bar.max = 100;
+      bar.value = completion;
+      bar.setAttribute('aria-label', '任务完成率');
+      card.append(bar);
+    }
     return card;
   }));
   const counts = new Map();

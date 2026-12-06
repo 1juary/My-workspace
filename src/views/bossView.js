@@ -23,8 +23,8 @@ export function reportSections(report) {
     const top = el('div', '', 'heading');
     top.append(badge(type, type === 'Blocker' ? 'risk' : 'warn'), el('span', [project, date].filter(Boolean).join(' · '), 'mono'));
     card.append(top, el('h3', fact));
-    if (impact) card.append(el('p', '影响 · ' + impact));
-    if (next) card.append(el('p', '下一步 · ' + next));
+    if (impact) card.append(el('p', '影响 · ' + impact, 'risk-fact'));
+    if (next) card.append(el('p', '下一步 · ' + next, 'risk-next'));
     radar.append(card);
   }
   if (!radar.childElementCount) radar.append(el('p', '暂无已发布的管理层关注事项', 'empty'));
@@ -71,7 +71,7 @@ export function renderBoss(ctx) {
   const draftCount = entries.filter(update => update.Publish_Status !== 'Published').length;
   if (draftCount) risks.append(el('p', '另有 ' + draftCount + ' 条待发布事项', 'muted'));
   const chartGrid = el('div', '', 'chart-grid');
-  const load = driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 12);
+  const load = driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 10);
   const counts = STATUS.map(status => model.tasks.filter(task => task.Status === status).length);
   const doughnut = el('canvas');
   doughnut.setAttribute('aria-label', '任务状态环形图');
@@ -79,6 +79,7 @@ export function renderBoss(ctx) {
   stacked.setAttribute('aria-label', '负责人任务状态堆叠图');
   const statusBody = el('div', '', 'chart-area');
   const loadBody = el('div', '', 'chart-area');
+  const completion = model.tasks.length ? Math.round((counts[STATUS.indexOf('Done')] || 0) / model.tasks.length * 100) : 0;
   statusBody.append(doughnut);
   loadBody.append(stacked);
   chartGrid.append(panel('任务状态', [statusBody, el('p', STATUS.map((status, i) => STATUS_LABEL[status] + ' ' + counts[i]).join(' · '), 'muted')]),
@@ -87,12 +88,24 @@ export function renderBoss(ctx) {
   loadLibrary('Chart').then(Chart => {
     if (!alive || !content.isConnected) return;
     const options = { responsive: true, maintainAspectRatio: false, animation: false };
-    if (counts.some(Boolean)) charts.push(new Chart(doughnut, { type: 'doughnut',
-      data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: COLORS }] }, options }));
+    const centerLabel = { id: 'completionLabel', afterDraw(chart) {
+      const arc = chart.getDatasetMeta(0).data[0];
+      if (!arc) return;
+      const { ctx } = chart;
+      ctx.save();
+      ctx.font = '600 21px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#24211c';
+      ctx.fillText(completion + '%', arc.x, arc.y);
+      ctx.restore();
+    } };
+    if (counts.some(Boolean)) charts.push(new Chart(doughnut, { type: 'doughnut', plugins: [centerLabel],
+      data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: COLORS }] }, options: { ...options, cutout: "69%", plugins: { legend: { position: "right" } } } }));
     if (load.length) charts.push(new Chart(stacked, { type: 'bar',
       data: { labels: load.map(row => row.DRI_Name), datasets: STATUS.map((status, index) =>
         ({ label: STATUS_LABEL[status], data: load.map(row => row.counts[status] || 0), backgroundColor: COLORS[index] })) },
-      options: { ...options, scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } } } }));
+      options: { ...options, indexAxis: "y", scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true } } } }));
   }).catch(() => { chartGrid.querySelectorAll('.chart-area').forEach(node => { node.hidden = true; }); });
   return { content, cleanup() { alive = false; charts.forEach(chart => chart.destroy()); } };
 }

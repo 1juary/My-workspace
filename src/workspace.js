@@ -30,10 +30,18 @@ export function createWorkspace({ submit, notify, scanDrive }) {
   let signature = {};
   let drawer;
   let mode;
+  const nav = document.getElementById('show-nav');
+  const sidebar = document.getElementById('sidebar');
+  function showNav(open) {
+    nav.setAttribute('aria-expanded', String(open));
+    sidebar.dataset.open = String(open);
+  }
+  nav.addEventListener('click', () => showNav(nav.getAttribute('aria-expanded') !== 'true'));
+  sidebar.addEventListener('click', event => { if (event.target.closest('[data-route]')) showNav(false); });
   const route = () => location.hash.slice(1) || 'overview';
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, removeLink, archiveResource, current, mode, discoverDrive };
+      openAttach, openResource, openImage, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
   }
   function openCapture(kind, options = {}) {
     if (!snapshot) return notify('数据尚未就绪');
@@ -96,12 +104,36 @@ export function createWorkspace({ submit, notify, scanDrive }) {
         expectedVersion: Number(row.Record_Version || 0) });
     } catch (error) { notify(error.message); }
   }
+  function inlineUpdate(host, task) {
+    const ctx = current();
+    const editor = drawer;
+    task = ctx.model.allTasks.get(task.Task_ID);
+    if (!task) return notify('该任务已不可用');
+    const form = captureForm(ctx, 'Update', { task, onSaved: () => {
+      editor.dirty = false;
+      host.replaceChildren();
+      editor.shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
+      render(true);
+    } });
+    const accept = editor.shell.acceptImage;
+    editor.shell.acceptImage = file => { editor.dirty = true; return form.acceptImage(file); };
+    host.replaceChildren(form, button('取消编辑', () => {
+      if (editor.dirty && !window.confirm('放弃尚未保存的动态？')) return;
+      editor.dirty = false;
+      editor.shell.acceptImage = accept;
+      host.replaceChildren();
+      render();
+    }));
+  }
   function openTask(id) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
     if (drawer?.shell.open) drawer.shell.close();
     const body = taskDetails(ctx, task);
+    function canClose() {
+      return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
+    }
     const shell = dialog(task.Task_Name, body, 'task-drawer');
     const onBackdrop = event => {
       const bounds = shell.getBoundingClientRect();
@@ -114,10 +146,23 @@ export function createWorkspace({ submit, notify, scanDrive }) {
     });
     shell.addEventListener('pointercancel', () => { startedOnBackdrop = false; });
     shell.addEventListener('click', event => {
-      if (startedOnBackdrop && onBackdrop(event)) shell.close();
+      if (startedOnBackdrop && onBackdrop(event) && canClose()) shell.close();
       startedOnBackdrop = false;
     });
     drawer = { id, shell, body };
+    shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
+    shell.addEventListener('click', event => {
+      if (event.target.closest('.dialog-heading button') && !canClose()) event.stopImmediatePropagation();
+    }, true);
+    const markPastedImage = event => {
+      if (event.target.closest('.inline-update') && [...(event.clipboardData?.files || [])].some(file => file.type.startsWith('image/'))) drawer.dirty = true;
+    };
+    shell.addEventListener('paste', markPastedImage, true);
+    shell.addEventListener('drop', event => {
+      if (event.target.closest('.inline-update') && event.dataTransfer?.files.length) drawer.dirty = true;
+    }, true);
+    shell.addEventListener('input', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
+    shell.addEventListener('change', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
   }
   function navTo(name) {
@@ -127,6 +172,7 @@ export function createWorkspace({ submit, notify, scanDrive }) {
   function render(force = false) {
     const active = route();
     const isPage = Object.hasOwn(pages, active);
+    document.getElementById('route-title').textContent = pages[active]?.[0] || (active === 'queue' ? '同步队列' : '工作台概览');
     overview.hidden = isPage;
     queue.hidden = isPage;
     host.hidden = !isPage;
@@ -135,7 +181,7 @@ export function createWorkspace({ submit, notify, scanDrive }) {
       if (link.dataset.route === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    if (drawer?.shell.open && snapshot && drawer.snapshot !== snapshot) {
+    if (drawer?.shell.open && snapshot && drawer.snapshot !== snapshot && !drawer.body.querySelector('.inline-update form')) {
       const ctx = current();
       const task = ctx.model.allTasks.get(drawer.id);
       if (task) {
@@ -166,6 +212,19 @@ export function createWorkspace({ submit, notify, scanDrive }) {
     if (signature.snapshot !== snapshot || signature.active !== active || force) {
       project.replaceChildren(...options);
       project.value = scope;
+      const pills = el('div', '', 'scope-pills');
+      pills.setAttribute('aria-label', '项目筛选');
+      for (const option of options) {
+        const item = button(option.value ? model.projectById.get(option.value)?.Project_Code || option.text : '全部', () => {
+          project.value = option.value;
+          project.dispatchEvent(new Event('change'));
+        });
+        item.setAttribute('aria-pressed', String(option.value === scope));
+        pills.append(item);
+      }
+      filters.querySelector('.scope-pills')?.remove();
+      filters.dataset.segmented = String(options.length <= 6);
+      if (options.length <= 6) filters.append(pills);
     }
     const unchanged = signature.active === active && signature.scope === scope && signature.source === source;
     if (!force && unchanged && (signature.snapshot === snapshot || active === 'capture')) return;

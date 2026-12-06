@@ -5,43 +5,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>项目工作台</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="./styles/base.css">
   <link rel="stylesheet" href="./styles/views.css">
   <link rel="stylesheet" href="./styles/workbench.css">
   <script type="module" src="./src/app.js"></script>
 </head>
 <body>
-  <aside class="sidebar">
-    <strong class="brand"><span class="brand-mark" aria-hidden="true">PM</span>项目工作台</strong>
+  <aside class="sidebar" id="sidebar">
+    <strong class="brand"><span class="brand-mark" aria-hidden="true">PM</span><span>PM Workbench<small>项目工作台</small></span></strong>
     <nav aria-label="工作台">
-      <a href="#overview" data-route="overview" aria-current="page">工作台概览</a>
-      <a href="#boss" data-route="boss">BOSS 汇报</a>
-      <a href="#records" data-route="records">项目记录</a>
-      <a href="#capture" data-route="capture">快速记录</a>
-      <a href="#risk" data-route="risk">Risk Center</a>
-      <a href="#timeline" data-route="timeline">项目时间轴</a>
-      <a href="#directory" data-route="directory">DRI 与资源库</a>
-      <a href="#queue" data-route="queue">同步队列 <span id="nav-count" class="mono"></span></a>
+      <span class="nav-group">Executive &amp; Ops</span>
+      <a href="#overview" data-route="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>工作台概览</a>
+      <a href="#boss" data-route="boss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4 M4 20h17 M8 16v-4 M13 16V8 M18 16V5"/></svg>BOSS 汇报</a>
+      <a href="#records" data-route="records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5"/></svg>项目记录</a>
+      <a href="#capture" data-route="capture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14 M5 12h14"/></svg>快速记录</a>
+      <span class="nav-group">Control &amp; Schedule</span>
+      <a href="#risk" data-route="risk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 17H2z M12 9v4 M12 16v1"/></svg>Risk Center</a>
+      <a href="#timeline" data-route="timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16 M9 3v6 M15 9v6 M8 15v6"/></svg>项目时间轴</a>
+      <span class="nav-group">Master Data</span>
+      <a href="#directory" data-route="directory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/></svg>DRI 与资源库</a>
+      <a href="#queue" data-route="queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14 M5 12h14 M5 18h9"/></svg>同步队列 <span id="nav-count" class="mono"></span></a>
     </nav>
+        <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
+
   </aside>
   <div class="workspace">
     <header class="toolbar">
+      <div class="toolbar-start"><button id="show-nav" type="button" aria-controls="sidebar" aria-expanded="false">菜单</button><strong id="route-title">工作台概览</strong></div>
+      <div id="business-toolbar" class="business-toolbar" hidden>
+        <label for="project-scope">项目筛选</label>
+        <select id="project-scope"></select>
+      </div>
       <div class="connection-state" role="status">
         <span id="mode" class="badge">正在加载</span>
         <span id="sync-state"></span>
       </div>
       <div class="actions">
-        <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
+
         <button id="refresh" type="button">刷新</button>
         <button id="open-settings" type="button">连接配置</button>
+        <a class="primary quick-link" href="#capture">＋ 快速记录</a>
       </div>
     </header>
     <main>
       <section id="startup-help" class="panel" role="status" hidden></section>
-      <div id="business-toolbar" class="business-toolbar" hidden>
-        <label for="project-scope">项目筛选</label>
-        <select id="project-scope"></select>
-      </div>
       <div id="workbench-view" hidden></div>
       <section id="overview" aria-labelledby="overview-title">
         <div class="heading">

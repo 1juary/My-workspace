@@ -162,11 +162,27 @@ export function captureForm(ctx, kind, options = {}) {
     appliedStatus = status.value;
     if (status.value === 'Done') { progress.value = 100; progress.readOnly = true; }
   }
+  if (progress) {
+    const slider = el('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = 'any';
+    slider.setAttribute('aria-label', '调整进度百分比');
+    const sync = () => { slider.value = progress.value || '0'; slider.disabled = progress.readOnly; };
+    progress.addEventListener('input', sync);
+    status.addEventListener('change', sync);
+    slider.addEventListener('input', () => { progress.value = slider.value; });
+    progress.after(slider);
+    sync();
+  }
   const image = kind === 'Project' ? null : imagePicker();
   form.acceptImage = file => image?.accept(file);
   if (image && defaultImage) void image.accept(defaultImage);
   if (image) {
-    image.zone.append(field('图片描述', 'Image_Description', { maxLength: 2000 }).wrapper);
+    const description = el('details', '', 'optional-fields');
+    description.append(el('summary', '图片描述（可选）'), field('图片描述', 'Image_Description', { maxLength: 2000 }).wrapper);
+    image.zone.append(description);
     const destination = el('p', '', 'muted');
     const updateDate = fields.querySelector('[name=Update_Date]');
     function showDestination() {
@@ -186,7 +202,9 @@ export function captureForm(ctx, kind, options = {}) {
   const resources = resourceFields(kind);
   form.append(fields);
   if (image) form.append(image.zone);
-  form.append(resources.group);
+  const extras = el('details', '', 'optional-fields');
+  extras.append(el('summary', '附加报告和目录链接（可选）'), resources.group);
+  form.append(extras);
   submitForm(form, '保存', async data => {
     const payload = {};
     for (const name of values) {

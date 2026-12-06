@@ -8,6 +8,17 @@ export function taskStatus(task) {
   return badge(STATUS_LABEL[task.Status] || task.Status, tone);
 }
 
+function progressCell(task) {
+  const value = percent(task.Progress);
+  const cell = el('div', '', 'progress-cell mono');
+  const bar = el('progress');
+  bar.max = 100;
+  bar.value = value;
+  bar.setAttribute('aria-label', '任务进度');
+  cell.append(bar, el('span', value + '%'));
+  return cell;
+}
+
 function dateCell(task) {
   return isOverdue(task) ? badge(task.Due_Date, 'risk') : task.Due_Date;
 }
@@ -26,28 +37,36 @@ export function renderRecords(ctx) {
   const search = field('搜索任务', '', { type: 'search', value: state.query });
   search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
   const switcher = el('div');
+  const latest = new Map();
+  for (const update of model.updates) {
+    if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update.Fact);
+  }
   function draw() {
     const query = state.query.trim().toLowerCase();
     const rows = model.tasks.filter(task =>
       (!state.status || state.status === task.Status) &&
       (!state.type || state.type === task.Task_Type) &&
-      (!state.category || state.category === task.Category) &&
+      (!state.category || state.category === task.Category) && (!state.overdue || isOverdue(task)) &&
       (!state.dri || state.dri === task.DRI) &&
       (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; draw(); })]);
     if (state.mode === 'table') {
-      results.replaceChildren(panel('', [table(['任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期'], rows.map(task => [
-        button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'text-button'),
+      results.replaceChildren(panel('', [table(['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'], rows.map(task => [
+        el('span', task.Task_ID, 'mono'),
+        button(task.Task_Name + (task.Image_URL ? ' · IMG' : ''), () => ctx.openTask(task.Task_ID), 'text-button'),
         model.projectById.get(task.Project_ID)?.Project_Code, [task.Task_Type, task.Category].filter(Boolean).join(' / '),
-        task.DRI, taskStatus(task), percent(task.Progress) + '%', dateCell(task)
+        task.DRI, taskStatus(task), progressCell(task), dateCell(task), el('span', latest.get(task.Task_ID) || '—', 'task-summary')
       ]))]));
       return;
     }
     const board = el('div', '', 'kanban');
     const statuses = unique([...STATUS, ...rows.map(row => row.Status)]);
-    for (const status of [...STATUS, ...statuses.filter(status => !STATUS.includes(status))]) {
+    const other = el('details', '', 'other-lanes');
+    other.append(el('summary', '未开始、已取消及其他状态'));
+    other.open = Boolean(state.status && !['In Progress', 'Blocked', 'Done'].includes(state.status));
+    for (const status of ['In Progress', 'Blocked', 'Done', ...statuses.filter(status => !['In Progress', 'Blocked', 'Done'].includes(status))]) {
       const tasks = rows.filter(task => task.Status === status);
       const lane = panel((STATUS_LABEL[status] || status) + ' · ' + tasks.length);
       lane.classList.add('lane');
@@ -58,11 +77,14 @@ export function renderRecords(ctx) {
         if (isOverdue(task)) card.dataset.overdue = 'true';
         lane.append(card);
       }
-      board.append(lane);
+      if (['In Progress', 'Blocked', 'Done'].includes(status)) board.append(lane);
+      else other.append(lane);
     }
-    results.replaceChildren(board);
+    results.replaceChildren(board, other);
   }
-  header.append(search.wrapper,
+  const overdue = field('仅看逾期', '', { type: 'checkbox', value: state.overdue });
+  overdue.input.addEventListener('change', () => { state.overdue = overdue.input.checked; draw(); });
+  header.append(search.wrapper, overdue.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])),
     selector('类型', 'type', TASK_TYPES),
     selector('分类', 'category', [...model.categories, ...unique(model.tasks.map(row => row.Category))
@@ -91,7 +113,8 @@ export function taskDetails(ctx, task) {
   const { model } = ctx;
   const body = el('div', '', 'view-stack');
   const actions = el('div', '', 'actions');
-  actions.append(button('追加动态', () => ctx.openCapture('Update', { task }), 'primary'),
+  const editor = el('div', '', 'inline-update');
+  actions.append(button('追加动态', () => { if (!editor.firstChild) ctx.inlineUpdate(editor, task); }, 'primary'),
     button('编辑任务', () => ctx.openCapture('Task', { task, editing: true })),
     button('挂接报告', () => ctx.openAttach('Task', task.Task_ID)));
   const info = el('dl', '', 'task-meta');
@@ -100,13 +123,13 @@ export function taskDetails(ctx, task) {
     ['进度', percent(task.Progress) + '%'], ['DRI', task.DRI], ['优先级', task.Priority],
     ['截止日期', task.Due_Date], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
   ]) { info.append(el('dt', label), el('dd', value || '—')); }
-  body.append(actions, info);
+  body.append(actions, editor, info);
   if (task.Image_URL) body.append(imagePreview(task.Image_URL));
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   body.append(panel('关联资源', [linkedResources(ctx, model.related('Task', task.Task_ID))]));
   const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
-  const list = el('div', '', 'view-stack');
+  const list = el('div', '', 'view-stack history-rail');
   for (const update of history) {
     const entry = el('article', '', 'update-entry');
     entry.append(el('p', [update.Update_Date, update.Update_Type, update.Publish_Status].filter(Boolean).join(' · '), 'muted'),

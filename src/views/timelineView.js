@@ -1,5 +1,5 @@
 import { timelineEvents, today } from '../model.js';
-import { badge, button, dropdown, el, heading, panel, table, unique } from '../ui.js';
+import { badge, button, dropdown, el, heading, panel, unique } from '../ui.js';
 
 // The adapter accepts normalized timeline records when Calendar integration is added.
 export function calendarEvents(events) {
@@ -26,22 +26,36 @@ export function renderTimeline(ctx) {
         draw();
       }, 'month-chip');
       monthButton.setAttribute('aria-pressed', String(state.month === month));
-      const bar = el('meter');
-      bar.min = 0;
-      bar.max = max;
-      bar.value = count;
-      bar.setAttribute('aria-label', month + ' 截止事项数量');
+      const bar = el('span', '', 'month-track');
+      const fill = el('span');
+      fill.style.width = (count / max * 100) + '%';
+      bar.append(fill);
       monthButton.append(bar);
       return monthButton;
     });
     sprint.replaceChildren(...monthButtons);
     const visible = events.filter(event => (!state.month || event.date.startsWith(state.month)) &&
       (!state.kind || state.kind === event.kind) && (!state.warning || event.overdue));
-    rows.replaceChildren(table(['日期', '项目', '事项', '类型', '预警'], visible.map(event => [
-      event.date, ctx.model.projectById.get(event.projectId)?.Project_Code,
-      event.task ? button(event.title, () => ctx.openTask(event.task.Task_ID), 'text-button') : event.title,
-      event.kind, event.overdue ? badge('已逾期', 'risk') : event.date === today() ? badge('今日到期', 'warn') : ''
-    ])));
+    rows.replaceChildren();
+    for (const month of months) {
+      const group = visible.filter(event => event.date.startsWith(month));
+      if (!group.length) continue;
+      const list = el('section', '', 'history-rail');
+      list.append(el('h3', month, 'mono'));
+      for (const event of group) {
+        const item = el('article', '', 'timeline-item');
+        item.dataset.milestone = String(event.kind === '里程碑');
+        item.dataset.overdue = String(event.overdue);
+        item.append(el('time', event.date, 'mono'), badge(event.kind),
+          el('span', ctx.model.projectById.get(event.projectId)?.Project_Code || '', 'mono'),
+          event.task ? button(event.title, () => ctx.openTask(event.task.Task_ID), 'text-button') : el('strong', event.title));
+        if (event.overdue) item.append(badge('已逾期', 'risk'));
+        else if (event.date === today()) item.append(badge('今日到期', 'warn'));
+        list.append(item);
+      }
+      rows.append(list);
+    }
+    if (!visible.length) rows.append(el('p', '暂无符合筛选条件的事项', 'muted'));
   }
   if (state.month && !months.includes(state.month)) state.month = '';
   const monthControl = dropdown('月份', [['', '全部'], ...months], value => { state.month = value; draw(); }, state.month);

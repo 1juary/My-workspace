@@ -2,7 +2,7 @@ import { captureForm, tabs } from '../forms.js';
 import { button, clear, el, heading, panel } from '../ui.js';
 
 export function renderCapture(ctx) {
-  const content = el('div', '', 'view-stack');
+  const content = el('div', '', 'view-stack capture-focus');
   const body = el('div', '', 'view-stack');
   let form;
   function draw(kind, image) {

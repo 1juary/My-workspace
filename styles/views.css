@@ -73,3 +73,34 @@ input { width: 100%; padding: 0.55rem; border: 1px solid var(--line); background
 th, td { border-width: 0 0 1px; }
 th { font-size: .85rem; color: var(--ink-secondary); }
 tbody tr:hover { background: var(--bg-elevated); }
+
+/* Workbench shell and compact controls */
+h1 { font-size: 1.3rem; }
+.metric strong { font-size: 26px; }
+.metric span, .field, th { letter-spacing: .035em; }
+.sidebar { display: flex; flex-direction: column; gap: 1rem; }
+.brand { border-bottom: 1px solid var(--border-carbon); }
+.brand small { display: block; color: var(--ink-inverse-muted); font-size: .72rem; }
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; }
+.nav-group { margin: 1rem .65rem .15rem; color: var(--ink-inverse-muted); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .09em; }
+.sidebar a { display: flex; align-items: center; gap: .55rem; }
+.sidebar a svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; flex: none; }
+.sidebar #commands { margin-top: auto; color: var(--ink-inverse); background: var(--bg-carbon-elevated); border-color: var(--border-carbon); }
+.toolbar { flex-wrap: wrap; background: rgba(244,241,235,.94); backdrop-filter: blur(8px); padding-block: .4rem; }
+.toolbar-start, .scope-pills { display: flex; align-items: center; gap: .4rem; }
+.business-toolbar { margin: 0; }
+.scope-pills { flex-wrap: wrap; }
+.scope-pills button { border-radius: 2rem; padding: .22rem .65rem; }
+.scope-pills button[aria-pressed=true] { background: var(--signal); }
+#show-nav, .business-toolbar[data-segmented=true] select { display: none; }
+.business-toolbar label { font-size: .75rem; }
+.quick-link { text-decoration: none; color: var(--ink); padding: .35rem .65rem; border-radius: 4px; font-weight: 600; }
+@media (max-width: 760px) {
+  #show-nav { display: inline-block; }
+  .sidebar { display: none; }
+  .sidebar[data-open=true] { display: flex; }
+  .sidebar nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); white-space: normal; }
+  .nav-group { grid-column: 1 / -1; }
+  .business-toolbar[data-segmented=true] select { display: block; }
+  .scope-pills { display: none; }
+}

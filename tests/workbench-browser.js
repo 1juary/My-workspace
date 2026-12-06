@@ -41,7 +41,7 @@ addEventListener('load', async () => {
     openDialog().close();
     route('records');
     click(view(), '看板');
-    check(view().querySelectorAll('.lane').length === 5, 'kanban lane count');
+    check(view().querySelectorAll('.kanban > .lane').length === 3 && view().querySelectorAll('.lane').length === 5, 'three primary lanes and two accessible statuses');
     const task = [...view().querySelectorAll('.kanban-card')].find(node => node.textContent.includes('核对工装'));
     task.click();
     const drawer = openDialog();
@@ -62,7 +62,8 @@ addEventListener('load', async () => {
       task.click();
     }
     click(openDialog(), '追加动态');
-    const form = openDialog().querySelector('form');
+    const form = openDialog().querySelector('.inline-update form');
+    check(form && document.querySelectorAll('dialog[open]').length === 1, 'inline update opens without nested dialog');
     const clipboard = new DataTransfer();
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 4;
@@ -70,6 +71,11 @@ addEventListener('load', async () => {
     clipboard.items.add(new File([Uint8Array.from(png, character => character.charCodeAt(0))], 'smoke.png', { type: 'image/png' }));
     form.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
     await waitUntil(() => form.querySelector('.image-button img'), 'clipboard preview');
+    const nativeConfirm = window.confirm;
+    window.confirm = () => false;
+    click(openDialog(), '关闭');
+    window.confirm = nativeConfirm;
+    check(form.isConnected && openDialog()?.classList.contains('task-drawer'), 'unsaved image keeps drawer open');
     set(form, 'Fact', '冒烟检查：完成到货验证');
     set(form, 'Status_After_Update', 'Done');
     form.elements.Status_After_Update.dispatchEvent(new Event('change'));
