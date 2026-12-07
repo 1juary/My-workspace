@@ -28,11 +28,13 @@ export function reportSections(report) {
     radar.append(card);
   }
   if (!radar.childElementCount) radar.append(el('p', '暂无已发布的管理层关注事项', 'empty'));
+  const updates = table(UPDATE_HEADERS, report.updates, '暂无已发布动态');
+  updates.classList.add('report-updates-table');
   return [
     reportCards(report),
     panel('项目健康度', [projects]),
     panel('管理层风险雷达', [radar]),
-    panel('已发布动态', [table(UPDATE_HEADERS, report.updates, '暂无已发布动态')])
+    panel('已发布动态', [updates])
   ];
 }
 

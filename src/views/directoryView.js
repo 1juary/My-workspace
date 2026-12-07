@@ -8,9 +8,11 @@ export function renderDri(ctx) {
   const loads = driLoads(ctx.model);
   function drawPeople() {
     const rows = loads.filter(row => !state.entity || row.Entity_Type === state.entity);
-    people.replaceChildren(table(['DRI', '实体类型', '组织 / 职责', '在办', ...STATUS.map(key => STATUS_LABEL[key])],
+    const matrix = table(['DRI', '实体类型', '组织 / 职责', '在办', ...STATUS.map(key => STATUS_LABEL[key])],
       rows.map(row => [row.DRI_Name, row.Entity_Type, [row.Organization, row.Department_Role].filter(Boolean).join(' / '),
-        activeLoad(row), ...STATUS.map(key => row.counts[key] || 0)])));
+        activeLoad(row), ...STATUS.map(key => row.counts[key] || 0)]));
+    matrix.classList.add('dri-table');
+    people.replaceChildren(matrix);
   }
   drawPeople();
   content.append(heading('DRI'), panel('DRI 负荷矩阵', [
@@ -27,7 +29,7 @@ export function renderResources(ctx) {
   function drawResources() {
     const rows = ctx.model.resources.filter(row => (!state.scope || row.Scope === state.scope) &&
       (!state.type || row.Resource_Type === state.type));
-    resources.replaceChildren(table(['资源', '类型', '范围', '所属项目', '说明', '操作'], rows.map(row => [
+    const listing = table(['资源', '类型', '范围', '所属项目', '说明', '操作'], rows.map(row => [
       row.Link ? safeLink(row.Link, row.Resource_Name) : row.Resource_Name, row.Resource_Type,
       row.Scope === 'Global' ? '全局' : '项目', ctx.model.projectById.get(row.Owner_Project_ID)?.Project_Code, row.Description,
       (() => {
@@ -35,7 +37,9 @@ export function renderResources(ctx) {
         actions.append(button('编辑', () => ctx.openResource(row)), button('删除', () => ctx.archiveResource(row)));
         return actions;
       })()
-    ])));
+    ]));
+    listing.classList.add('resources-table');
+    resources.replaceChildren(listing);
   }
   drawResources();
   const filters = el('div', '', 'filters');

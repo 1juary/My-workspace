@@ -301,7 +301,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     if (active !== 'records' && state.records) state.records.query = '';
     const isPage = Object.hasOwn(pages, active);
     document.getElementById('route-title').textContent = pages[active]?.[0] || '工作台概览';
-    host.closest('main').classList.toggle('records-main', active === 'records');
+    host.closest('main').classList.toggle('records-main', isPage && active !== 'capture');
     overview.hidden = isPage;
     queue.hidden = isPage;
     host.hidden = !isPage;
