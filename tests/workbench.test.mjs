@@ -23,6 +23,23 @@ test('dashboard and share snapshot include published prose only and scoped proje
   assert.throws(() => shareUrl({ ...report, updates: [['x'.repeat(17000)]] }, url));
 });
 
+test('BOSS attention requires an explicit flag and a published update', () => {
+  const snapshot = mockSnapshot();
+  snapshot.data.Update_Log = [
+    ['Risk', false, 'Published', 'Unflagged risk'],
+    ['Blocker', '', 'Published', 'Unflagged blocker'],
+    ['Progress', true, 'Published', 'Flagged progress'],
+    ['Risk', 'TRUE', 'Published', 'Flagged risk'],
+    ['Progress', true, 'Draft', 'Flagged draft']
+  ].map(([Update_Type, Boss_Attention, Publish_Status, Fact], index) => ({
+    Update_ID: 'u' + index, Project_ID: 'MOCK-P01', Update_Date: '2026-12-06',
+    Update_Type, Boss_Attention, Publish_Status, Fact
+  }));
+  const report = reportSnapshot(dataModel(snapshot.data, 'MOCK-P01'), '2026-12-06');
+  assert.deepEqual(report.risks.map(row => row[3]), ['Flagged progress', 'Flagged risk']);
+  assert.equal(report.updates.length, 4);
+});
+
 test('risk flow uses latest project-level transition and links task signals', () => {
   const snapshot = mockSnapshot();
   for (const [Update_ID, Update_Date, Status_After_Update] of [

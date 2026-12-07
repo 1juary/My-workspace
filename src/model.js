@@ -100,8 +100,7 @@ export function reportSnapshot(model, day = today()) {
         project.Project_Status || '', project.Target_Date || '', tasks.length,
         tasks.filter(task => task.Status === 'Done').length, tasks.filter(task => isOverdue(task, day)).length];
     }),
-    risks: model.updates.filter(update => update.Publish_Status === 'Published' &&
-      (yes(update.Boss_Attention) || ['Risk', 'Blocker'].includes(update.Update_Type)))
+    risks: model.updates.filter(update => update.Publish_Status === 'Published' && yes(update.Boss_Attention))
       .map(update => [update.Update_Date || '', model.projectById.get(update.Project_ID)?.Project_Code || '',
         update.Update_Type || '', update.Fact || '', update.Impact || '', update.Next_Step || '']),
     updates: model.updates.filter(update => update.Publish_Status === 'Published')

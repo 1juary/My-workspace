@@ -155,8 +155,8 @@ export function renderBoss(ctx) {
     } catch (error) { notify(error.message); }
   });
 
-  const entries = model.updates.filter(update => yes(update.Boss_Attention) || ['Risk', 'Blocker'].includes(update.Update_Type));
-  const draftCount = entries.filter(update => update.Publish_Status !== 'Published').length;
+  const draftCount = model.updates.filter(update =>
+    yes(update.Boss_Attention) && update.Publish_Status !== 'Published').length;
   const chartGrid = el('div', '', 'chart-grid');
   const load = driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 10);
   const counts = STATUS.map(status => model.tasks.filter(task => task.Status === status).length);
