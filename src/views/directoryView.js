@@ -180,7 +180,11 @@ function resourceTags(row) {
   return [type, ...(platform ? [badge(platform)] : [])];
 }
 
-const featured = /allocation\s*&\s*order\s*list|物料追踪|cascade.*(?:项目文件夹|project folder)/i;
+const featured = [
+  /^allocation\s*&\s*order\s*list$/i,
+  /^物料追踪\.xlsx$/i,
+  /^cascade\s*(?:项目文件夹|project folder)$/i
+];
 
 export function renderResources(ctx) {
   const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards' };
@@ -231,16 +235,9 @@ export function renderResources(ctx) {
     results.replaceChildren(listing);
   }
 
-  const all = ctx.snapshot.data.Resource_Master.filter(row => row.Scope === 'Global' || featured.test(row.Resource_Name))
+  const all = ctx.snapshot.data.Resource_Master
     .filter(row => !isArchived(row) && safeLink(row.Link, row.Resource_Name).tagName === 'A');
-  for (const project of ctx.model.allProjects.filter(row => /^cascade$/i.test(row.Project_Code))) {
-    const link = safeLink(project.Drive_Root_URL);
-    if (link.tagName === 'A' && !all.some(row => row.Link === link.href)) {
-      all.push({ Resource_Name: project.Project_Code + ' 项目文件夹', Resource_Type: 'Folder', Link: link.href });
-    }
-  }
-  const top = [...all.filter(row => featured.test(row.Resource_Name)),
-    ...all.filter(row => !featured.test(row.Resource_Name))].slice(0, 6);
+  const top = featured.map(pattern => all.find(row => pattern.test(String(row.Resource_Name).trim()))).filter(Boolean);
   shelf.append(...top.map(row => cardFor(row, false)));
   filters.append(dropdown('范围', [['', '全部'], ['Global', '全局'], ['Project', '项目']],
     value => { state.scope = value; draw(); }, state.scope),
