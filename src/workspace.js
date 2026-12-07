@@ -10,11 +10,11 @@ import { renderTimeline } from './views/timelineView.js';
 import { renderDirectory } from './views/directoryView.js';
 
 const pages = {
-  boss: ['BOSS 汇报', renderBoss], records: ['项目记录', renderRecords],
-  capture: ['快速记录', renderCapture], risk: ['Risk Center', renderRisk],
-  timeline: ['项目时间轴', renderTimeline], directory: ['DRI 与资源库', renderDirectory]
+  boss: ['BOSS �㱨', renderBoss], records: ['��Ŀ��¼', renderRecords],
+  capture: ['���ټ�¼', renderCapture], risk: ['Risk Center', renderRisk],
+  timeline: ['��Ŀʱ����', renderTimeline], directory: ['DRI ����Դ��', renderDirectory]
 };
-const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
+const captureTitles = { Project: '�½���Ŀ', Task: '�½�����', Update: '׷�Ӷ�̬' };
 
 export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   const host = document.getElementById('workbench-view');
@@ -44,77 +44,79 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       openAttach, openResource, openImage, openMention, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
   }
   function openCapture(kind, options = {}) {
-    if (!snapshot) return notify('数据尚未就绪');
+    if (!snapshot) return notify('������δ����');
     const ctx = current();
     const newest = options.task && ctx.model.allTasks.get(options.task.Task_ID);
-    if (options.task && !newest) return notify('该任务已不可用');
+    if (options.task && !newest) return notify('�������Ѳ�����');
     let shell;
     const form = captureForm(ctx, kind, { ...options, task: newest, onSaved: () => shell.close() });
-    shell = dialog(options.editing ? '编辑任务' : options.risk?.flow ? '流转风险' : captureTitles[kind], form);
+    shell = dialog(options.editing ? '�༭����' : options.risk?.flow ? '��ת����' : captureTitles[kind], form);
     shell.acceptImage = form.acceptImage;
     return shell;
   }
   function discoverDrive() {
-    if (mode !== 'gas') return notify('连接 GAS 后可扫描 Drive');
+    if (mode !== 'gas') return notify('���� GAS ���ɨ�� Drive');
     const body = el('div', '', 'view-stack');
-    body.append(el('p', '正在扫描项目根目录', 'muted'));
-    const shell = dialog('扫描 Drive 项目', body);
+    body.append(el('p', '����ɨ����Ŀ��Ŀ¼', 'muted'));
+    const shell = dialog('ɨ�� Drive ��Ŀ', body);
     scanDrive().then(result => {
       if (!shell.open) return;
       const folders = [...result.discoveredNew, ...result.linkCandidates];
-      body.replaceChildren(table(['目录', '操作'], folders.map(item => [
-        item.folderName, item.needsReview ? '已有绑定，需核对' : button(item.projectId ? '绑定已有项目' : '登记项目', () => {
+      body.replaceChildren(table(['Ŀ¼', '����'], folders.map(item => [
+        item.folderName, item.needsReview ? '���а󶨣���˶�' : button(item.projectId ? '��������Ŀ' : '�Ǽ���Ŀ', () => {
           const ctx = current();
           const existing = ctx.model.projectById.get(item.projectId);
           shell.close();
           openCapture('Project', { folder: item, projectCode: existing?.Project_Code || item.folderName });
         })
-      ]), '没有待登记或待绑定的目录'));
+      ]), 'û�д��Ǽǻ���󶨵�Ŀ¼'));
     }).catch(error => { if (shell.open) body.replaceChildren(el('p', error.message, 'error')); });
   }
   function openAttach(kind, id) {
     let shell;
     const form = attachForm(kind, id, async (action, payload) => { await submit(action, payload); shell.close(); });
-    shell = dialog('挂接报告与目录', form);
+    shell = dialog('�ҽӱ�����Ŀ¼', form);
   }
   function openResource(row) {
     const form = resourceEditor(current(), row, async payload => {
       await submit('saveResource', payload);
       shell.close();
     });
-    const shell = dialog(row ? '编辑资源' : '新增资源', form);
+    const shell = dialog(row ? '�༭��Դ' : '������Դ', form);
   }
   function openMention(update) {
-    if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
+    if (mode !== 'gas') return notify('���� GAS ��ɷ����ʼ�֪ͨ');
     const people = current().model.people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
       /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(String(person.Email_or_Contact || '').trim()));
-    if (!people.length) return notify('请在 DRI_Master 中补充有效的 Gmail 邮箱');
+    if (!people.length) return notify('���� DRI_Master �в�����Ч�� Gmail ����');
     const recipients = el('fieldset', '', 'recipient-list');
-    recipients.append(el('legend', '收件人（可多选）'));
+    recipients.append(el('legend', '�ռ��ˣ��ɶ�ѡ��'));
     const uniquePeople = new Map();
     for (const person of people) {
       const email = person.Email_or_Contact.trim().toLowerCase();
       if (!uniquePeople.has(email)) uniquePeople.set(email, person);
     }
     const choices = [...uniquePeople.values()].map(person => {
-      const name = person.DRI_Name + ' · ' + person.Email_or_Contact;
+      const name = person.DRI_Name + ' �� ' + person.Email_or_Contact;
       const control = field(name, 'recipientId', { type: 'checkbox' });
       recipients.append(control.wrapper);
       return { person, input: control.input, name, requestId: null, done: false };
     });
-    const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
-    const consent = field(update.Task_ID ? '确认分享整项任务、关联资源及全部未归档动态（包括草稿）' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
-    const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
+    const message = field('֪ͨ���ԣ���ѡ��', 'message', { type: 'textarea', maxLength: 2000 });
+    const consent = field(update.Task_ID ? 'ȷ�Ϸ������񡢹�����Դ���ѷ�����̬������ѡ�еĶ�̬' : 'ȷ�Ϸ���������̬�����ġ�Ӱ�켰��һ��', 'confirm', { type: 'checkbox', required: true });
+    const images = field('ͬʱ������Χ�ڵ�ͼƬ��ͼƬ����', 'includeImages', { type: 'checkbox' });
+    const follow = update.Task_ID ? field('����ͬ�������ѷ����Ķ�̬', 'followPublished', { type: 'checkbox' }) : null;
+    if (follow) follow.input.checked = true;
     const form = el('form', '', 'view-stack');
     const status = el('p', '', 'muted');
     status.setAttribute('role', 'status');
-    const send = el('button', '发送邮件', 'primary');
+    const send = el('button', '�����ʼ�', 'primary');
     send.type = 'submit';
     const description = update.Task_ID
-      ? '邮件链接展示整项任务的快照，并高亮当前动态。持有链接的人可以查看。'
-      : '邮件链接展示这条项目动态的快照。持有链接的人可以查看。';
-    form.append(el('p', update.Publish_Status === 'Draft' ? '这条动态仍是草稿。' + description : description, 'muted'),
-      recipients, message.wrapper, images.wrapper, consent.wrapper, send, status);
+      ? '�ʼ����Ӹ�����ǰ��̬����ʾ���ԡ�����ͬ���󣬳������ӵ���ˢ��ҳ�漴�ɿ��������ѷ����Ķ�̬��'
+      : '�������ӵ��˿��Բ鿴������Ŀ��̬�������ʼ����ԡ�';
+    form.append(el('p', update.Publish_Status === 'Draft' ? '������̬���ǲݸ塣' + description : description, 'muted'),
+      recipients, message.wrapper, images.wrapper, ...(follow ? [follow.wrapper] : []), consent.wrapper, send, status);
     const results = el('ul', '', 'mention-results');
     form.append(results);
     form.addEventListener('submit', async event => {
@@ -122,50 +124,51 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       if (send.disabled || !form.reportValidity()) return;
       const selected = choices.filter(choice => choice.input.checked && !choice.done);
       if (!selected.length) {
-        status.textContent = '请勾选至少一位尚未发送的同事。';
+        status.textContent = '�빴ѡ����һλ��δ���͵�ͬ�¡�';
         return;
       }
       send.disabled = true;
       recipients.disabled = true;
       message.input.readOnly = true;
       images.input.disabled = true;
+      if (follow) follow.input.disabled = true;
       const text = message.input.value;
-      status.textContent = '正在逐一发送…';
+      status.textContent = '������һ���͡�';
       for (const choice of selected) {
         const payload = { updateId: update.Update_ID, recipientId: choice.person.DRI_ID,
-          message: text, confirmShare: true, includeImages: images.input.checked };
+          message: text, confirmShare: true, includeImages: images.input.checked, followPublished: follow?.input.checked };
         choice.requestId ||= crypto.randomUUID();
         try {
           const result = await sendMention(payload, choice.requestId);
           choice.done = true;
           choice.input.disabled = true;
-          const summary = result.notificationStatus === 'sent' ? '已提交发送' : '发送结果待核实，请先联系收件人';
-          results.append(el('li', choice.name + ' · ' + summary));
+          const summary = result.notificationStatus === 'sent' ? '���ύ����' : '���ͽ������ʵ��������ϵ�ռ���';
+          results.append(el('li', choice.name + ' �� ' + summary));
         } catch (error) {
-          results.append(el('li', choice.name + ' · ' + error.message));
+          results.append(el('li', choice.name + ' �� ' + error.message));
         }
       }
-      status.textContent = '本轮处理完成，请查看每位收件人的结果。';
+      status.textContent = '���ִ�����ɣ���鿴ÿλ�ռ��˵Ľ����';
       recipients.disabled = false;
       send.disabled = choices.every(choice => choice.done);
     });
-    dialog('@ 同事', form);
+    dialog('@ ͬ��', form);
   }
   function openImage(kind, row) {
     const form = imageEditor(kind, row, async payload => {
       await submit('editImage', payload);
       shell.close();
     });
-    const shell = dialog('编辑图片', form);
+    const shell = dialog('�༭ͼƬ', form);
     shell.acceptImage = form.acceptImage;
   }
   async function removeLink(row) {
-    if (!window.confirm('移除此处关联「' + row.Resource_Name + '」？')) return;
+    if (!window.confirm('�Ƴ��˴�������' + row.Resource_Name + '����')) return;
     try { await submit('removeResourceLink', { ownerType: row.ownerType, relationId: row.relationId }); }
     catch (error) { notify(error.message); }
   }
   async function archiveResource(row) {
-    if (!window.confirm('从资源目录及所有关联视图移除「' + row.Resource_Name + '」？')) return;
+    if (!window.confirm('����ԴĿ¼�����й�����ͼ�Ƴ���' + row.Resource_Name + '����')) return;
     try {
       await submit('archiveRecord', { table: 'Resource_Master', recordId: row.Resource_ID,
         expectedVersion: Number(row.Record_Version || 0) });
@@ -175,7 +178,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
     const ctx = current();
     const editor = drawer;
     task = ctx.model.allTasks.get(task.Task_ID);
-    if (!task) return notify('该任务已不可用');
+    if (!task) return notify('�������Ѳ�����');
     const form = captureForm(ctx, 'Update', { task, onSaved: () => {
       editor.dirty = false;
       host.replaceChildren();
@@ -184,8 +187,8 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
     } });
     const accept = editor.shell.acceptImage;
     editor.shell.acceptImage = file => { editor.dirty = true; return form.acceptImage(file); };
-    host.replaceChildren(form, button('取消编辑', () => {
-      if (editor.dirty && !window.confirm('放弃尚未保存的动态？')) return;
+    host.replaceChildren(form, button('ȡ���༭', () => {
+      if (editor.dirty && !window.confirm('������δ����Ķ�̬��')) return;
       editor.dirty = false;
       editor.shell.acceptImage = accept;
       host.replaceChildren();
@@ -195,11 +198,11 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   function openTask(id) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
-    if (!task) return notify('该任务已不可用');
+    if (!task) return notify('�������Ѳ�����');
     if (drawer?.shell.open) drawer.shell.close();
     const body = taskDetails(ctx, task);
     function canClose() {
-      return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
+      return !drawer?.dirty || window.confirm('������δ����Ķ�̬��');
     }
     const shell = dialog(task.Task_Name, body, 'task-drawer');
     const onBackdrop = event => {
@@ -240,7 +243,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
     const active = route();
     if (active !== 'records' && state.records) state.records.query = '';
     const isPage = Object.hasOwn(pages, active);
-    document.getElementById('route-title').textContent = pages[active]?.[0] || (active === 'queue' ? '同步队列' : '工作台概览');
+    document.getElementById('route-title').textContent = pages[active]?.[0] || (active === 'queue' ? 'ͬ������' : '����̨����');
     overview.hidden = isPage;
     queue.hidden = isPage;
     host.hidden = !isPage;
@@ -269,21 +272,21 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       currentView?.cleanup?.();
       currentView = undefined;
       signature = {};
-      host.replaceChildren(panel('', [el('p', '等待首次读取数据', 'muted')]));
+      host.replaceChildren(panel('', [el('p', '�ȴ��״ζ�ȡ����', 'muted')]));
       filters.hidden = true;
       return;
     }
     const model = dataModel(snapshot.data, scope);
-    const options = [new Option('全部项目', ''), ...model.allProjects.map(row =>
-      new Option(row.Project_Code + ' · ' + row.Project_Name, row.Project_ID))];
+    const options = [new Option('ȫ����Ŀ', ''), ...model.allProjects.map(row =>
+      new Option(row.Project_Code + ' �� ' + row.Project_Name, row.Project_ID))];
     if (!options.some(option => option.value === scope)) scope = '';
     if (signature.snapshot !== snapshot || signature.active !== active || force) {
       project.replaceChildren(...options);
       project.value = scope;
       const pills = el('div', '', 'scope-pills');
-      pills.setAttribute('aria-label', '项目筛选');
+      pills.setAttribute('aria-label', '��Ŀɸѡ');
       for (const option of options) {
-        const item = button(option.value ? model.projectById.get(option.value)?.Project_Code || option.text : '全部', () => {
+        const item = button(option.value ? model.projectById.get(option.value)?.Project_Code || option.text : 'ȫ��', () => {
           project.value = option.value;
           project.dispatchEvent(new Event('change'));
         });
@@ -305,12 +308,12 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
     const commands = Object.entries(pages).map(([key, [label]]) => ({ label, run: () => navTo(key) }));
     if (snapshot) {
       for (const [kind, label] of Object.entries(captureTitles)) commands.push({ label, run: () => openCapture(kind) });
-      for (const task of current().model.tasks) commands.push({ label: '任务 · ' + task.Task_Name, run: () => openTask(task.Task_ID) });
+      for (const task of current().model.tasks) commands.push({ label: '���� �� ' + task.Task_Name, run: () => openTask(task.Task_ID) });
     }
     commandPalette(commands);
   }
   function acceptGlobal(file) {
-    if (!snapshot) return notify('数据尚未就绪');
+    if (!snapshot) return notify('������δ����');
     const opened = [...document.querySelectorAll('dialog[open]')].at(-1);
     if (opened) {
       if (opened.acceptImage) opened.acceptImage(file);
