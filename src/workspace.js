@@ -7,12 +7,12 @@ import { renderCapture } from './views/captureView.js';
 import { renderRecords, taskDetails } from './views/recordsView.js';
 import { renderRisk } from './views/riskView.js';
 import { renderTimeline } from './views/timelineView.js';
-import { renderDirectory } from './views/directoryView.js';
+import { renderDri, renderResources } from './views/directoryView.js';
 
 const pages = {
   boss: ['BOSS 汇报', renderBoss], records: ['项目记录', renderRecords],
   capture: ['快速记录', renderCapture], risk: ['Risk Center', renderRisk],
-  timeline: ['项目时间轴', renderTimeline], directory: ['DRI 与资源库', renderDirectory]
+  timeline: ['项目时间轴', renderTimeline], dri: ['DRI', renderDri], resources: ['资源库', renderResources]
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
@@ -38,7 +38,11 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   }
   nav.addEventListener('click', () => showNav(nav.getAttribute('aria-expanded') !== 'true'));
   sidebar.addEventListener('click', event => { if (event.target.closest('[data-route]')) showNav(false); });
-  const route = () => location.hash.slice(1) || 'overview';
+  const route = () => {
+    const name = location.hash.slice(1);
+    if (name === 'directory') return 'resources';
+    return Object.hasOwn(pages, name) ? name : 'overview';
+  };
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
@@ -243,7 +247,8 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
     const active = route();
     if (active !== 'records' && state.records) state.records.query = '';
     const isPage = Object.hasOwn(pages, active);
-    document.getElementById('route-title').textContent = pages[active]?.[0] || (active === 'queue' ? '同步队列' : '工作台概览');
+    document.getElementById('route-title').textContent = pages[active]?.[0] || '工作台概览';
+    host.closest('main').classList.toggle('records-main', active === 'records');
     overview.hidden = isPage;
     queue.hidden = isPage;
     host.hidden = !isPage;

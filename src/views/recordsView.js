@@ -86,12 +86,14 @@ export function renderRecords(ctx) {
     count.textContent = rows.length + ' 条任务';
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
     if (state.mode === 'table') {
-      results.replaceChildren(panel('', [table(['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'], rows.map(task => [
+      const recordsTable = table(['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'], rows.map(task => [
         el('span', task.Task_ID, 'mono'),
         button(task.Task_Name + (task.Image_URL ? ' · IMG' : ''), () => ctx.openTask(task.Task_ID), 'text-button'),
         model.projectById.get(task.Project_ID)?.Project_Code, [task.Task_Type, task.Category].filter(Boolean).join(' / '),
         task.DRI, taskStatus(task), progressCell(task), dateCell(task), el('span', latest.get(task.Task_ID) || '—', 'task-summary')
-      ]))]));
+      ]));
+      recordsTable.classList.add('records-table');
+      results.replaceChildren(panel('', [recordsTable]));
       return;
     }
     const board = el('div', '', 'kanban');

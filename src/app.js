@@ -66,7 +66,6 @@ function render() {
   byId('refresh').disabled = mock || Boolean(current.refreshing) || !current.api;
   byId('open-project').disabled = !mock && !current.queue;
   byId('sync-now').disabled = !current.queue || !current.records.length;
-  byId('nav-count').textContent = current.records.length ? String(current.records.length) : '';
 
   const data = current.snapshot?.data;
   const projects = (data?.Project_Master || []).filter(row => !isArchived(row));
