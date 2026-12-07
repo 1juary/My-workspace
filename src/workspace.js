@@ -16,7 +16,7 @@ const pages = {
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
+export function createWorkspace({ submit, notify, scanDrive, sendMention, listAssignments, completeAssignment }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
   const queue = document.getElementById('queue');
@@ -46,6 +46,49 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
+  }
+
+  async function refreshAssignments() {
+    const opened = drawer;
+    const activeSource = source;
+    if (mode !== 'gas' || !opened?.shell.open || !listAssignments) return;
+    const body = opened.body;
+    const slots = [...body.querySelectorAll('[data-assignment-update]')];
+    if (!slots.length) return;
+    const request = Symbol();
+    opened.assignmentRequest = request;
+    const isCurrent = () => source === activeSource && drawer === opened && opened.shell.open &&
+      opened.body === body && opened.assignmentRequest === request;
+    try {
+      const assignments = await listAssignments(opened.id);
+      if (!isCurrent()) return;
+      for (const slot of slots) {
+        const rows = assignments.filter(item => item.updateId === slot.dataset.assignmentUpdate);
+        slot.hidden = !rows.length;
+        slot.replaceChildren(...rows.map(item => {
+          const row = el('div', '', 'actions assignment-row');
+          const state = item.completedAt ? '已完成' : item.delivery === 'sent' ? '待完成' : '邮件发送待确认';
+          row.append(el('span', '已指派 · @ ' + item.recipient + ' · ' + state));
+          if (!item.completedAt) {
+            const done = button('标记完成', async () => {
+              done.disabled = true;
+              try {
+                await completeAssignment(opened.id, item.id);
+                if (isCurrent()) await refreshAssignments();
+              } catch (error) {
+                if (isCurrent()) notify(error.message);
+              } finally {
+                done.disabled = false;
+              }
+            });
+            row.append(done);
+          }
+          return row;
+        }));
+      }
+    } catch (error) {
+      if (isCurrent() && error.code !== 'UNKNOWN_ACTION') notify('暂时无法读取指派记录');
+    }
   }
   function openCapture(kind, options = {}) {
     if (!snapshot) return notify('数据尚未就绪');
@@ -153,6 +196,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
         }
       }
       status.textContent = '本轮处理完成，请查看每位收件人的结果。';
+      void refreshAssignments();
       recipients.disabled = false;
       send.disabled = choices.every(choice => choice.done);
     });
@@ -224,6 +268,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
       startedOnBackdrop = false;
     });
     drawer = { id, shell, body };
+    void refreshAssignments();
     shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
     shell.addEventListener('click', event => {
       if (event.target.closest('.dialog-heading button') && !canClose()) event.stopImmediatePropagation();
@@ -265,6 +310,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention }) {
         drawer.body.replaceWith(body);
         drawer.body = body;
         drawer.snapshot = snapshot;
+        void refreshAssignments();
       } else drawer.shell.close();
     }
     if (!isPage) {

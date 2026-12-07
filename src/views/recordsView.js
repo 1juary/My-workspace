@@ -230,6 +230,12 @@ export function taskDetails(ctx, task) {
     if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
     if (resources.length) entry.append(linkedResources(ctx, resources));
     entry.append(button('@ 同事', () => ctx.openMention(update)));
+      if (ctx.mode === 'gas') {
+        const assignments = el('div', '', 'assignment-list');
+        assignments.dataset.assignmentUpdate = update.Update_ID;
+        assignments.hidden = true;
+        entry.append(assignments);
+      }
     entry.append(button('编辑动态图片', () => ctx.openImage('Update', update)));
     entry.append(button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'text-button'));
     list.append(entry);

@@ -137,6 +137,8 @@ input[type=range] { accent-color: var(--sage); }
 .shared-comment p { margin: .55rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-payload { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-review-field { display: flex; gap: .6rem; align-items: baseline; overflow-wrap: anywhere; }
+.assignment-list { margin-block-start: .45rem; }
+.assignment-row { justify-content: space-between; padding-block: .35rem; border-top: 1px solid var(--line); }
 @media (min-width: 68rem) {
   .report-page #report.task-report-with-comment {
     --comment-width: clamp(14rem, 18vw, 19rem);
