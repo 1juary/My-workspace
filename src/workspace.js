@@ -44,7 +44,8 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   };
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
+      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive,
+      selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
 
   function openUpdateEditor(update) {
