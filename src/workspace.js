@@ -19,7 +19,6 @@ const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '
 export function createWorkspace({ submit, notify, scanDrive, sendMention, listAssignments, completeAssignment }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
-  const queue = document.getElementById('queue');
   const filters = document.getElementById('business-toolbar');
   const project = document.getElementById('project-scope');
   const state = {};
@@ -303,7 +302,6 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     document.getElementById('route-title').textContent = pages[active]?.[0] || '工作台概览';
     host.closest('main').classList.toggle('records-main', isPage && active !== 'capture');
     overview.hidden = isPage;
-    queue.hidden = isPage;
     host.hidden = !isPage;
     filters.hidden = !isPage;
     document.querySelectorAll('[data-route]').forEach(link => {
@@ -404,6 +402,11 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   project.addEventListener('change', () => { scope = project.value; render(true); });
   document.getElementById('commands').addEventListener('click', openCommands);
   return {
+    openProjectRecords(projectId) {
+      scope = projectId;
+      if (route() === 'records') render(true);
+      else navTo('records');
+    },
     render(value, connection, kind) {
       if (source !== connection) {
         scope = '';

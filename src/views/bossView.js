@@ -68,7 +68,7 @@ export function renderBoss(ctx) {
       dialog('只读汇报链接', body);
     } catch (error) { notify(error.message); }
   });
-  const [cards, projects, risks, updates] = reportSections(report);
+  const [, , risks, updates] = reportSections(report);
   const entries = model.updates.filter(update => yes(update.Boss_Attention) || ['Risk', 'Blocker'].includes(update.Update_Type));
   const draftCount = entries.filter(update => update.Publish_Status !== 'Published').length;
   if (draftCount) risks.append(el('p', '另有 ' + draftCount + ' 条待发布事项', 'muted'));
@@ -86,7 +86,10 @@ export function renderBoss(ctx) {
   loadBody.append(stacked);
   chartGrid.append(panel('任务状态', [statusBody, el('p', STATUS.map((status, i) => STATUS_LABEL[status] + ' ' + counts[i]).join(' · '), 'muted')]),
     panel('DRI 任务负荷', [loadBody, el('p', load.length ? load.map(row => row.DRI_Name + ' ' + activeLoad(row)).join(' · ') : '暂无任务', 'muted')]));
-  content.append(heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]), cards, projects, chartGrid, risks, updates);
+  const conclusion = el('p', '任务完成率 ' + completion + '% · 已完成 ' +
+    counts[STATUS.indexOf('Done')] + '/' + model.tasks.length + ' 项 · 管理层关注 ' + report.risks.length + ' 条');
+  content.append(heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]),
+    panel('汇报摘要', [conclusion]), risks, chartGrid, updates);
   loadLibrary('Chart').then(Chart => {
     if (!alive || !content.isConnected) return;
     const options = { responsive: true, maintainAspectRatio: false, animation: false };

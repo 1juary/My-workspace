@@ -1,4 +1,4 @@
-import { projectHealthCard } from './ui.js';
+import { renderOverview } from './views/overviewView.js';
 
 import { createApi } from './api.js';
 import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } from './config.js';
@@ -68,39 +68,25 @@ function render() {
   byId('sync-now').disabled = !current.queue || !current.records.length;
 
   const data = current.snapshot?.data;
-  const projects = (data?.Project_Master || []).filter(row => !isArchived(row));
-  const tasks = (data?.Task_Master || []).filter(row => !isArchived(row));
-  const completion = tasks.length ? Math.round(tasks.filter(task => task.Status === 'Done').length / tasks.length * 100) : 0;
-  const metrics = [
-    ['在册项目', projects.length], ['任务总数', tasks.length],
-    ['阻塞任务', tasks.filter(task => task.Status === 'Blocked').length], ['动态记录', data?.Update_Log.length || 0], ['完成率', completion + '%']
-  ];
-  byId('metrics').replaceChildren(...metrics.map(([label, value]) => {
-    const card = node('div', '', 'metric');
-    card.append(node('span', label), node('strong', data ? String(value) : '—'));
-    if (label === '阻塞任务' && value) card.classList.add('metric-alert');
-    if (label === '完成率' && data) {
-      const bar = node('progress', '', 'metric-progress');
-      bar.max = 100;
-      bar.value = completion;
-      bar.setAttribute('aria-label', '任务完成率');
-      card.append(bar);
-    }
-    return card;
-  }));
-  const counts = new Map();
-  for (const task of tasks) {
-    const tally = counts.get(task.Project_ID) || { total: 0, done: 0 };
-    tally.total++;
-    if (task.Status === 'Done') tally.done++;
-    counts.set(task.Project_ID, tally);
+  const overview = renderOverview(data, projectId => workspace.openProjectRecords(projectId));
+  byId('metrics').replaceChildren(...overview.metrics);
+  byId('projects').replaceChildren(...overview.projects);
+  byId('projects').dataset.count = overview.projects.length;
+  const phases = byId('overview-phases');
+  phases.replaceChildren(...Object.entries(overview.phases || {}).map(([phase, count]) =>
+    node('span', phase + ' · ' + count + ' 个', 'badge')));
+  phases.hidden = !phases.childElementCount;
+  for (const [id, count] of [['nav-active-tasks', overview.active], ['nav-risks', overview.risks]]) {
+    byId(id).textContent = count;
+    byId(id).hidden = !data;
   }
-  byId('projects').replaceChildren(...projects.map(project => {
-    const tally = counts.get(project.Project_ID);
-    return projectHealthCard([project.Project_Code, project.Project_Name, project.Project_Phase,
-      project.Project_Status, project.Target_Date, tally?.total || 0, tally?.done || 0]);
-  }));
-  showMessage('projects-empty', projects.length ? '' : data ? '暂无在册项目。' : '暂无可读数据。');
+  showMessage('projects-empty', overview.projects.length ? '' : data ? '暂无在册项目。' : '等待读取项目数据。');
+  const backlog = current.records.length;
+  const blocked = current.records.filter(record => record.state === 'blocked').length;
+  byId('queue').hidden = !backlog;
+  byId('queue').dataset.alert = String(Boolean(blocked));
+  if (!backlog) byId('queue').open = false;
+  byId('queue-title').textContent = '同步队列 · ' + backlog + ' 笔待处理' + (blocked ? ' · ' + blocked + ' 笔需核对' : '');
   showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :
     current.savedAt ? '数据更新时间 ' + localTime(current.savedAt) : '等待首次读取数据。');
 

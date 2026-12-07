@@ -18,10 +18,10 @@
       <span class="nav-group">Executive &amp; Ops</span>
       <a href="#overview" data-route="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>工作台概览</a>
       <a href="#boss" data-route="boss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4 M4 20h17 M8 16v-4 M13 16V8 M18 16V5"/></svg>BOSS 汇报</a>
-      <a href="#records" data-route="records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5"/></svg>项目记录</a>
+      <a href="#records" data-route="records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5"/></svg>项目记录<span class="nav-count" id="nav-active-tasks" aria-label="活跃任务" hidden></span></a>
       <a href="#capture" data-route="capture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14 M5 12h14"/></svg>快速记录</a>
       <span class="nav-group">Control &amp; Schedule</span>
-      <a href="#risk" data-route="risk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 17H2z M12 9v4 M12 16v1"/></svg>Risk Center</a>
+      <a href="#risk" data-route="risk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 17H2z M12 9v4 M12 16v1"/></svg>Risk Center<span class="nav-count nav-risk" id="nav-risks" aria-label="活跃风险" hidden></span></a>
       <a href="#timeline" data-route="timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16 M9 3v6 M15 9v6 M8 15v6"/></svg>项目时间轴</a>
       <span class="nav-group">Master Data</span>
       <a href="#dri" data-route="dri"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2z"/></svg>DRI</a>
@@ -50,27 +50,27 @@
     </header>
     <main>
       <section id="startup-help" class="panel" role="status" hidden></section>
-      <div id="workbench-view" hidden></div>
-      <section id="overview" aria-labelledby="overview-title">
+      <details id="queue" class="panel queue" hidden>
+        <summary id="queue-title">同步队列</summary>
         <div class="heading">
-          <h1 id="overview-title">工作台概览</h1>
-          <button id="open-project" class="primary" type="button">登记项目</button>
-        </div>
-        <p id="snapshot-info" class="muted" role="status"></p>
-        <div class="metrics" id="metrics" aria-label="数据概览"></div>
-        <div class="panel">
-          <h2>项目健康度</h2>
-          <div class="project-grid" id="projects"></div>
-          <p id="projects-empty" class="empty" hidden></p>
-        </div>
-      </section>
-      <section id="queue" class="panel queue" aria-labelledby="queue-title">
-        <div class="heading">
-          <h2 id="queue-title">同步队列</h2>
           <button id="sync-now" type="button">同步</button>
         </div>
         <p id="queue-info" class="muted" role="status"></p>
         <ul id="queue-items"></ul>
+      </details>
+      <div id="workbench-view" hidden></div>
+      <section id="overview" aria-labelledby="route-title">
+        <div class="heading overview-toolbar">
+          <p id="snapshot-info" class="muted" role="status"></p>
+          <button id="open-project" class="primary" type="button">登记项目</button>
+        </div>
+        <div class="metrics" id="metrics" aria-label="数据概览"></div>
+        <div class="panel">
+          <h2>项目态势</h2>
+          <div id="overview-phases" class="actions overview-phases"></div>
+          <div class="project-grid" id="projects"></div>
+          <p id="projects-empty" class="empty" hidden></p>
+        </div>
       </section>
     </main>
   </div>
