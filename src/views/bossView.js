@@ -94,16 +94,64 @@ function executiveRisks(report, draftCount) {
   return section;
 }
 
-function executiveProjects(ctx, report) {
+function projectScores(model, compact = false) {
+  return model.projects.map(project => {
+    const tasks = model.tasks.filter(task => task.Project_ID === project.Project_ID);
+    const average = Math.round(tasks.reduce((sum, task) => sum + percent(task.Progress), 0) / Math.max(1, tasks.length));
+    const latest = model.updates.find(update => update.Project_ID === project.Project_ID && update.Publish_Status === 'Published');
+    const fact = String(latest?.Fact || '');
+    const characters = Array.from(fact);
+    return [average, compact && characters.length > 120 ? characters.slice(0, 120).join('') + '…' : fact];
+  });
+}
+
+function recentMilestones(report) {
+  const start = new Date(Date.parse(report.day) - 6 * 86400000).toISOString().slice(0, 10);
+  return report.updates.filter(([day, , type]) => type === 'Milestone' && day >= start && day <= report.day)
+    .map(([day, project, , fact]) => [day, project, fact]);
+}
+
+function topLoads(model) {
+  return driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 10);
+}
+
+export function bossShareSnapshot(model, report = reportSnapshot(model)) {
+  return { ...report, updates: [], brief: { scores: projectScores(model, true),
+    milestones: recentMilestones(report),
+    loads: topLoads(model).map(row => [String(row.DRI_Name || ''), ...STATUS.map(status => row.counts[status] || 0)])
+  } };
+}
+
+function milestonesPanel(milestones) {
+  const wins = el('ul', '', 'boss-milestones');
+  for (const [day, project, fact] of milestones) {
+    const item = el('li');
+    item.append(el('small', [day, project].filter(Boolean).join(' · '), 'mono muted'), el('p', fact));
+    wins.append(item);
+  }
+  return panel('近 7 日已发布里程碑', [milestones.length ? wins : el('p', '暂无已发布里程碑', 'muted')]);
+}
+
+export function bossBriefSections(report) {
+  const done = report.projects.reduce((sum, row) => sum + row[6], 0);
+  const completion = report.metrics[1] ? Math.round(done / report.metrics[1] * 100) : 0;
+  const grid = el('div', '', 'chart-grid');
+  const { milestones, loads, scores } = report.brief;
+  grid.append(milestonesPanel(milestones),
+    panel('DRI 任务负荷', [table(['DRI', ...STATUS.map(status => STATUS_LABEL[status])], loads, '暂无数据')]));
+  return [executiveHero(report, completion, done), executiveRisks(report, 0),
+    executiveProjects(report, scores), grid];
+}
+
+function executiveProjects(report, projectSummaries, ctx) {
   const scores = el('div', '', 'boss-scorecards');
   report.projects.forEach(([code, name, phase, status, target, total, done, overdue], i) => {
-    const project = ctx.model.projects[i];
-    const tasks = ctx.model.tasks.filter(task => task.Project_ID === project.Project_ID);
-    const average = Math.round(tasks.reduce((sum, task) => sum + percent(task.Progress), 0) / Math.max(1, tasks.length));
+    const [average, fact] = projectSummaries[i];
     const days = target ? Math.round((Date.parse(target) - Date.parse(report.day)) / 86400000) : NaN;
-    const latest = ctx.model.updates.find(update => update.Project_ID === project.Project_ID && update.Publish_Status === 'Published');
-    const card = button('', () => ctx.selectProject(project.Project_ID), 'boss-scorecard');
-    card.setAttribute('aria-pressed', String(ctx.scope === project.Project_ID));
+    const project = ctx?.model.projects[i];
+    const card = project ? button('', () => ctx.selectProject(project.Project_ID), 'boss-scorecard') :
+      el('article', '', 'boss-scorecard');
+    if (project) card.setAttribute('aria-pressed', String(ctx.scope === project.Project_ID));
     const top = el('span', '', 'boss-score-top');
     top.append(el('strong', [code, name !== code ? name : ''].filter(Boolean).join(' · ')),
       badge(Number.isFinite(days) ? days < 0 ? '目标日已过' : 'T−' + days + ' 天' : '目标待定', days <= 10 ? 'warn' : ''));
@@ -117,7 +165,7 @@ function executiveProjects(ctx, report) {
       el('span', '已完成 ' + done + '/' + total + ' · 逾期 ' + overdue),
       el('span', '目标日 ' + (target || '待定'), 'mono muted'));
     middle.append(ring, details);
-    card.append(top, middle, el('span', latest?.Fact || '暂无已发布动态', 'boss-score-note'));
+    card.append(top, middle, el('span', fact || '暂无已发布动态', 'boss-score-note'));
     scores.append(card);
   });
   if (!report.projects.length) scores.append(el('p', '暂无项目', 'muted'));
@@ -137,7 +185,7 @@ export function renderBoss(ctx) {
   });
   const share = button('生成汇报链接', () => {
     try {
-      const url = shareUrl(report);
+      const url = shareUrl(bossShareSnapshot(model, report));
       const body = el('div', '', 'view-stack');
       const field = el('input');
       field.value = url;
@@ -147,7 +195,7 @@ export function renderBoss(ctx) {
         try { await navigator.clipboard.writeText(url); notify('已复制汇报链接'); }
         catch { field.select(); notify('请复制选中的链接'); }
       }, 'primary');
-      body.append(el('p', '链接包含当前项目统计和已发布动态。持有链接的人可查看此快照。', 'muted'), field, copy);
+      body.append(el('p', '链接包含当前筛选范围的 BOSS 汇报摘要。持有链接的人可查看此只读快照。', 'muted'), field, copy);
       if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
         body.append(el('p', '当前为本机预览。云端部署后，从正式地址生成可转发的链接。', 'muted'));
       }
@@ -158,7 +206,7 @@ export function renderBoss(ctx) {
   const draftCount = model.updates.filter(update =>
     yes(update.Boss_Attention) && update.Publish_Status !== 'Published').length;
   const chartGrid = el('div', '', 'chart-grid');
-  const load = driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 10);
+  const load = topLoads(model);
   const counts = STATUS.map(status => model.tasks.filter(task => task.Status === status).length);
   const doughnut = el('canvas');
   doughnut.setAttribute('aria-label', '任务状态环形图');
@@ -169,16 +217,7 @@ export function renderBoss(ctx) {
   const completion = model.tasks.length ? Math.round((counts[STATUS.indexOf('Done')] || 0) / model.tasks.length * 100) : 0;
   statusBody.append(doughnut);
   loadBody.append(stacked);
-  const end = Date.parse(report.day);
-  const start = new Date(end - 6 * 86400000).toISOString().slice(0, 10);
-  const milestones = report.updates.filter(([day, , type]) => type === 'Milestone' && day >= start && day <= report.day);
-  const wins = el('ul', '', 'boss-milestones');
-  for (const [day, project, , fact] of milestones) {
-    const item = el('li');
-    item.append(el('small', [day, project].filter(Boolean).join(' · '), 'mono muted'), el('p', fact));
-    wins.append(item);
-  }
-  chartGrid.append(panel('近 7 日已发布里程碑', [milestones.length ? wins : el('p', '暂无已发布里程碑', 'muted')]),
+  chartGrid.append(milestonesPanel(recentMilestones(report)),
     panel('DRI 任务负荷', [loadBody, el('p', load.length ? load.map(row => row.DRI_Name + ' ' + activeLoad(row)).join(' · ') : '暂无数据', 'muted')]));
   const statusPanel = el('details', '', 'panel boss-disclosure');
   statusPanel.append(el('summary', '查看任务状态分布'), statusBody,
@@ -189,7 +228,7 @@ export function renderBoss(ctx) {
   updates.append(el('summary', '展开完整已发布动态 · ' + report.updates.length + ' 条'), feed);
   content.append(heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]),
     executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveRisks(report, draftCount),
-    executiveProjects(ctx, report), chartGrid, statusPanel, updates);
+    executiveProjects(report, projectScores(model), ctx), chartGrid, statusPanel, updates);
   loadLibrary('Chart').then(Chart => {
     if (!alive || !content.isConnected) return;
     const options = { responsive: true, maintainAspectRatio: false, animation: false };

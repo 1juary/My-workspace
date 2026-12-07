@@ -1,6 +1,6 @@
 import { imagePreview } from './attachments.js';
 import { parseReport } from './share.js';
-import { reportSections } from './views/bossView.js';
+import { bossBriefSections, reportSections } from './views/bossView.js';
 import { el, heading, panel, safeLink } from './ui.js';
 
 const root = document.getElementById('report');
@@ -27,7 +27,12 @@ try {
     }
   } else {
     const report = parseReport(location.hash);
-    root.append(heading('项目汇报'), el('p', '汇报日期 ' + report.day, 'muted'), ...reportSections(report));
+    if (report.brief) {
+      root.classList.add('view-stack', 'boss-brief');
+      root.append(heading('BOSS 汇报'), ...bossBriefSections(report));
+    } else {
+      root.append(heading('项目汇报'), el('p', '汇报日期 ' + report.day, 'muted'), ...reportSections(report));
+    }
   }
 } catch {
   root.replaceChildren();
