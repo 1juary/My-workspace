@@ -115,10 +115,32 @@ function topLoads(model) {
   return driLoads(model).filter(row => activeLoad(row) || Object.values(row.counts).some(Boolean)).slice(0, 10);
 }
 
+function loadValues(rows) {
+  return rows.map(row => [String(row.DRI_Name || ''), ...STATUS.map(status => row.counts[status] || 0)]);
+}
+
+function drawLoadChart(Chart, canvas, rows) {
+  return new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: rows.map(row => row[0]),
+      datasets: STATUS.map((status, index) => ({
+        label: STATUS_LABEL[status],
+        data: rows.map(row => row[index + 1]),
+        backgroundColor: COLORS[index]
+      }))
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, indexAxis: 'y',
+      scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true } }
+    }
+  });
+}
+
 export function bossShareSnapshot(model, report = reportSnapshot(model)) {
   return { ...report, updates: [], brief: { scores: projectScores(model, true),
     milestones: recentMilestones(report),
-    loads: topLoads(model).map(row => [String(row.DRI_Name || ''), ...STATUS.map(status => row.counts[status] || 0)])
+    loads: loadValues(topLoads(model))
   } };
 }
 
@@ -137,8 +159,21 @@ export function bossBriefSections(report) {
   const completion = report.metrics[1] ? Math.round(done / report.metrics[1] * 100) : 0;
   const grid = el('div', '', 'chart-grid');
   const { milestones, loads, scores } = report.brief;
-  grid.append(milestonesPanel(milestones),
-    panel('DRI 任务负荷', [table(['DRI', ...STATUS.map(status => STATUS_LABEL[status])], loads, '暂无数据')]));
+  const fallback = table(['DRI', ...STATUS.map(status => STATUS_LABEL[status])], loads, '暂无数据');
+  const loadPanel = panel('DRI 任务负荷', [fallback]);
+  if (loads.length) {
+    const chartArea = el('div', '', 'chart-area');
+    const canvas = el('canvas');
+    canvas.setAttribute('aria-label', '负责人任务状态堆叠图');
+    chartArea.append(canvas);
+    loadLibrary('Chart').then(Chart => {
+      if (!loadPanel.isConnected) return;
+      fallback.before(chartArea);
+      drawLoadChart(Chart, canvas, loads);
+      fallback.hidden = true;
+    }).catch(() => chartArea.remove());
+  }
+  grid.append(milestonesPanel(milestones), loadPanel);
   return [executiveHero(report, completion, done), executiveRisks(report, 0),
     executiveProjects(report, scores), grid];
 }
@@ -246,10 +281,7 @@ export function renderBoss(ctx) {
     } };
     if (counts.some(Boolean)) charts.push(new Chart(doughnut, { type: 'doughnut', plugins: [centerLabel],
       data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: COLORS }] }, options: { ...options, cutout: "69%", plugins: { legend: { position: "right" } } } }));
-    if (load.length) charts.push(new Chart(stacked, { type: 'bar',
-      data: { labels: load.map(row => row.DRI_Name), datasets: STATUS.map((status, index) =>
-        ({ label: STATUS_LABEL[status], data: load.map(row => row.counts[status] || 0), backgroundColor: COLORS[index] })) },
-      options: { ...options, indexAxis: "y", scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true } } } }));
+    if (load.length) charts.push(drawLoadChart(Chart, stacked, loadValues(load)));
   }).catch(() => { chartGrid.querySelectorAll('.chart-area').forEach(node => { node.hidden = true; }); });
   return { content, cleanup() { alive = false; charts.forEach(chart => chart.destroy()); } };
 }
