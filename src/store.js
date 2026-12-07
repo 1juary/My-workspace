@@ -56,7 +56,7 @@ export function byQueueOrder(a, b) {
 }
 
 function writeScope({ action, payload }) {
-  if (['updateTask', 'createUpdate'].includes(action) && payload.Task_ID && !payload.attachedResource) {
+  if (['updateTask', 'createUpdate', 'editUpdate'].includes(action) && payload.Task_ID && !payload.attachedResource) {
     return 'task:' + payload.Task_ID;
   }
   if (action === 'createUpdate' && !payload.Task_ID && payload.Project_ID && !payload.attachedResource) {

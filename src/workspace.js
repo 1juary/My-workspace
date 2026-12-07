@@ -1,4 +1,4 @@
-import { captureForm, attachForm, resourceEditor, imageEditor } from './forms.js';
+import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel } from './model.js';
 import { button, dialog, el, field, panel, table } from './ui.js';
@@ -45,7 +45,15 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   };
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, openMention, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
+      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive };
+  }
+
+  function openUpdateEditor(update) {
+    const form = updateEditor(update, async (action, payload) => {
+      if (action) await submit(action, payload);
+      shell.close();
+    });
+    const shell = dialog('编辑动态', form);
   }
 
   async function refreshAssignments() {

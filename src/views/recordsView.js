@@ -221,8 +221,15 @@ export function taskDetails(ctx, task) {
   const list = el('div', '', 'view-stack history-rail');
   for (const update of history) {
     const entry = el('article', '', 'update-entry');
-    entry.append(el('p', [update.Update_Date, update.Update_Type, update.Publish_Status].filter(Boolean).join(' · '), 'muted'),
-      el('h3', update.Fact || '动态'));
+    const header = el('div', '', 'update-entry-header');
+    header.append(el('p', [update.Update_Date, update.Update_Type, update.Publish_Status].filter(Boolean).join(' · '), 'muted'));
+    if (!ctx.readOnly && ctx.openUpdateEditor) {
+      const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');
+      edit.title = '编辑动态';
+      edit.setAttribute('aria-label', '编辑动态');
+      header.append(edit);
+    }
+    entry.append(header, el('h3', update.Fact || '动态'));
     if (update.Impact) entry.append(el('p', '影响 · ' + update.Impact));
     if (update.Next_Step) entry.append(el('p', '下一步 · ' + update.Next_Step));
     if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图'));

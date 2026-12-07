@@ -1,4 +1,4 @@
-import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent } from './model.js';
+import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
 import { imagePicker, imagePreview } from './attachments.js';
 import { button, el, field } from './ui.js';
 
@@ -62,6 +62,40 @@ export function attachForm(kind, id, submit) {
   submitForm(form, '保存资源', data => submit('attachResource', {
     ownerType: kind, ownerId: id, resource: fields.read(data)
   }));
+  return form;
+}
+
+export function updateEditor(update, submit) {
+  const form = el('form', '', 'view-stack');
+  const controls = [
+    field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
+    field('动态类型', 'Update_Type', { choices: UPDATE_TYPES, value: update.Update_Type }),
+    field('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: update.Publish_Status }),
+    field('事实', 'Fact', { type: 'textarea', value: update.Fact || '', required: true, maxLength: 10000 }),
+    field('影响', 'Impact', { type: 'textarea', value: update.Impact || '', maxLength: 10000 }),
+    field('下一步', 'Next_Step', { type: 'textarea', value: update.Next_Step || '', maxLength: 10000 }),
+    field('老板关注', 'Boss_Attention', { type: 'checkbox', value: yes(update.Boss_Attention) })
+  ];
+  form.append(...controls.map(({ wrapper }) => wrapper));
+  function read(data, name) {
+    return name === 'Boss_Attention' ? data.has(name) : String(data.get(name) ?? '').trim();
+  }
+  const initial = new FormData(form);
+  submitForm(form, '保存修改', async data => {
+    const changes = {};
+    const baseUpdate = {};
+    for (const { input: { name } } of controls) {
+      const value = read(data, name);
+      if (value === read(initial, name)) continue;
+      changes[name] = value;
+      baseUpdate[name] = update[name] ?? '';
+    }
+    if (Object.keys(changes).length) {
+      await submit('editUpdate', { Update_ID: update.Update_ID, Task_ID: update.Task_ID, baseUpdate, ...changes });
+    } else {
+      await submit();
+    }
+  });
   return form;
 }
 

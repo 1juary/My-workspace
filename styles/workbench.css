@@ -139,6 +139,9 @@ input[type=range] { accent-color: var(--sage); }
 .queue-review-field { display: flex; gap: .6rem; align-items: baseline; overflow-wrap: anywhere; }
 .assignment-list { margin-block-start: .45rem; }
 .assignment-row { justify-content: space-between; padding-block: .35rem; border-top: 1px solid var(--line); }
+.update-entry-header { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+.update-entry-header p { margin: 0; }
+.update-pencil { flex: 0 0 auto; line-height: 1; font-size: 1.1rem; padding: .35rem .5rem; }
 @media (min-width: 68rem) {
   .report-page #report.task-report-with-comment {
     --comment-width: clamp(14rem, 18vw, 19rem);

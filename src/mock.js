@@ -52,6 +52,7 @@ export function applyMockWrite(snapshot, action, payload) {
   delete copy.expectedVersion;
   delete copy.expectedRevision;
   delete copy.baseTask;
+  delete copy.baseUpdate;
   delete copy.attachedResource;
   let kind;
   let ownerId;
@@ -74,6 +75,12 @@ export function applyMockWrite(snapshot, action, payload) {
   if (action === 'removeResourceLink') {
     const table = copy.ownerType + '_Resource_Relation';
     data[table] = data[table].filter(row => row.Relation_ID !== copy.relationId);
+    return;
+  }
+  if (action === 'editUpdate') {
+    const row = data.Update_Log.find(item => item.Update_ID === copy.Update_ID && item.Task_ID === copy.Task_ID);
+    if (!row || row.Publish_Status === 'Archived') throw new Error('找不到这条动态');
+    Object.assign(row, copy);
     return;
   }
   if (action === 'archiveRecord' && copy.table === 'Resource_Master') {
