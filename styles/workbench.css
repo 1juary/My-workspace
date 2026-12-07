@@ -147,7 +147,6 @@ input[type=range] { accent-color: var(--sage); }
 .toolbar .connection-state { min-width: 0; overflow-wrap: anywhere; }
 .sidebar a[data-route] { border-inline-start-width: 3px; }
 .nav-count { margin-inline-start: auto; border-radius: 999px; padding: .05rem .4rem; background: var(--bg-carbon-elevated); color: var(--ink-inverse); font: .8rem var(--mono); }
-.nav-count.nav-risk { background: #582820; color: #ffd5cd; }
 .overview-toolbar { margin-block-end: .75rem; }
 .overview-toolbar #snapshot-info { margin: 0; min-height: 0; }
 #overview .overview-metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .45rem; align-items: center; padding: .8rem; }

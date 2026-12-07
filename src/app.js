@@ -83,10 +83,9 @@ function render() {
   phases.replaceChildren(...Object.entries(overview.phases || {}).map(([phase, count]) =>
     node('span', phase + ' · ' + count + ' 个', 'badge')));
   phases.hidden = !phases.childElementCount;
-  for (const [id, count] of [['nav-active-tasks', overview.active], ['nav-risks', overview.risks]]) {
-    byId(id).textContent = count;
-    byId(id).hidden = !data;
-  }
+  const activeTaskCount = byId('nav-active-tasks');
+  activeTaskCount.textContent = overview.active;
+  activeTaskCount.hidden = !data;
   showMessage('projects-empty', overview.projects.length ? '' : data ? '暂无在册项目。' : '等待读取项目数据。');
   const backlog = current.records.length;
   const blocked = current.records.filter(record => record.state === 'blocked').length;
