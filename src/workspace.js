@@ -281,23 +281,33 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
       { modal: !split, parent: split ? host.closest('.workspace') : document.body });
     const onBackdrop = event => {
+      if (split) {
+        return !document.querySelector('dialog:modal') &&
+          !event.target.closest('dialog, button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="tab"]') &&
+          event.clientX < shell.getBoundingClientRect().left;
+      }
       const bounds = shell.getBoundingClientRect();
       return event.target === shell && (event.clientX < bounds.left || event.clientX >= bounds.right ||
         event.clientY < bounds.top || event.clientY >= bounds.bottom);
     };
+    const pointerSurface = split ? document : shell;
+    const pointerListeners = new AbortController();
+    const pointerOptions = { signal: pointerListeners.signal };
     let startedOnBackdrop = false;
-    shell.addEventListener('pointerdown', event => {
-      startedOnBackdrop = event.button === 0 && onBackdrop(event);
-    });
-    shell.addEventListener('pointercancel', () => { startedOnBackdrop = false; });
-    shell.addEventListener('click', event => {
-      if (startedOnBackdrop && onBackdrop(event) && canClose()) shell.close();
+    pointerSurface.addEventListener('pointerdown', event => {
+      startedOnBackdrop = shell.open && event.button === 0 && onBackdrop(event);
+    }, pointerOptions);
+    pointerSurface.addEventListener('pointercancel', () => { startedOnBackdrop = false; }, pointerOptions);
+    pointerSurface.addEventListener('click', event => {
+      if (shell.open && startedOnBackdrop && onBackdrop(event) &&
+          (!split || !window.getSelection()?.toString()) && canClose()) shell.close();
       startedOnBackdrop = false;
-    });
+    }, pointerOptions);
     drawer = { id, shell, body };
     document.body.classList.toggle('records-split-open', split);
     markSelectedTask(true);
     shell.addEventListener('close', () => {
+      pointerListeners.abort();
       if (drawer?.shell !== shell) return;
       drawer = undefined;
       document.body.classList.remove('records-split-open');

@@ -302,7 +302,14 @@ input[type=range] { accent-color: var(--sage); }
 .records-table .record-group th { padding-block: .4rem; background: var(--paper-2, var(--paper)); text-align: start; }
 .records-table .record-selected td, .kanban-card.record-selected { background: var(--cobalt-soft); }
 .records-table .record-selected td:first-child { box-shadow: inset 3px 0 var(--blue); }
-.records-drawer { z-index: 6; box-shadow: -8px 0 24px #1e191318; }
+.records-drawer {
+  z-index: 6;
+  box-shadow: -8px 0 24px #1e191318;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+html:has(.records-drawer[open]) { scrollbar-width: none; }
 @media (min-width: 1180px) {
   .records-split-open { --records-drawer-width: clamp(23rem, 35vw, 37rem); }
   .records-split-open .workspace { padding-inline-end: var(--records-drawer-width); }
