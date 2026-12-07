@@ -68,7 +68,12 @@ function render() {
   byId('sync-now').disabled = !current.queue || !current.records.length;
 
   const data = current.snapshot?.data;
-  const overview = renderOverview(data, projectId => workspace.openProjectRecords(projectId));
+  const overview = renderOverview(data, {
+    openProject: projectId => workspace.openProjectRecords(projectId),
+    openTask: taskId => workspace.openTask(taskId),
+    state: current.overviewState ||= {}
+  });
+  byId('overview-flight-deck').replaceChildren(...(overview.deck ? [overview.deck] : []));
   byId('metrics').replaceChildren(...overview.metrics);
   byId('projects').replaceChildren(...overview.projects);
   byId('projects').dataset.count = overview.projects.length;

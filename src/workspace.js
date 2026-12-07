@@ -402,6 +402,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   project.addEventListener('change', () => { scope = project.value; render(true); });
   document.getElementById('commands').addEventListener('click', openCommands);
   return {
+    openTask,
     openProjectRecords(projectId) {
       scope = projectId;
       if (route() === 'records') render(true);

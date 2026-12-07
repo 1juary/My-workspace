@@ -1,5 +1,6 @@
-import { dataModel, isClosed, isOverdue, riskRows, today } from '../model.js';
+import { dataModel, isClosed, isOverdue, percent, riskRows, today } from '../model.js';
 import { button, el } from '../ui.js';
+import { flightDeck } from './flightDeck.js';
 
 const dayMs = 86400000;
 const roundPercent = (part, total) => total ? Math.round(part / total * 100) : 0;
@@ -21,10 +22,10 @@ export function overviewData(data, day = today()) {
     recent: updates.filter(update => update.Update_Date >= first && update.Update_Date <= day).length,
     latest: updates[0]?.Update_Date || ''
   });
-  const projects = model.projects.map(project => ({
-    project, ...stats(model.tasks.filter(task => task.Project_ID === project.Project_ID),
-      model.updates.filter(update => update.Project_ID === project.Project_ID))
-  })).sort((a, b) => b.total - a.total);
+  const projects = model.projects.map(project => {
+    const tasks = model.tasks.filter(task => task.Project_ID === project.Project_ID);
+    return { project, tasks, ...stats(tasks, model.updates.filter(update => update.Project_ID === project.Project_ID)) };
+  }).sort((a, b) => b.total - a.total);
   const phases = new Map();
   for (const { project } of projects) {
     const phase = project.Project_Phase || '未设阶段';
@@ -45,9 +46,10 @@ function bar(label, value, max, tone) {
   return row;
 }
 
-export function renderOverview(data, openProject) {
+export function renderOverview(data, { openProject, openTask, state }) {
   if (!data) return { metrics: [], projects: [], active: 0, risks: 0 };
   const view = overviewData(data);
+  const deck = flightDeck(view.projects, state, openTask);
   const completion = roundPercent(view.done, view.total);
   const summaries = [
     ['在册项目', view.projects.length, view.projects.filter(item => item.recent).length + ' 个近 7 日有动态'],
@@ -75,20 +77,33 @@ export function renderOverview(data, openProject) {
     const project = item.project;
     const name = project.Project_Name || project.Project_Code || project.Project_ID;
     const displayName = [project.Project_Code !== name ? project.Project_Code : '', name].filter(Boolean).join(' · ');
-    const card = button('', () => openProject(project.Project_ID), 'overview-project');
+    const card = el('article', '', 'overview-project');
     const title = el('span', '', 'overview-project-title');
-    title.append(el('strong', displayName), el('span', [project.Project_Phase, project.Project_Status].filter(Boolean).join(' · '), 'muted'));
+    const focus = button(displayName, () => deck.focusProject(project.Project_ID), 'overview-focus');
+    deck.registerProjectButton(project.Project_ID, focus);
+    title.append(el('span', project.Project_ID, 'flight-tag'), focus,
+      el('span', [project.Project_Phase, project.Project_Status].filter(Boolean).join(' · '), 'muted'));
     card.append(title);
     const owner = [project.Customer, project.Project_Owner].filter(Boolean).join(' · ');
     if (owner) card.append(el('span', owner, 'muted'));
+    const avg = item.total ? Math.round(item.tasks.reduce((sum, task) => sum + percent(task.Progress), 0) / item.total) : 0;
+    const segments = el('span', '', 'overview-health');
+    segments.setAttribute('aria-label', '平均进度 ' + avg + '%');
+    for (let i = 0; i < 10; i++) {
+      segments.append(el('span', '', i < Math.round(item.done / Math.max(1, item.total) * 10) ? 'done'
+        : i < Math.round(avg / 10) ? 'started' : ''));
+    }
+    card.append(segments);
     card.append(bar('任务体量', item.total, maxTasks, 'volume'),
       bar('近 7 日动态', item.recent, maxRecent, 'activity-fill'),
       el('span', '已完成 ' + item.done + '/' + item.total + ' · 最近动态 ' + (item.latest || '暂无'), 'muted'));
     const pulse = el('span', '逾期 ' + item.overdue + ' · 阻塞 ' + item.blocked + ' · 7 日内到期 ' + item.upcoming,
       item.alerts ? 'overview-pulse is-alert' : 'overview-pulse');
     if (project.Target_Date) pulse.append(' · 项目目标 ' + project.Target_Date);
-    card.append(pulse);
+    const end = el('div', '', 'actions overview-project-end');
+    end.append(pulse, button('项目记录', () => openProject(project.Project_ID), 'text-button'));
+    card.append(end);
     return card;
   });
-  return { ...view, metrics, projects };
+  return { ...view, metrics, projects, deck: deck.root };
 }
