@@ -215,7 +215,7 @@ export function captureForm(ctx, kind, options = {}) {
   if (image && defaultImage) void image.accept(defaultImage);
   if (image) {
     const description = el('details', '', 'optional-fields');
-    description.append(el('summary', '图片描述（可选）'), field('图片描述', 'Image_Description', { maxLength: 2000 }).wrapper);
+    description.append(el('summary', '图片描述（可选）'), field('图片描述', 'Image_Description', { type: 'textarea', maxLength: 2000 }).wrapper);
     image.zone.append(description);
     const destination = el('p', '', 'muted');
     const updateDate = fields.querySelector('[name=Update_Date]');

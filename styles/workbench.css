@@ -1,6 +1,15 @@
 
 select, textarea { font: inherit; color: inherit; background: #fffdfa; border: 1px solid var(--line); padding: 0.5rem; }
-textarea { min-height: 5rem; resize: vertical; }
+textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 8.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+@supports (field-sizing: content) {
+  textarea { field-sizing: content; max-height: 20rem; }
+}
 .report-page { display: block; min-height: 100vh; }
 .report-page main { max-width: 80rem; }
 .view-stack { display: grid; gap: 1rem; min-width: 0; }
@@ -15,6 +24,7 @@ textarea { min-height: 5rem; resize: vertical; }
 .field > * { min-width: 0; width: 100%; }
 .field input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.85rem; }
+.form-grid > .field { align-content: start; }
 .resource-fields { min-width: 0; margin: 1rem 0 0; border: 1px solid var(--line); }
 .resource-fields legend { padding-inline: 0.35rem; font-weight: 700; }
 .drop-zone { margin: 0.9rem 0; padding: 0.65rem; border: 1px dashed var(--line); }
