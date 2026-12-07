@@ -1,6 +1,7 @@
 import { renderOverview } from './views/overviewView.js';
 
 import { createApi } from './api.js';
+import { enableImageCache } from './attachments.js';
 import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } from './config.js';
 import { mockSnapshot, applyMockWrite } from './mock.js';
 import { isArchived } from './schema.js';
@@ -13,6 +14,7 @@ const settingsForm = byId('settings-form');
 const projectDialog = byId('project-dialog');
 const projectForm = byId('project-form');
 const standalonePreview = globalThis.PM_STANDALONE_PREVIEW === true;
+if (!standalonePreview) enableImageCache();
 let demoSnapshot = mockSnapshot();
 const storeReady = Promise.resolve().then(() => openStore()).catch(() => null);
 const actionNames = {

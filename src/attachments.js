@@ -1,5 +1,30 @@
 import { button, dialog, el, safeLink } from './ui.js';
 
+const imageWorker = new URL('../image-cache-sw.js', import.meta.url);
+
+export function enableImageCache() {
+  navigator.serviceWorker?.register(imageWorker).catch(() => {});
+}
+
+function setImageSource(image, source) {
+  const controller = navigator.serviceWorker?.controller;
+  const drive = /^https:\/\/drive\.google\.com\/thumbnail\?id=([\w-]+)&sz=(w420|w1800)$/.exec(source);
+  if (!drive || controller?.scriptURL !== imageWorker.href) {
+    image.src = source;
+    return;
+  }
+
+  const request = new URL('./__pm_drive_preview__', imageWorker);
+  request.search = new URLSearchParams({ id: drive[1], size: drive[2] });
+  const fallback = event => {
+    event.stopImmediatePropagation();
+    controller.postMessage({ type: 'discard-image', url: request.href });
+    image.src = source;
+  };
+  image.addEventListener('error', fallback, { once: true });
+  image.src = request.href;
+}
+
 export function driveImage(url, thumbnail = true) {
   const match = String(url || '').match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view(?:[?#].*)?$/);
   if (match) return 'https://drive.google.com/thumbnail?id=' + match[1] + '&sz=' + (thumbnail ? 'w420' : 'w1800');
@@ -12,16 +37,16 @@ export function imagePreview(url, name = '附件图片') {
   const source = driveImage(url);
   if (!source) return el('span');
   const thumb = el('img');
-  thumb.src = source;
   thumb.alt = name;
   thumb.loading = 'lazy';
   thumb.referrerPolicy = 'no-referrer';
+  setImageSource(thumb, source);
   const open = button('查看图片', () => {
     const body = el('div', '', 'lightbox-body');
     const image = el('img');
     image.alt = name;
     image.referrerPolicy = 'no-referrer';
-    image.src = driveImage(url, false);
+    setImageSource(image, driveImage(url, false));
     image.addEventListener('error', () => { image.hidden = true; });
     body.append(image);
     if (!source.startsWith('data:')) body.append(safeLink(url, '打开原图'));
