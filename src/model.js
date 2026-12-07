@@ -50,6 +50,7 @@ export function driLoads(model) {
   const byName = new Map(model.people.map(person => [String(person.DRI_Name || '').trim(), person]));
   const labels = new Map(model.people.map(person => [person.DRI_ID, person]));
   const counts = new Map();
+  const assignments = new Map();
   for (const task of model.tasks) {
     const name = String(task.DRI || '').trim();
     const person = known.get(task.DRI_ID) || byName.get(name);
@@ -58,8 +59,10 @@ export function driLoads(model) {
     if (!counts.has(id)) counts.set(id, {});
     const bucket = counts.get(id);
     bucket[task.Status] = (bucket[task.Status] || 0) + 1;
+    if (!assignments.has(id)) assignments.set(id, []);
+    assignments.get(id).push(task);
   }
-  return [...labels].map(([id, person]) => ({ ...person, id, counts: counts.get(id) || {} }))
+  return [...labels].map(([id, person]) => ({ ...person, id, counts: counts.get(id) || {}, tasks: assignments.get(id) || [] }))
     .sort((a, b) => activeLoad(b) - activeLoad(a) || String(a.DRI_Name).localeCompare(String(b.DRI_Name)));
 }
 
