@@ -1,7 +1,7 @@
 import { STATUS, STATUS_LABEL, driLoads, isOverdue, today } from '../model.js';
 import { tabs } from '../forms.js';
 import { isArchived } from '../schema.js';
-import { badge, button, dialog, dropdown, el, field, heading, panel, safeLink, table, unique } from '../ui.js';
+import { badge, button, dialog, el, field, heading, panel, safeLink, table } from '../ui.js';
 
 const entityTypes = ['内部个人', '内部团队', '供应商', '客户'];
 function entityType(value) {
@@ -154,12 +154,6 @@ export function renderDri(ctx) {
   return { content };
 }
 
-const fileTypes = {
-  Presentation: ['PPT 汇报', 'presentation'], Spreadsheet: ['表格 BOM', 'spreadsheet'],
-  Folder: ['文件夹', 'folder'], Wiki: ['Wiki', 'wiki'], Section: ['文档章节', 'document'],
-  Document: ['文档', 'document'], WebPage: ['网页', 'web'], Image: ['图片', 'image']
-};
-
 export function resourcePlatform(url) {
   try {
     const host = new URL(url).hostname.toLowerCase();
@@ -171,81 +165,201 @@ export function resourcePlatform(url) {
   return 'Web';
 }
 
-function resourceTags(row) {
-  const [label, tone] = fileTypes[row.Resource_Type] || [row.Resource_Type || '资料', 'web'];
-  const type = badge(label);
-  type.classList.add('directory-file-type');
-  type.dataset.fileType = tone;
-  const platform = resourcePlatform(row.Link);
-  return [type, ...(platform ? [badge(platform)] : [])];
-}
-
 const featured = [
   /^allocation\s*&\s*order\s*list$/i,
   /^物料追踪\.xlsx$/i,
-  /^cascade\s*(?:项目文件夹|project folder)$/i
+  /^cascade\s*(?:项目总?文件夹|project folder)$/i
 ];
 
+const resourceTypes = {
+  Presentation: ['PPT 汇报', 'PPT'], Spreadsheet: ['表格 BOM', 'XLS'],
+  Folder: ['文件夹', 'DIR'], Wiki: ['Wiki', 'WEB'], Document: ['文档', 'DOC'],
+  Section: ['文档章节', 'SEC'], WebPage: ['网页', 'WEB'], Image: ['图片', 'DOC']
+};
+
+const clean = value => String(value ?? '').trim();
+export function resourceDescription(row) {
+  const description = clean(row.Description);
+  return description === clean(row.Resource_Name) ? '' : description;
+}
+
+export function resourceMatches(row, { scope, type, query, includeSections }) {
+  if (scope && row.Scope !== scope) return false;
+  if (type === 'reading' ? !['Wiki', 'Document'].includes(row.Resource_Type) : type && row.Resource_Type !== type) return false;
+  if (!includeSections && row.Resource_Type === 'Section' && type !== 'Section') return false;
+  const search = clean(query).toLowerCase();
+  return !search || [row.Resource_Name, row.Description, row.Category].some(value => clean(value).toLowerCase().includes(search));
+}
+
+function fileMark(row, pinned = false) {
+  const [label, code] = resourceTypes[row.Resource_Type] || ['资料', 'DOC'];
+  const mark = el('span', pinned && featured[2].test(clean(row.Resource_Name)) ? 'DIR' : code, 'res-file mono');
+  mark.dataset.code = mark.textContent;
+  mark.title = label;
+  if (pinned && mark.dataset.code === 'DIR') mark.title = '文件夹';
+  return mark;
+}
+
+function segments(label, choices, value, onChange) {
+  const group = el('div', '', 'res-segments');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  const controls = choices.map(([key, name]) => {
+    const control = button(name, () => {
+      for (const [id, item] of controls) item.setAttribute('aria-pressed', String(id === key));
+      onChange(key);
+    });
+    control.setAttribute('aria-pressed', String(key === value));
+    group.append(control);
+    return [key, control];
+  });
+  return group;
+}
+
 export function renderResources(ctx) {
-  const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards' };
-  const content = el('div', '', 'view-stack');
-  const results = el('div');
-  const shelf = el('div', '', 'directory-grid');
-  const view = el('div');
-  const filters = el('div', '', 'filters');
-  function actionsFor(row, link, editable) {
-    const actions = el('div', '', 'actions directory-resource-actions');
-    if (link.tagName === 'A') actions.append(safeLink(link.href, '打开资料'), copyAction('复制链接', link.href, ctx));
-    if (editable) actions.append(button('编辑', () => ctx.openResource(row)), button('删除', () => ctx.archiveResource(row)));
+  const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards', query: '', includeSections: false };
+  const content = el('div', '', 'view-stack resources-page');
+  const results = el('div', '', 'res-results');
+  const shelf = el('div', '', 'res-pinned-grid');
+  const counts = el('p', '', 'res-count mono');
+  counts.setAttribute('role', 'status');
+
+  function titleLink(row) {
+    const link = safeLink(row.Link, row.Resource_Name);
+    link.classList.add('res-title');
+    link.title = clean(row.Resource_Name);
+    return link;
+  }
+
+  function ownershipChip(row) {
+    const project = ctx.model.projectById.get(row.Owner_Project_ID)?.Project_Code;
+    const ownership = el('span', row.Scope === 'Global' ? '全局' : project || '项目', 'res-chip');
+    ownership.dataset.global = String(row.Scope === 'Global');
+    return ownership;
+  }
+
+  function metadata(row) {
+    const line = el('div', '', 'res-meta');
+    line.append(ownershipChip(row));
+    const platform = resourcePlatform(row.Link);
+    if (platform) line.append(el('span', platform, 'res-chip'));
+    if (row.Resource_ID) {
+      const id = el('span', row.Resource_ID, 'res-id mono');
+      id.title = row.Resource_ID;
+      line.append(id);
+    }
+    return line;
+  }
+
+  function headingFor(row) {
+    const head = el('div', '', 'res-head');
+    const details = el('div', '', 'res-head-text');
+    details.append(titleLink(row), metadata(row));
+    head.append(fileMark(row), details);
+    return head;
+  }
+
+  function actionsFor(row) {
+    const actions = el('div', '', 'res-actions');
+    const open = safeLink(row.Link, '打开 ↗');
+    if (open.tagName === 'A') {
+      open.classList.add('res-open');
+      open.setAttribute('aria-label', '打开 ' + row.Resource_Name);
+      actions.append(copyAction('复制链接', open.href, ctx), open);
+    }
+    actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'),
+      button('删除', () => ctx.archiveResource(row), 'res-manage res-delete'));
     return actions;
   }
-  function cardFor(row, editable = true) {
-    const card = el('article', '', 'panel directory-card');
-    const link = safeLink(row.Link, row.Resource_Name);
-    const tags = el('div', '', 'actions');
-    tags.append(...resourceTags(row));
-    card.append(tags, el('h3'), actionsFor(row, link, editable));
-    card.querySelector('h3').append(link);
-    if (editable && row.Description) card.append(el('p', row.Description, 'muted'));
+
+  function cardFor(row) {
+    const card = el('article', '', 'res-card');
+    const footer = el('div', '', 'res-footer');
+    const category = el('span', clean(row.Category), 'res-category mono');
+    category.title = clean(row.Category);
+    footer.append(category, actionsFor(row));
+    card.append(headingFor(row));
+    const description = resourceDescription(row);
+    if (description) card.append(el('p', description, 'res-description'));
+    card.append(footer);
     return card;
   }
+
+  function pinnedCard(row) {
+    const card = el('article', '', 'res-pinned');
+    const link = safeLink(row.Link, '');
+    link.classList.add('res-pinned-link');
+    const details = el('div', '', 'res-head-text');
+    details.append(el('strong', row.Resource_Name, 'res-pinned-title'));
+    const description = resourceDescription(row);
+    if (description) details.append(el('small', description, 'res-pinned-description'));
+    const arrow = el('span', '↗', 'res-pinned-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    link.replaceChildren(fileMark(row, true), details, arrow);
+    const copy = copyAction('⧉', link.href, ctx);
+    copy.classList.add('res-pinned-copy');
+    copy.setAttribute('aria-label', '复制链接 · ' + row.Resource_Name);
+    copy.title = '复制链接';
+    card.append(link, copy);
+    return card;
+  }
+
   function draw() {
-    view.replaceChildren(tabs([['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
-      value => { state.view = value; draw(); }));
-    const rows = ctx.model.resources.filter(row => (!state.scope || row.Scope === state.scope) &&
-      (!state.type || row.Resource_Type === state.type));
+    const rows = ctx.model.resources.filter(row => resourceMatches(row, state));
+    counts.textContent = rows.length + ' 项资料';
     if (!rows.length) {
-      results.replaceChildren(el('p', '暂无符合条件的资源', 'muted'));
+      results.replaceChildren(el('p', '暂无符合条件的资源', 'empty'));
       return;
     }
     if (state.view === 'cards') {
-      const grid = el('div', '', 'directory-grid');
-      grid.append(...rows.map(row => cardFor(row)));
+      const grid = el('div', '', 'res-grid');
+      grid.append(...rows.map(cardFor));
       results.replaceChildren(grid);
       return;
     }
-    const listing = table(['资源', '类型 / 来源', '范围', '所属项目', '说明', '操作'], rows.map(row => {
-      const link = safeLink(row.Link, row.Resource_Name);
-      const tags = el('div', '', 'actions');
-      tags.append(...resourceTags(row));
-      return [link, tags, row.Scope === 'Global' ? '全局' : '项目',
-        ctx.model.projectById.get(row.Owner_Project_ID)?.Project_Code, row.Description, actionsFor(row, link, true)];
+    const listing = table(['资料名称', '类型 / 平台', '归属项目', '用途说明', '操作'], rows.map(row => {
+      const title = el('div', '', 'res-head');
+      title.append(fileMark(row), titleLink(row));
+      const kind = el('div', '', 'res-table-kind');
+      kind.append(el('strong', resourceTypes[row.Resource_Type]?.[0] || row.Resource_Type),
+        el('small', resourcePlatform(row.Link), 'mono'));
+      return [title, kind, ownershipChip(row), resourceDescription(row), actionsFor(row)];
     }));
-    listing.classList.add('resources-table', 'directory-resource-table');
+    listing.classList.add('res-table');
     results.replaceChildren(listing);
   }
 
-  const all = ctx.snapshot.data.Resource_Master
+  const eligible = ctx.snapshot.data.Resource_Master
     .filter(row => !isArchived(row) && safeLink(row.Link, row.Resource_Name).tagName === 'A');
-  const top = featured.map(pattern => all.find(row => pattern.test(String(row.Resource_Name).trim()))).filter(Boolean);
-  shelf.append(...top.map(row => cardFor(row, false)));
-  filters.append(dropdown('范围', [['', '全部'], ['Global', '全局'], ['Project', '项目']],
-    value => { state.scope = value; draw(); }, state.scope),
-  dropdown('类型', [['', '全部'], ...unique(ctx.model.resources.map(row => row.Resource_Type))],
-    value => { state.type = value; draw(); }, state.type), view);
+  const top = featured.map(pattern => eligible.find(row => pattern.test(clean(row.Resource_Name)))).filter(Boolean);
+  shelf.append(...top.map(pinnedCard));
+
+  const controls = el('div', '', 'res-controls');
+  const left = el('div', '', 'res-control-group');
+  const right = el('div', '', 'res-control-group res-control-right');
+  const search = field('搜索资料', '', { type: 'search', value: state.query || '', placeholder: '搜索文档名、说明、分类…' });
+  search.wrapper.classList.add('res-search');
+  search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
+  const section = field('包含 PPT 章节切片', '', { type: 'checkbox', value: state.includeSections });
+  section.wrapper.classList.add('res-section-toggle');
+  section.input.addEventListener('change', () => { state.includeSections = section.input.checked; draw(); });
+  function syncSection() {
+    section.input.checked = state.type === 'Section' || Boolean(state.includeSections);
+    section.input.disabled = state.type === 'Section';
+  }
+  const types = [['', '全部类型'], ['Presentation', 'PPT 汇报'], ['Spreadsheet', '表格 BOM'],
+    ['Folder', '文件夹'], ['reading', 'Wiki / 文档'], ['Section', '文档章节'],
+    ['WebPage', '网页'], ['Image', '图片']];
+  const type = segments('资源类型', types, state.type, value => { state.type = value; syncSection(); draw(); });
+  syncSection();
+  left.append(search.wrapper, segments('资源范围', [['', '全部范围'], ['Global', 'Global 公共'], ['Project', 'Project 项目专属']],
+    state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
+  right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
+    value => { state.view = value; draw(); }), button('＋ 新增资源', () => ctx.openResource(), 'primary'));
+  controls.append(left, right);
+  const pinned = el('section', '', 'res-pinned-section');
+  pinned.append(el('h2', '全局高频置顶资料架'), top.length ? shelf : el('p', '暂无可置顶的全局资料', 'muted'));
   draw();
-  content.append(heading('资源库', [button('新增资源', () => ctx.openResource(), 'primary')]));
-  content.append(panel('全局高频置顶资料架', [top.length ? shelf : el('p', '暂无可置顶的全局资料', 'muted')]));
-  content.append(panel('资源目录', [filters, results]));
+  content.append(pinned, controls, counts, results);
   return { content };
 }
