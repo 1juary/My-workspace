@@ -25,6 +25,15 @@ function dateCell(task) {
 
 const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false };
 const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
+const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'];
+const recordCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+function compareRecords(a, b, descending) {
+  if (a == null || a === '') return b == null || b === '' ? 0 : 1;
+  if (b == null || b === '') return -1;
+  const result = typeof a === 'number' && typeof b === 'number' ? a - b : recordCollator.compare(a, b);
+  return descending ? -result : result;
+}
 
 function loadRecordPreferences(mode) {
   try {
@@ -33,6 +42,8 @@ function loadRecordPreferences(mode) {
       ...Object.fromEntries(['status', 'type', 'dri', 'category'].map(key =>
         [key, typeof saved?.[key] === 'string' ? saved[key] : ''])),
       overdue: saved?.overdue === true,
+      sortColumn: RECORD_COLUMNS.includes(saved?.sortColumn) ? saved.sortColumn : '',
+      sortDescending: saved?.sortDescending === true,
       mode: saved?.mode === 'board' ? 'board' : 'table'
     };
   } catch {
@@ -72,8 +83,17 @@ export function renderRecords(ctx) {
   const switcher = el('div');
   const latest = new Map();
   for (const update of model.updates) {
-    if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update.Fact);
+    if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update);
   }
+  const projectCode = task => model.projectById.get(task.Project_ID)?.Project_Code;
+  const taskCategory = task => [task.Task_Type, task.Category].filter(Boolean).join(' / ');
+  const sortValues = [
+    task => task.Task_ID, task => task.Task_Name, projectCode, taskCategory,
+    task => task.DRI, task => STATUS_LABEL[task.Status] || task.Status,
+    task => task.Progress == null || task.Progress === '' ? null : percent(task.Progress),
+    task => task.Due_Date,
+    task => latest.get(task.Task_ID)?.Update_Date
+  ];
   function draw() {
     const query = state.query.trim().toLowerCase();
     const rows = model.tasks.filter(task =>
@@ -86,13 +106,37 @@ export function renderRecords(ctx) {
     count.textContent = rows.length + ' 条任务';
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
     if (state.mode === 'table') {
-      const recordsTable = table(['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'], rows.map(task => [
+      const sortIndex = RECORD_COLUMNS.indexOf(state.sortColumn);
+      const value = sortValues[sortIndex];
+      if (value) rows.sort((a, b) => compareRecords(value(a), value(b), state.sortDescending) ||
+        (sortIndex === 8 && value(a) && value(b) ? compareRecords(latest.get(a.Task_ID)?.Created_At,
+          latest.get(b.Task_ID)?.Created_At, state.sortDescending) : 0));
+      const recordsTable = table(RECORD_COLUMNS, rows.map(task => [
         el('span', task.Task_ID, 'mono'),
         button(task.Task_Name + (task.Image_URL ? ' · IMG' : ''), () => ctx.openTask(task.Task_ID), 'text-button'),
-        model.projectById.get(task.Project_ID)?.Project_Code, [task.Task_Type, task.Category].filter(Boolean).join(' / '),
-        task.DRI, taskStatus(task), progressCell(task), dateCell(task), el('span', latest.get(task.Task_ID) || '—', 'task-summary')
+        projectCode(task), taskCategory(task),
+        task.DRI, taskStatus(task), progressCell(task), dateCell(task), el('span', latest.get(task.Task_ID)?.Fact || '—', 'task-summary')
       ]));
       recordsTable.classList.add('records-table');
+      recordsTable.querySelectorAll('thead th').forEach((cell, index) => {
+        const label = RECORD_COLUMNS[index];
+        const active = index === sortIndex;
+        if (active) cell.setAttribute('aria-sort', state.sortDescending ? 'descending' : 'ascending');
+        const sort = button(label, () => {
+          const scrollLeft = recordsTable.scrollLeft;
+          state.sortDescending = active ? !state.sortDescending : index === 8;
+          state.sortColumn = label;
+          save();
+          draw();
+          const updated = results.querySelector('.records-table');
+          updated.scrollLeft = scrollLeft;
+          updated.querySelectorAll('thead button')[index]?.focus({ preventScroll: true });
+        }, 'table-sort');
+        const arrow = el('span', active ? (state.sortDescending ? '↓' : '↑') : '↕');
+        arrow.setAttribute('aria-hidden', 'true');
+        sort.append(arrow);
+        cell.replaceChildren(sort);
+      });
       results.replaceChildren(panel('', [recordsTable]));
       return;
     }
