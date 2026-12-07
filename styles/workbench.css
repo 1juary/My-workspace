@@ -43,6 +43,23 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .status-badge[data-tone=warn] { color: #82520f; border-color: var(--amber); }
 .text-button { text-align: left; color: #1946bf; border: 0; padding: 0; background: transparent; }
 .text-button:hover { text-decoration: underline; }
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+.update-actions button {
+  padding: .3rem .5rem;
+  min-height: 30px;
+  font-size: .85rem;
+  white-space: nowrap;
+}
+.update-actions .update-attach { background: var(--bg-elevated); border-color: var(--border-strong); }
+.update-actions .update-attach:hover { background: var(--bg-canvas); }
 .kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(12rem, 1fr); overflow-x: auto; gap: 0.6rem; }
 .lane { padding: 0.65rem; min-height: 8rem; }
 .kanban-card { display: block; width: 100%; text-align: left; margin-top: 0.55rem; overflow-wrap: anywhere; }

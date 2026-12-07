@@ -327,15 +327,21 @@ export function taskDetails(ctx, task) {
     const resources = model.related('Update', update.Update_ID);
     if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
     if (resources.length) entry.append(linkedResources(ctx, resources));
-    entry.append(button('@ 同事', () => ctx.openMention(update)));
+    if (!ctx.readOnly) {
+      const tools = el('div', '', 'update-actions');
+      tools.append(
+        button('@ 同事', () => ctx.openMention(update)),
+        button('编辑动态图片', () => ctx.openImage('Update', update)),
+        button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
+      );
+      entry.append(tools);
       if (ctx.mode === 'gas') {
         const assignments = el('div', '', 'assignment-list');
         assignments.dataset.assignmentUpdate = update.Update_ID;
         assignments.hidden = true;
         entry.append(assignments);
       }
-    entry.append(button('编辑动态图片', () => ctx.openImage('Update', update)));
-    entry.append(button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'text-button'));
+    }
     list.append(entry);
   }
   body.append(panel('动态记录', history.length ? [list] : [el('p', '暂无动态', 'muted')]));
