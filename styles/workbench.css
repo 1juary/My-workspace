@@ -273,6 +273,50 @@ input[type=range] { accent-color: var(--sage); }
 .records-table .progress-cell { flex-wrap: wrap; gap: .2rem .4rem; }
 .records-table .progress-cell progress { flex: 1 1 1.5rem; min-width: 0; }
 .records-table .progress-cell span { white-space: nowrap; }
+.records-table .record-status {
+  max-width: 100%;
+  width: auto;
+  border-radius: 999px;
+  padding: .2rem .35rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.records-table .record-latest { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.records-table .record-latest .task-summary { flex: 1; min-width: 0; }
+.record-freshness {
+  flex: none;
+  border-radius: .3rem;
+  padding: .15rem .35rem;
+  background: var(--paper-2, var(--paper));
+  color: var(--muted);
+  font-size: .72rem;
+  white-space: nowrap;
+}
+.record-freshness[data-freshness=recent] { background: var(--sage-soft); color: var(--green); }
+.record-freshness[data-freshness=stale] { background: var(--terracotta-soft); color: #922d23; }
+.record-add { flex: none; padding: .2rem .45rem; background: var(--signal); white-space: nowrap; }
+@media (hover: hover) {
+  .record-add { opacity: 0; }
+  tr:hover .record-add, tr:focus-within .record-add { opacity: 1; }
+}
+.records-table .record-group th { padding-block: .4rem; background: var(--paper-2, var(--paper)); text-align: start; }
+.records-table .record-selected td, .kanban-card.record-selected { background: var(--cobalt-soft); }
+.records-table .record-selected td:first-child { box-shadow: inset 3px 0 var(--blue); }
+.records-drawer { z-index: 6; box-shadow: -8px 0 24px #1e191318; }
+@media (min-width: 1180px) {
+  .records-split-open { --records-drawer-width: clamp(23rem, 35vw, 37rem); }
+  .records-split-open .workspace { padding-inline-end: var(--records-drawer-width); }
+  .records-drawer { width: var(--records-drawer-width); }
+  .records-split-open .records-main { padding-inline: clamp(.75rem, 1.5vw, 2rem); }
+  .records-split-open .records-table th:nth-child(6) { width: 13%; }
+  .records-split-open .records-table th:nth-child(2) { width: 18%; }
+  .records-split-open .record-latest { flex-wrap: wrap; }
+  .records-split-open .record-latest .task-summary { flex-basis: 4rem; }
+}
+@media (max-width: 1480px) {
+  .records-table .record-latest { flex-wrap: wrap; }
+  .records-table .record-latest .task-summary { flex-basis: 4rem; }
+}
 .task-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 50rem) {
   .records-table .progress-cell progress { display: none; }

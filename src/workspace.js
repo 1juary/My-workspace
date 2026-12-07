@@ -45,6 +45,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive,
+      getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '',
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
 
@@ -241,6 +242,11 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
       editor.shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
       render(true);
     } });
+    form.addEventListener('keydown', event => {
+      if (event.isComposing || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      form.requestSubmit();
+    });
     const accept = editor.shell.acceptImage;
     editor.shell.acceptImage = file => { editor.dirty = true; return form.acceptImage(file); };
     host.replaceChildren(form, button('取消编辑', () => {
@@ -250,17 +256,30 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
       host.replaceChildren();
       render();
     }));
+    form.querySelector('[name="Fact"]')?.focus();
   }
-  function openTask(id) {
+  function markSelectedTask(scroll = false) {
+    for (const row of host.querySelectorAll('[data-record-task]')) {
+      const selected = drawer?.shell.open && row.dataset.recordTask === drawer.id;
+      row.classList.toggle('record-selected', Boolean(selected));
+      if (selected && scroll) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+  function openTask(id, compose = false) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
-    if (drawer?.shell.open) drawer.shell.close();
+    if (drawer?.shell.open) {
+      if (drawer.dirty && !window.confirm('放弃未保存的动态？')) return;
+      drawer.shell.close();
+    }
     const body = taskDetails(ctx, task);
     function canClose() {
       return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
     }
-    const shell = dialog(task.Task_Name, body, 'task-drawer');
+    const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
+    const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
+      { modal: !split, parent: split ? host.closest('.workspace') : document.body });
     const onBackdrop = event => {
       const bounds = shell.getBoundingClientRect();
       return event.target === shell && (event.clientX < bounds.left || event.clientX >= bounds.right ||
@@ -276,6 +295,14 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
       startedOnBackdrop = false;
     });
     drawer = { id, shell, body };
+    document.body.classList.toggle('records-split-open', split);
+    markSelectedTask(true);
+    shell.addEventListener('close', () => {
+      if (drawer?.shell !== shell) return;
+      drawer = undefined;
+      document.body.classList.remove('records-split-open');
+      markSelectedTask();
+    });
     void refreshAssignments();
     shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
     shell.addEventListener('click', event => {
@@ -291,6 +318,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     shell.addEventListener('input', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
     shell.addEventListener('change', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
+    if (compose) inlineUpdate(body.querySelector('.inline-update'), task);
   }
   function navTo(name) {
     if (route() === name) return;
@@ -298,6 +326,8 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   }
   function render(force = false) {
     const active = route();
+    if (active !== 'records' && drawer?.shell.open && !drawer.dirty &&
+        drawer.shell.classList.contains('records-drawer')) drawer.shell.close();
     if (active !== 'records' && state.records) state.records.query = '';
     const isPage = Object.hasOwn(pages, active);
     document.getElementById('route-title').textContent = pages[active]?.[0] || '工作台概览';
@@ -361,6 +391,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     currentView = pages[active][1](current());
     signature = { active, snapshot, scope, source };
     host.replaceChildren(currentView.content);
+    markSelectedTask();
   }
   function openCommands() {
     const commands = Object.entries(pages).map(([key, [label]]) => ({ label, run: () => navTo(key) }));
@@ -381,6 +412,18 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
     else openCapture('Update', { defaultImage: file });
   }
   document.addEventListener('keydown', event => {
+    if (!event.defaultPrevented && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        drawer?.shell.open && route() === 'records' && ['ArrowUp', 'ArrowDown'].includes(event.key) &&
+        !event.target.closest?.('input, select, textarea, [contenteditable], [role="combobox"]') &&
+        [...document.querySelectorAll('dialog[open]')].at(-1) === drawer.shell) {
+      const ids = [...host.querySelectorAll('[data-record-task]')].map(row => row.dataset.recordTask);
+      const position = ids.indexOf(drawer.id);
+      if (position >= 0 && ids.length > 1) {
+        event.preventDefault();
+        openTask(ids[(position + (event.key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length]);
+        return;
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       if (!document.querySelector('dialog[open]')) openCommands();

@@ -110,7 +110,7 @@ export function unique(values) {
   return [...new Set(values.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
 }
 
-export function dialog(title, body, className = '') {
+export function dialog(title, body, className = '', { modal = true, parent = document.body } = {}) {
   const shell = el('dialog', '', className);
   const bar = el('div', '', 'heading dialog-heading');
   const label = el('h2', title);
@@ -119,8 +119,9 @@ export function dialog(title, body, className = '') {
   bar.append(label, button('关闭', () => shell.close()));
   shell.append(bar, body);
   shell.addEventListener('close', () => shell.remove(), { once: true });
-  document.body.append(shell);
-  shell.showModal();
+  parent.append(shell);
+  if (modal) shell.showModal();
+  else shell.show();
   return shell;
 }
 

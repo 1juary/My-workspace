@@ -1,11 +1,55 @@
-import { STATUS, STATUS_LABEL, TASK_TYPES, isOverdue, percent } from '../model.js';
+import { STATUS, STATUS_LABEL, TASK_TYPES, isOverdue, percent, today } from '../model.js';
 import { imagePreview } from '../attachments.js';
 import { tabs } from '../forms.js';
 import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
 
+const statusTone = status => status === 'Done' ? 'good' : status === 'Blocked' ? 'risk' : status === 'In Progress' ? 'info' : '';
+
 export function taskStatus(task) {
-  const tone = task.Status === 'Done' ? 'good' : task.Status === 'Blocked' ? 'risk' : task.Status === 'In Progress' ? 'info' : '';
-  return badge(STATUS_LABEL[task.Status] || task.Status, tone);
+  return badge(STATUS_LABEL[task.Status] || task.Status, statusTone(task.Status));
+}
+
+function statusSelect(task, ctx) {
+  if (ctx.readOnly) return taskStatus(task);
+  const control = el('select', '', 'badge status-badge record-status');
+  control.setAttribute('aria-label', '修改状态：' + task.Task_Name);
+  const initial = task.Status || '';
+  const revision = ctx.snapshot.taskRevisions[task.Task_ID];
+  const baseTask = Object.fromEntries(['Project_ID', 'Status', 'Progress', 'Completion_Date']
+    .map(key => [key, task[key] ?? '']));
+  const statuses = STATUS.includes(initial) ? STATUS : [initial, ...STATUS];
+  for (const status of statuses) control.append(new Option(STATUS_LABEL[status] || status || '未设置', status));
+  control.value = initial;
+  control.dataset.tone = statusTone(initial);
+  control.addEventListener('change', async () => {
+    const next = control.value;
+    if (!STATUS.includes(next) || next === initial) {
+      control.value = initial;
+      return;
+    }
+    control.disabled = true;
+    control.dataset.tone = statusTone(next);
+    try {
+      await ctx.submit('updateTask', { Task_ID: task.Task_ID, Status: next,
+        expectedVersion: Number(task.Record_Version || 0), expectedRevision: revision, baseTask });
+      if (ctx.mode === 'gas') control.title = '等待同步';
+    } catch (error) {
+      control.disabled = false;
+      control.value = initial;
+      control.dataset.tone = statusTone(initial);
+      ctx.notify(error.message);
+    }
+  });
+  return control;
+}
+
+export function freshness(date, day = today()) {
+  const days = (Date.parse(day) - Date.parse(date)) / 86400000;
+  if (!Number.isFinite(days)) return { label: '暂无动态', tone: 'empty' };
+  if (days < 0) return { label: '计划 ' + date, tone: 'empty' };
+  if (days < 2) return { label: days === 0 ? '今日' : '昨日', tone: 'recent' };
+  if (days >= 7) return { label: '⚠ ' + days + '天未更', tone: 'stale' };
+  return { label: days + '天前', tone: 'week' };
 }
 
 function progressCell(task) {
@@ -23,7 +67,7 @@ function dateCell(task) {
   return isOverdue(task) ? badge(task.Due_Date, 'risk') : task.Due_Date;
 }
 
-const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false };
+const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
 const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
 const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'];
 const recordCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -42,6 +86,7 @@ function loadRecordPreferences(mode) {
       ...Object.fromEntries(['status', 'type', 'dri', 'category'].map(key =>
         [key, typeof saved?.[key] === 'string' ? saved[key] : ''])),
       overdue: saved?.overdue === true,
+      grouping: ['category', 'project'].includes(saved?.grouping) ? saved.grouping : '',
       sortColumn: RECORD_COLUMNS.includes(saved?.sortColumn) ? saved.sortColumn : '',
       sortDescending: saved?.sortDescending === true,
       mode: saved?.mode === 'board' ? 'board' : 'table'
@@ -87,6 +132,7 @@ export function renderRecords(ctx) {
   }
   const projectCode = task => model.projectById.get(task.Project_ID)?.Project_Code;
   const taskCategory = task => [task.Task_Type, task.Category].filter(Boolean).join(' / ');
+  const groupOf = task => state.grouping === 'project' ? projectCode(task) || '未指定项目' : task.Category || '未分类';
   const sortValues = [
     task => task.Task_ID, task => task.Task_Name, projectCode, taskCategory,
     task => task.DRI, task => STATUS_LABEL[task.Status] || task.Status,
@@ -111,13 +157,36 @@ export function renderRecords(ctx) {
       if (value) rows.sort((a, b) => compareRecords(value(a), value(b), state.sortDescending) ||
         (sortIndex === 8 && value(a) && value(b) ? compareRecords(latest.get(a.Task_ID)?.Created_At,
           latest.get(b.Task_ID)?.Created_At, state.sortDescending) : 0));
-      const recordsTable = table(RECORD_COLUMNS, rows.map(task => [
+      const groups = new Map();
+      for (const task of rows) {
+        const key = state.grouping ? groupOf(task) : '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(task);
+      }
+      const ordered = [...groups.values()].flat();
+      const recordsTable = table(RECORD_COLUMNS, ordered.map(task => [
         el('span', task.Task_ID, 'mono'),
         button(task.Task_Name + (task.Image_URL ? ' · IMG' : ''), () => ctx.openTask(task.Task_ID), 'text-button'),
         projectCode(task), taskCategory(task),
-        task.DRI, taskStatus(task), progressCell(task), dateCell(task), el('span', latest.get(task.Task_ID)?.Fact || '—', 'task-summary')
+        task.DRI, statusSelect(task, ctx), progressCell(task), dateCell(task), latestCell(task)
       ]));
       recordsTable.classList.add('records-table');
+      const tableRows = [...recordsTable.querySelectorAll('tbody tr')];
+      tableRows.forEach((row, index) => {
+        row.dataset.recordTask = ordered[index].Task_ID;
+        row.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === ordered[index].Task_ID);
+      });
+      if (state.grouping) {
+        let index = 0;
+        for (const [label, items] of groups) {
+          const row = el('tr', '', 'record-group');
+          const cell = el('th', label + ' · ' + items.length + ' 项');
+          cell.colSpan = RECORD_COLUMNS.length;
+          row.append(cell);
+          tableRows[index].before(row);
+          index += items.length;
+        }
+      }
       recordsTable.querySelectorAll('thead th').forEach((cell, index) => {
         const label = RECORD_COLUMNS[index];
         const active = index === sortIndex;
@@ -151,6 +220,8 @@ export function renderRecords(ctx) {
       lane.classList.add('lane');
       for (const task of tasks) {
         const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'kanban-card');
+        card.dataset.recordTask = task.Task_ID;
+        card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
         card.append(el('span', [model.projectById.get(task.Project_ID)?.Project_Code, task.DRI,
           percent(task.Progress) + '%', task.Due_Date].filter(Boolean).join(' · '), 'muted'));
         if (isOverdue(task)) card.dataset.overdue = 'true';
@@ -161,16 +232,36 @@ export function renderRecords(ctx) {
     }
     results.replaceChildren(board, other);
   }
+  function latestCell(task) {
+    const update = latest.get(task.Task_ID);
+    const info = freshness(update?.Update_Date);
+    const line = el('div', '', 'record-latest');
+    const tag = el('span', info.label, 'record-freshness');
+    tag.dataset.freshness = info.tone;
+    const summary = el('span', update?.Fact || '—', 'task-summary');
+    if (update?.Fact) summary.title = update.Fact;
+    line.append(tag, summary);
+    if (!ctx.readOnly) line.append(button('+ 动态', () => ctx.openTask(task.Task_ID, true), 'record-add'));
+    return line;
+  }
   const overdue = field('仅看逾期', '', { type: 'checkbox', value: state.overdue });
   overdue.input.addEventListener('change', () => { state.overdue = overdue.input.checked; save(); draw(); });
   const allTasks = [...model.allTasks.values()];
   const categories = tasks => [...model.categories, ...unique(tasks.map(row => row.Category))
     .filter(value => !model.categories.includes(value)).map(value => [value, value + '（历史分类）'])];
+  const grouping = dropdown('分组', [['', '不分组'], ['category', '按分类分组'], ['project', '按项目分组']],
+    value => {
+      state.grouping = value;
+      if (value) state.mode = 'table';
+      save();
+      draw();
+    }, state.grouping);
+  selects.push(grouping.querySelector('select'));
   header.append(search.wrapper, overdue.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])),
     selector('类型', 'type', TASK_TYPES),
     selector('分类', 'category', categories(model.tasks), categories(allTasks)),
-    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI))),
+    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI))), grouping,
     button('重置筛选', () => {
       Object.assign(state, RECORD_FILTERS, { query: '' });
       search.input.value = '';
