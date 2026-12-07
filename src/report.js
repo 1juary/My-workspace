@@ -9,47 +9,47 @@ try {
     await renderTaskShare(location.hash);
   } else if (location.hash.startsWith('#item.')) {
     const code = location.hash.slice(6);
-    if (!/^[\w-]{1,16000}$/.test(code)) throw new Error('������Ч');
+    if (!/^[\w-]{1,16000}$/.test(code)) throw new Error('链接无效');
     const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
     const item = JSON.parse(new TextDecoder().decode(bytes));
-    if (!Array.isArray(item) || ![6, 10, 13].includes(item.length) || item.some(value => typeof value !== 'string')) throw new Error('������Ч');
+    if (!Array.isArray(item) || ![6, 10, 13].includes(item.length) || item.some(value => typeof value !== 'string')) throw new Error('链接无效');
     const [project, task, date, fact, impact, next, updateImage, updateCaption, taskImage, taskCaption, text, author, sentAt] = item;
-    root.append(heading(task || project), el('p', [task && project, date, '��̬����'].filter(Boolean).join(' �� '), 'muted'));
-    for (const [label, value] of [['��ʵ', fact], ['Ӱ��', impact], ['��һ��', next]]) {
+    root.append(heading(task || project), el('p', [task && project, date, '动态快照'].filter(Boolean).join(' · '), 'muted'));
+    for (const [label, value] of [['事实', fact], ['影响', impact], ['下一步', next]]) {
       if (value) root.append(panel(label, [el('p', value, 'shared-update-text')]));
     }
     if (text) root.append(sharedComment({ text, author, sentAt }));
-    for (const [title, url, caption] of [['��̬ͼƬ', updateImage, updateCaption], ['����ͼƬ', taskImage, taskCaption]]) {
+    for (const [title, url, caption] of [['动态图片', updateImage, updateCaption], ['任务图片', taskImage, taskCaption]]) {
       if (!/^https?:\/\//i.test(url || '')) continue;
-      const content = [imagePreview(url, title), safeLink(url, '���±�ǩҳ��ԭͼ')];
+      const content = [imagePreview(url, title), safeLink(url, '在新标签页打开原图')];
       if (caption) content.push(el('p', caption, 'shared-update-text'));
       root.append(panel(title, content));
     }
   } else {
     const report = parseReport(location.hash);
-    root.append(heading('��Ŀ�㱨'), el('p', '�㱨���� ' + report.day, 'muted'), ...reportSections(report));
+    root.append(heading('项目汇报'), el('p', '汇报日期 ' + report.day, 'muted'), ...reportSections(report));
   }
 } catch {
   root.replaceChildren();
-  root.append(heading('��Ŀ�㱨'), el('p', '�㱨������Ч��������', 'error'));
+  root.append(heading('项目汇报'), el('p', '汇报链接无效或不完整。', 'error'));
 }
 
 
 
 async function renderTaskShare(hash) {
   const parts = /^#task\.(.+)\.([\w-]{10,150})\.([a-f0-9-]{36})$/.exec(hash);
-  if (!parts) throw new Error('������Ч');
+  if (!parts) throw new Error('链接无效');
   const [, encodedEndpoint, fileId, secret] = parts;
   const endpoint = decodeURIComponent(encodedEndpoint);
-  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(endpoint)) throw new Error('������Ч');
-  root.append(el('p', '���ڶ�ȡ������ա�', 'muted'));
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(endpoint)) throw new Error('链接无效');
+  root.append(el('p', '正在读取任务快照…', 'muted'));
   const response = await fetch(endpoint, { method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit',
     body: JSON.stringify({ action: 'readTaskShare', payload: { fileId, secret } }),
     signal: AbortSignal.timeout(25000) });
-  if (!response.ok) throw new Error('�޷���ȡ����');
+  if (!response.ok) throw new Error('无法读取任务');
   const { ok, snapshot } = await response.json();
-  if (!ok || !snapshot || !Array.isArray(snapshot.updates)) throw new Error('������Ч');
+  if (!ok || !snapshot || !Array.isArray(snapshot.updates)) throw new Error('链接无效');
   const details = el('dl', '', 'task-meta');
   for (const [label, value] of snapshot.details) {
     if (value !== '' && value != null) details.append(el('dt', label), el('dd', String(value)));
@@ -62,14 +62,15 @@ async function renderTaskShare(hash) {
       selected = entry;
       entry.classList.add('mentioned-update');
       entry.tabIndex = -1;
-      entry.append(el('strong', '@ ��ע�Ķ�̬'));
+      entry.append(el('strong', '@ 关注的动态'));
     }
-    entry.append(el('p', [update.date, update.type, update.status].filter(Boolean).join(' �� '), 'muted'));
-    for (const [label, value] of [['��ʵ', update.fact], ['Ӱ��', update.impact], ['��һ��', update.next]]) {
-      if (value) entry.append(el('p', label + ' �� ' + value, 'shared-update-text'));
+    entry.append(el('p', [update.date, update.type, update.status].filter(Boolean).join(' · '), 'muted'));
+    for (const [label, value] of [['事实', update.fact], ['影响', update.impact], ['下一步', update.next]]) {
+      if (value) entry.append(el('p', label + ' · ' + value, 'shared-update-text'));
     }
     entry.append(...sharedMedia(update));
     if (entry === selected && snapshot.comment?.text) {
+      root.classList.add('task-report-with-comment');
       const row = el('div', '', 'shared-annotation');
       row.append(entry, sharedComment(snapshot.comment));
       timeline.append(row);
@@ -77,10 +78,10 @@ async function renderTaskShare(hash) {
       timeline.append(entry);
     }
   }
-  root.replaceChildren(heading(snapshot.title), el('p', snapshot.project + ' �� �������', 'muted'),
-    panel('��������', [details, ...sharedMedia(snapshot)]), panel('��̬��¼', [timeline]));
+  root.replaceChildren(heading(snapshot.title), el('p', snapshot.project + ' · 任务快照', 'muted'),
+    panel('任务资料', [details, ...sharedMedia(snapshot)]), panel('动态记录', [timeline]));
   if (snapshot.followsPublished) {
-    root.children[1].append(' �� ���ѷ�����̬����');
+    root.children[1].append(' · 随已发布动态更新');
   }
   if (selected) {
     selected.focus({ preventScroll: true });
@@ -90,7 +91,7 @@ async function renderTaskShare(hash) {
 
 function sharedComment({ text, author, sentAt }) {
   const card = el('aside', '', 'shared-comment');
-  card.setAttribute('aria-label', '�ʼ�����');
+  card.setAttribute('aria-label', '邮件留言');
   const time = el('time', '', 'muted');
   const date = new Date(sentAt);
   if (Number.isFinite(date.getTime())) {
@@ -99,7 +100,7 @@ function sharedComment({ text, author, sentAt }) {
       dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Shanghai'
     }).format(date);
   }
-  card.append(el('strong', author || '�ʼ�����'), time, el('p', text, 'shared-update-text'));
+  card.append(el('strong', author || '邮件留言'), time, el('p', text, 'shared-update-text'));
   return card;
 }
 
@@ -107,7 +108,7 @@ function sharedMedia({ image, resources }) {
   const elements = [];
   if (image?.[0] && /^https?:\/\//i.test(image[0])) {
     const group = el('div', '', 'view-stack');
-    group.append(imagePreview(image[0]), safeLink(image[0], '��ԭͼ'));
+    group.append(imagePreview(image[0]), safeLink(image[0], '打开原图'));
     if (image[1]) group.append(el('p', image[1], 'shared-update-text'));
     elements.push(group);
   }
@@ -118,7 +119,7 @@ function sharedMedia({ image, resources }) {
       item.append(safeLink(url, name));
       list.append(item);
     }
-    elements.push(panel('������Դ', [list]));
+    elements.push(panel('关联资源', [list]));
   }
   return elements;
 }

@@ -124,10 +124,21 @@ input[type=range] { accent-color: var(--sage); }
 
 .mentioned-update { border: 2px solid var(--signal); background: var(--bg-elevated); scroll-margin-block: 2rem; }
 .mentioned-update > strong:first-child { display: inline-block; background: var(--signal); color: var(--ink); padding: .25rem .55rem; border-radius: var(--radius-sm); }
-.shared-annotation { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 25%); gap: 1rem; align-items: start; }
+.shared-annotation { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; align-items: start; }
 .shared-comment { min-width: 0; padding: .85rem 1rem; background: var(--bg-elevated); border: 1px solid var(--line); border-radius: .65rem; }
 .shared-comment time { display: block; font-size: .85rem; }
 .shared-comment p { margin: .55rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 720px) {
-  .shared-annotation { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+@media (min-width: 68rem) {
+  .report-page #report.task-report-with-comment {
+    --comment-width: clamp(14rem, 18vw, 19rem);
+    --comment-gap: 2.25rem;
+    --comment-rail: calc(var(--comment-width) + var(--comment-gap));
+    max-width: calc(80rem + var(--comment-rail));
+    padding-inline-end: calc(clamp(1rem, 3vw, 2.75rem) + var(--comment-rail));
+  }
+  .shared-annotation {
+    grid-template-columns: minmax(0, 1fr) var(--comment-width);
+    gap: var(--comment-gap);
+    margin-inline-end: calc(-1 * var(--comment-rail));
+  }
 }
