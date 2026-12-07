@@ -81,6 +81,121 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .lightbox-body { display: grid; justify-items: center; gap: 0.5rem; }
 .lightbox-body img { max-width: 100%; max-height: 75dvh; }
 .timeline-months { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(8rem, 1fr); gap: 0.45rem; overflow-x: auto; }
+.gantt-controls, .gantt-control-set {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.gantt-controls {
+  justify-content: space-between;
+  padding: .65rem .8rem;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+.gantt-controls .tabs { gap: 2px; flex-wrap: wrap; }
+.gantt-controls button { padding: .35rem .55rem; white-space: nowrap; }
+.gantt-control-label { color: var(--ink-secondary); font-size: 10.5px; font-weight: 600; }
+.gantt-scroll {
+  --gantt-task-width: clamp(10rem, 23vw, 310px);
+  max-height: min(70vh, 48rem);
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-paper);
+}
+.gantt-table {
+  width: calc(var(--gantt-task-width) + var(--gantt-width));
+  min-width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.gantt-table :is(th, td) { padding: 0; border-bottom: 1px solid var(--border-hairline); }
+.gantt-table[data-zoom=detail] { min-width: 130%; }
+.gantt-table thead { position: sticky; top: 0; z-index: 3; }
+.gantt-table .gantt-fixed {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: var(--gantt-task-width);
+  padding: 7px 12px;
+  border-inline-end: 1px solid var(--border-strong);
+  background: var(--bg-paper);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.gantt-title, .gantt-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gantt-title { display: block; max-width: 100%; color: var(--ink-primary); font-size: 12.5px; font-weight: 600; }
+.gantt-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: .4rem;
+  margin-top: 2px;
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+}
+.gantt-meta span:last-child { flex-shrink: 0; }
+.gantt-table thead .gantt-fixed { background: var(--bg-elevated); font-size: 11px; }
+.gantt-table .gantt-group .gantt-fixed { background: #eae5dc; font-size: 12px; padding-block: 6px; }
+.gantt-task:hover :is(.gantt-fixed, .gantt-track) { background-color: var(--bg-elevated); }
+.gantt-group .badge { margin-inline-start: .4rem; }
+.gantt-axis, .gantt-track {
+  position: relative;
+  background-image: linear-gradient(to right, var(--border-hairline) 1px, transparent 1px);
+  background-size: var(--gantt-week) 100%;
+  background-position: var(--gantt-week-offset) 0;
+}
+.gantt-axis { height: 44px; overflow: hidden; background-color: var(--bg-elevated); user-select: none; }
+.gantt-track { height: 44px; }
+.gantt-group .gantt-track { height: 32px; background-color: rgba(24, 23, 20, .035); }
+.gantt-track::before, .gantt-axis::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: var(--gantt-today);
+  border-left: 1.5px solid var(--terracotta);
+  pointer-events: none;
+}
+.gantt-axis span { position: absolute; padding-inline-start: 4px; white-space: nowrap; }
+.gantt-month-label { top: 0; height: 22px; padding-top: 3px; border-left: 1px solid var(--border-hairline); font-size: 10.5px; font-weight: 700; }
+.gantt-week-label { top: 22px; height: 22px; padding-top: 3px; border-left: 1px dashed var(--border-hairline); font-size: 9.5px; color: var(--ink-secondary); }
+.gantt-axis .gantt-today-label {
+  top: 2px;
+  transform: translateX(-50%);
+  background: var(--bg-carbon);
+  color: var(--signal-yellow);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.gantt-bar {
+  --gantt-color: var(--amber);
+  --gantt-tint: rgba(194, 120, 26, .22);
+  --gantt-border: rgba(194, 120, 26, .45);
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 22px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0;
+  border: 1px solid var(--gantt-border, var(--gantt-color));
+  border-radius: 4px;
+  background: var(--gantt-tint);
+  text-align: start;
+}
+.gantt-bar[data-tone=good] { --gantt-color: var(--sage); --gantt-tint: rgba(37, 109, 75, .18); --gantt-border: rgba(37, 109, 75, .42); }
+.gantt-bar[data-tone=risk] { --gantt-color: var(--terracotta); --gantt-tint: rgba(196, 69, 54, .18); --gantt-border: rgba(196, 69, 54, .52); }
+.gantt-bar[data-tone=muted] { --gantt-color: var(--ink-muted); --gantt-tint: var(--bg-canvas); --gantt-border: var(--border-strong); }
+.gantt-bar:hover { background: var(--gantt-tint); box-shadow: 0 3px 8px #18171424; z-index: 1; }
+.gantt-fill { position: absolute; inset: 0 auto 0 0; background: var(--gantt-color); opacity: .72; }
+.gantt-percent { display: block; position: relative; padding-inline: 5px; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-weight: 700; }
+.gantt-date-point { width: 9px; height: 9px; transform: translate(-50%, -50%) rotate(45deg); background: var(--gantt-tint); }
 .month-chip { text-align: left; font-family: var(--mono); }
 .month-chip meter { display: block; width: 100%; }
 .command-list { display: grid; gap: 0.35rem; max-height: 55dvh; overflow: auto; }
