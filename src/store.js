@@ -55,22 +55,43 @@ export function byQueueOrder(a, b) {
   return a.addedAt - b.addedAt || a.id.localeCompare(b.id);
 }
 
+function writeScope({ action, payload }) {
+  if (['updateTask', 'createUpdate'].includes(action) && payload.Task_ID && !payload.attachedResource) {
+    return 'task:' + payload.Task_ID;
+  }
+  if (action === 'createUpdate' && !payload.Task_ID && payload.Project_ID && !payload.attachedResource) {
+    return 'project-updates:' + payload.Project_ID;
+  }
+  return '';
+}
+
 export function createQueue({ store, connection, api, active = () => true, clock = Date.now, exclusive }) {
   let running;
   async function drain() {
     const records = (await store.requests(connection)).sort(byQueueOrder);
+    const suspended = new Set();
     let completed = 0;
     for (const record of records) {
-      if (!active() || record.state === 'blocked' || record.retryAt > clock()) break;
+      if (!active()) break;
+      const scope = writeScope(record);
+      if (scope && suspended.has(scope)) continue;
+      if (!scope && suspended.size) break;
+      if (record.state === 'blocked' || record.retryAt > clock()) {
+        if (!scope) break;
+        suspended.add(scope);
+        continue;
+      }
       try {
-        await api.call(record.action, record.payload, record.id);
+        await api.call(record.action, record.payload, record.requestId || record.id);
       } catch (error) {
         const attempts = record.attempts + 1;
         const retryable = error.retryable === true;
         const delay = Math.min(60000, 2000 * 2 ** Math.min(attempts - 1, 5));
-        await store.save({ ...record, attempts, error: error.message,
+        await store.save({ ...record, attempts, error: error.message, errorCode: error.code,
           state: retryable ? 'pending' : 'blocked', retryAt: retryable ? clock() + delay : 0 });
-        break;
+        if (!scope || retryable || ['UNAUTHORIZED', 'TARGET_MISMATCH', 'CONFIGURATION'].includes(error.code)) break;
+        suspended.add(scope);
+        continue;
       }
       await store.remove(record.id);
       completed++;
@@ -84,7 +105,23 @@ export function createQueue({ store, connection, api, active = () => true, clock
     }
     return job();
   });
+  async function changeBlocked(record, change) {
+    return lock(async () => {
+      const latest = (await store.requests(connection)).find(item => item.id === record.id);
+      if (!active() || !latest || latest.state !== 'blocked' || latest.attempts !== record.attempts ||
+          latest.requestId !== record.requestId) return false;
+      await change(latest);
+      return true;
+    });
+  }
   return {
+    resolve(record, payload) {
+      return changeBlocked(record, latest => store.save({ ...latest, payload, requestId: crypto.randomUUID(),
+        state: 'pending', attempts: 0, retryAt: 0, error: '', errorCode: '' }));
+    },
+    discard(record) {
+      return changeBlocked(record, latest => store.remove(latest.id));
+    },
     async flush() {
       if (!running) running = Promise.resolve().then(() => lock(drain)).finally(() => { running = undefined; });
       return running;

@@ -205,6 +205,7 @@ export function captureForm(ctx, kind, options = {}) {
   const extras = el('details', '', 'optional-fields');
   extras.append(el('summary', '附加报告和目录链接（可选）'), resources.group);
   form.append(extras);
+  const initialValues = editing ? new FormData(form) : null;
   submitForm(form, '保存', async data => {
     const payload = {};
     for (const name of values) {
@@ -237,15 +238,32 @@ export function captureForm(ctx, kind, options = {}) {
       if (payload[key] === '') delete payload[key];
       else if (payload[key] !== undefined) payload[key] = Number(payload[key]) / 100;
     }
+    if (initialValues) {
+      for (const name of values) {
+        if (name === 'Project_ID' || !Object.hasOwn(payload, name)) continue;
+        const before = initialValues.get(name);
+        const normalized = name === 'Progress' ? Number(before) / 100 : before?.trim();
+        if (payload[name] === normalized) delete payload[name];
+      }
+    }
     const linked = editing ? task : model.allTasks.get(payload.Task_ID);
     if (linked && (editing || payload.Status_After_Update || payload.Progress_After_Update !== undefined)) {
       payload.expectedVersion = Number(linked.Record_Version || 0);
       payload.expectedRevision = snapshot.taskRevisions[linked.Task_ID];
+      payload.baseTask = Object.fromEntries([
+        'Project_ID', 'Task_Name', 'Category', 'DRI', 'Collaborators', 'Start_Date', 'Due_Date',
+        'Task_Type', 'Priority', 'Status', 'Progress', 'Sort_Order', 'Completion_Date'
+      ].map(key => [key, linked[key] ?? '']));
     }
     Object.assign(payload, image?.read());
     if (payload.imageBase64) payload.Image_Description = data.get("Image_Description") || "";
     const attached = resources.read(data);
     if (attached) payload.attachedResource = attached;
+    if (editing && !Object.keys(payload).some(key =>
+      !['Task_ID', 'expectedVersion', 'expectedRevision', 'baseTask'].includes(key))) {
+      onSaved();
+      return;
+    }
     await submit(editing ? 'updateTask' : schemaName[kind], payload);
     onSaved();
   });

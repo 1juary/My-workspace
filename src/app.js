@@ -19,6 +19,12 @@ const actionNames = {
   registerProject: '登记项目', createTask: '新建任务', updateTask: '更新任务',
   createUpdate: '追加动态', attachResource: '挂接资源', archiveRecord: '归档', saveResource: '保存资源', removeResourceLink: '删除关联', editImage: '编辑图片'
 };
+const taskReviewFields = {
+  Task_Name: '任务名称', Category: '分类', DRI: '负责人', Collaborators: '协作者',
+  Start_Date: '开始日期', Due_Date: '截止日期', Task_Type: '类型', Priority: '优先级',
+  Status: '状态', Progress: '进度', Sort_Order: '排序',
+  Status_After_Update: '更新后状态', Progress_After_Update: '更新后进度'
+};
 let session;
 let settingsStep = 1;
 let activityTimer;
@@ -102,18 +108,22 @@ function render() {
   showMessage('queue-info', mock ? '连接 GAS 后可使用离线写入队列。' :
     !current.store ? '浏览器本地存储不可用，当前仅支持读取。' :
     current.records.length ? '待处理 ' + current.records.length + ' 笔' : '没有待处理的写入。');
-  byId('queue-items').replaceChildren(...current.records.map((record, index) => {
+  byId('queue-items').replaceChildren(...current.records.map(record => {
     const item = document.createElement('li');
     const subject = record.payload.Project_Code || record.payload.Task_Name || '';
     const status = record.state === 'blocked' ? '需要处理' : record.retryAt > Date.now() ? '等待重试' : '待同步';
     item.append(node('span', [actionNames[record.action], subject, status, record.error].filter(Boolean).join(' · ')));
-    if (index === 0 && record.state === 'blocked') {
+    const review = node('button', '查看待提交内容');
+    review.type = 'button';
+    review.onclick = () => void reviewQueueRecord(current, record);
+    item.append(review);
+    if (record.state === 'blocked') {
       const discard = node('button', '清除本地记录');
       discard.type = 'button';
       discard.onclick = async () => {
         if (session !== current || !window.confirm('清除此条本地记录？已提交到 Google Sheets 的内容会保留。')) return;
         try {
-          await current.store.remove(record.id);
+          if (!await current.queue.discard(record)) throw new Error('队列记录已变化');
           await readQueue(current);
           await flush(current);
         } catch {
@@ -125,6 +135,108 @@ function render() {
     return item;
   }));
   workspace.render(current.snapshot, current, mock ? 'mock' : 'gas');
+}
+
+async function reviewQueueRecord(current, record) {
+  const { payload, action } = record;
+  const conflict = record.errorCode === 'VERSION_CONFLICT' ||
+    (!record.errorCode && record.error === '记录有改动，请刷新并核对后再试');
+  const eligible = record.state === 'blocked' && conflict && payload.Task_ID &&
+    ['updateTask', 'createUpdate'].includes(action);
+  const dialog = node('dialog', '');
+  const form = node('form', '', 'view-stack');
+  form.append(node('h2', '待提交内容'), node('p', [actionNames[action], payload.Task_ID, record.error].filter(Boolean).join(' · ')));
+  const preview = { ...payload };
+  if (preview.imageBase64) preview.imageBase64 = '已保留待上传的图片';
+  form.append(node('pre', JSON.stringify(preview, null, 2), 'queue-payload'));
+  const download = node('button', '下载本地记录');
+  download.type = 'button';
+  download.onclick = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }));
+    const link = node('a', '');
+    link.href = url;
+    link.download = 'queue-' + record.id + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const close = node('button', '关闭');
+  close.type = 'button';
+  close.onclick = () => dialog.close();
+  const buttons = node('div', '', 'actions');
+  buttons.append(download, close);
+  const controls = node('div', '', 'view-stack');
+  form.append(controls, buttons);
+  form.addEventListener('submit', event => event.preventDefault());
+  dialog.append(form);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  if (!eligible) return;
+  const note = node('p', '正在读取 Sheet 当前值…');
+  controls.append(note);
+  try {
+    const fresh = await current.api.bootstrap();
+    if (!dialog.open || session !== current) return;
+    const task = fresh.data.Task_Master.find(item => item.Task_ID === payload.Task_ID && !isArchived(item));
+    if (!task || (action === 'createUpdate' && task.Project_ID !== payload.Project_ID) ||
+        (payload.baseTask && task.Project_ID !== payload.baseTask.Project_ID)) {
+      note.textContent = '任务已归档、删除或转移项目。请先下载记录，再核对任务归属。';
+      return;
+    }
+    note.textContent = '勾选要采用的本地值，其余字段沿用 Sheet 当前值。';
+    const choices = Object.entries(taskReviewFields).flatMap(([key, label]) => {
+      const isUpdateField = key.endsWith('_After_Update');
+      if ((action === 'createUpdate') !== isUpdateField || !Object.hasOwn(payload, key)) return [];
+      const taskKey = key.replace('_After_Update', '');
+      const currentValue = task[taskKey] ?? '';
+      if (payload[key] === currentValue) return [];
+      const checkbox = node('input', '');
+      checkbox.type = 'checkbox';
+      const row = node('label', '', 'queue-review-field');
+      const original = payload.baseTask?.[taskKey] ?? '未记录';
+      row.append(checkbox, node('span', label + ' · 编辑前 ' + (original === '' ? '空' : original) +
+        ' · Sheet ' + (currentValue === '' ? '空' : currentValue) + ' · 本地 ' + (payload[key] === '' ? '空' : payload[key])));
+      controls.append(row);
+      return [{ key, checkbox }];
+    });
+    const mediaKeys = ['attachedResource', 'imageBase64', 'Image_URL', 'Image_Description'];
+    const media = node('input', '');
+    media.type = 'checkbox';
+    if (action === 'updateTask' && mediaKeys.some(key => Object.hasOwn(payload, key))) {
+      const row = node('label', '', 'queue-review-field');
+      row.append(media, node('span', '一并提交本地图片或关联资源'));
+      controls.append(row);
+    }
+    const retry = node('button', '按勾选结果提交', 'primary');
+    retry.type = 'button';
+    retry.onclick = async () => {
+      const selected = choices.filter(({ checkbox }) => checkbox.checked).map(({ key }) => key);
+      const next = { ...payload, expectedVersion: Number(task.Record_Version || 0),
+        expectedRevision: fresh.taskRevisions[task.Task_ID] };
+      delete next.baseTask;
+      for (const key of Object.keys(taskReviewFields)) {
+        if (!selected.includes(key)) delete next[key];
+      }
+      if (action === 'updateTask' && !media.checked) mediaKeys.forEach(key => delete next[key]);
+      if (action === 'updateTask' && !selected.length && !media.checked) {
+        note.textContent = '请勾选要提交的内容。若全部保留 Sheet 当前值，可关闭后清除这条本地记录。';
+        return;
+      }
+      retry.disabled = true;
+      try {
+        if (!await current.queue.resolve(record, next)) throw new Error('这条队列记录已变化，请重新打开核对');
+        dialog.close();
+        await readQueue(current);
+        await flush(current);
+      } catch (error) {
+        note.textContent = error.message;
+        retry.disabled = false;
+      }
+    };
+    buttons.prepend(retry);
+  } catch {
+    if (dialog.open) note.textContent = '暂时无法读取 Sheet 当前值，本地记录已保留。';
+  }
 }
 
 async function submitAction(action, payload) {

@@ -128,6 +128,8 @@ input[type=range] { accent-color: var(--sage); }
 .shared-comment { min-width: 0; padding: .85rem 1rem; background: var(--bg-elevated); border: 1px solid var(--line); border-radius: .65rem; }
 .shared-comment time { display: block; font-size: .85rem; }
 .shared-comment p { margin: .55rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queue-payload { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queue-review-field { display: flex; gap: .6rem; align-items: baseline; overflow-wrap: anywhere; }
 @media (min-width: 68rem) {
   .report-page #report.task-report-with-comment {
     --comment-width: clamp(14rem, 18vw, 19rem);

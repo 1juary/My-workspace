@@ -51,6 +51,7 @@ export function applyMockWrite(snapshot, action, payload) {
   delete copy.imageFilename;
   delete copy.expectedVersion;
   delete copy.expectedRevision;
+  delete copy.baseTask;
   delete copy.attachedResource;
   let kind;
   let ownerId;
