@@ -771,23 +771,10 @@ progress::-moz-progress-bar { background: var(--sage); }
 .mention-recipient-options .field { grid-template-columns: minmax(0, 1fr) auto; }
 
 @scope (.mail-modal) {
-    :scope {
-      width: min(680px, 100%);
-      background: var(--bg-paper);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-lg);
-      box-shadow: 0 22px 54px rgba(24, 23, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-      display: flex;
-      flex-direction: column;
-      overflow: visible;
-    }
-
-    /* Dark Carbon Title Header (Like Gmail / Superhuman Compose Header) */
     .mail-header {
       background: var(--bg-carbon);
       color: var(--ink-inverse);
       padding: 11px 16px;
-      border-radius: 7px 7px 0 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -1198,7 +1185,6 @@ progress::-moz-progress-bar { background: var(--sage); }
       padding: 11px 16px;
       background: var(--bg-elevated);
       border-top: 1px solid var(--border-hairline);
-      border-radius: 0 0 7px 7px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -1249,7 +1235,19 @@ progress::-moz-progress-bar { background: var(--sage); }
 
 }
 
-dialog.mail-modal { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow: auto; }
+dialog.mail-modal {
+  width: min(680px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--bg-carbon);
+  border-radius: var(--radius-md);
+  background: var(--bg-carbon);
+  box-shadow: 0 22px 54px rgb(24 23 20 / 18%);
+}
+.mail-modal > form { margin: 0; background: var(--bg-paper); }
+.mail-modal .mail-status { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.mail-modal .mail-status:empty { display: none; }
 .mail-modal .dialog-heading { display: none; }
 .mail-modal .env-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
 .mail-modal .env-row:focus-within { background: var(--bg-paper); }

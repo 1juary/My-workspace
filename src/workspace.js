@@ -164,7 +164,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
     const follow = update.Task_ID ? field('链接同步后续已发布的动态', 'followPublished', { type: 'checkbox' }) : null;
     if (follow) follow.input.checked = true;
     const form = el('form', '', 'view-stack');
-    const status = el('p', '', 'muted');
+    const status = el('p', '', 'muted mail-status');
     status.setAttribute('role', 'status');
     const send = el('button', '发送邮件', 'primary');
     send.type = 'submit';
@@ -210,9 +210,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
     header.append(heading, nav);
     const footer = el('footer', '', 'mail-footer');
     send.classList.add('btn', 'btn-send');
-    footer.append(recipients.counts, send);
+    footer.append(recipients.counts, send, status);
     form.classList.remove('view-stack');
-    form.append(header, compose, preview, footer, status);
+    form.append(header, compose, preview, footer);
     form.addEventListener('invalid', () => showPreview(false), true);
     form.addEventListener('keydown', event => {
       if (!event.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
