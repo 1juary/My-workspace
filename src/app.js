@@ -440,7 +440,12 @@ document.addEventListener('visibilitychange', () => {
 });
 window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
 window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
-const workspace = createWorkspace({ submit: submitAction, notify, sendMention: (payload, id) => {
+const workspace = createWorkspace({ submit: submitAction, notify, resourceShare: async (action, payload) => {
+  if (!session.api || !navigator.onLine) throw new Error('请先连接 GAS');
+  const endpoint = session.config.url;
+  const result = await session.api.call(action, payload);
+  return { ...result, endpoint };
+}, sendMention: (payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
   return session.api.call('notifyUpdate', payload, id);
 }, listAssignments: async taskId => {

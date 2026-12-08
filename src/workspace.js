@@ -16,7 +16,7 @@ const pages = {
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive, sendMention, listAssignments, completeAssignment }) {
+export function createWorkspace({ submit, notify, scanDrive, resourceShare, sendMention, listAssignments, completeAssignment }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
   const filters = document.getElementById('business-toolbar');
@@ -44,7 +44,7 @@ export function createWorkspace({ submit, notify, scanDrive, sendMention, listAs
   };
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive,
+      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare,
       getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '',
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }

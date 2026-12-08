@@ -5,7 +5,9 @@ import { el, heading, panel, safeLink } from './ui.js';
 
 const root = document.getElementById('report');
 try {
-  if (location.hash.startsWith('#task.')) {
+  if (location.hash.startsWith('#resources.')) {
+    await renderResourceShare(location.hash);
+  } else if (location.hash.startsWith('#task.')) {
     await renderTaskShare(location.hash);
   } else if (location.hash.startsWith('#item.')) {
     const code = location.hash.slice(6);
@@ -40,6 +42,39 @@ try {
 }
 
 
+
+async function renderResourceShare(hash) {
+  const parts = /^#resources\.(.+)\.([\w-]{10,150})\.([a-f0-9-]{36})$/.exec(hash);
+  if (!parts) throw new Error('链接无效');
+  const [, encoded, fileId, secret] = parts;
+  const endpoint = decodeURIComponent(encoded);
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(endpoint)) throw new Error('链接无效');
+  const response = await fetch(endpoint, {
+    method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(25000),
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'readResourceShare', payload: { fileId, secret } })
+  });
+  if (!response.ok) throw new Error('无法读取资料清单');
+  const { ok, snapshot } = await response.json();
+  if (!ok || !Array.isArray(snapshot?.rows)) throw new Error('分享已撤销或链接无效');
+  document.title = snapshot.title;
+  root.append(heading(snapshot.title), el('p', snapshot.rows.length + ' 项资料 · 只读', 'muted'));
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = '搜索资料名称或类型';
+  search.setAttribute('aria-label', search.placeholder);
+  const list = el('ul');
+  for (const [name, type, url] of snapshot.rows) {
+    const item = el('li');
+    item.append(safeLink(url, name), el('small', type ? ' · ' + type : '', 'muted'));
+    list.append(item);
+  }
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    for (const item of list.children) item.hidden = !item.textContent.toLowerCase().includes(query);
+  });
+  root.append(search, panel('资料链接', [list]));
+}
 
 async function renderTaskShare(hash) {
   const parts = /^#task\.(.+)\.([\w-]{10,150})\.([a-f0-9-]{36})$/.exec(hash);

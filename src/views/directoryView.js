@@ -216,6 +216,89 @@ function segments(label, choices, value, onChange) {
   return group;
 }
 
+function openResourceSharing(ctx, rows, pinnedIds) {
+  const body = el('div', '', 'view-stack');
+  const title = field('清单名称', '', { value: '项目资料清单' });
+  const existing = el('select');
+  existing.setAttribute('aria-label', '创建或更新已有分享');
+  const listing = el('fieldset');
+  listing.append(el('legend', '选择要分享的资料'));
+  if (!rows.length) listing.append(el('p', '当前筛选没有可分享的链接。', 'muted'));
+  const selected = rows.map(row => {
+    const choice = field(row.Resource_Name, '', { type: 'checkbox', value: !pinnedIds.has(row.Resource_ID) });
+    listing.append(choice.wrapper);
+    return [row.Resource_ID, choice.input];
+  });
+  const status = el('p', '', 'muted');
+  status.setAttribute('role', 'status');
+  const output = el('div', '', 'actions');
+  const actions = el('div', '', 'actions');
+  let shares = [];
+  let endpoint;
+  const selectedShare = () => shares.find(share => share.fileId === existing.value);
+  function display(share) {
+    const link = new URL('./report.html', location.href);
+    link.hash = ['resources', encodeURIComponent(endpoint), share.fileId, share.secret].join('.');
+    const input = el('input');
+    input.readOnly = true;
+    input.value = link.href;
+    input.setAttribute('aria-label', '客户分享链接');
+    output.replaceChildren(input, copyAction('复制分享链接', link.href, ctx), safeLink(link.href, '预览客户页面'));
+  }
+  async function run(action) {
+    existing.disabled = save.disabled = revoke.disabled = true;
+    status.textContent = '';
+    try { await action(); }
+    catch (error) { status.textContent = error.message; }
+    finally {
+      existing.disabled = false;
+      save.disabled = !rows.length;
+      revoke.disabled = !selectedShare();
+    }
+  }
+  async function refresh(fileId = '') {
+    ({ shares, endpoint } = await ctx.resourceShare('listResourceShares'));
+    existing.replaceChildren(new Option('新建分享', ''), ...shares.map(share => new Option(share.title, share.fileId)));
+    existing.value = shares.some(share => share.fileId === fileId) ? fileId : '';
+  }
+  existing.addEventListener('change', () => {
+    const share = selectedShare();
+    revoke.disabled = !share;
+    output.replaceChildren();
+    if (share) {
+      title.input.value = share.title;
+      display(share);
+      status.textContent = '保存会用当前勾选的资料替换这条链接的清单。';
+    } else status.textContent = '';
+    save.textContent = share ? '更新原链接' : '生成分享链接';
+  });
+  const save = button('生成分享链接', () => run(async () => {
+    const ids = selected.filter(([, input]) => input.checked).map(([id]) => id);
+    if (!ids.length) throw new Error('请至少勾选一项资料');
+    const result = await ctx.resourceShare('saveResourceShare', { title: title.input.value, ids, existing: selectedShare() });
+    endpoint = result.endpoint;
+    display(result.share);
+    await refresh(result.share.fileId);
+    save.textContent = '更新原链接';
+    status.textContent = '分享已保存。';
+  }), 'primary');
+  const revoke = button('撤销此分享', () => {
+    if (!window.confirm('撤销后，客户将无法再通过这个网址查看清单。确定撤销？')) return;
+    void run(async () => {
+      await ctx.resourceShare('revokeResourceShare', selectedShare());
+      output.replaceChildren();
+      await refresh();
+      save.textContent = '生成分享链接';
+      status.textContent = '分享已撤销。';
+    });
+  });
+  actions.append(save, revoke);
+  body.append(el('p', '持有链接的人可查看清单。原文件仍按各自的权限开放。', 'muted'),
+    existing, title.wrapper, listing, actions, output, status);
+  dialog('分享当前筛选', body);
+  void run(() => refresh());
+}
+
 export function renderResources(ctx) {
   const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards', query: '', includeSections: false };
   const content = el('div', '', 'view-stack resources-page');
@@ -304,8 +387,10 @@ export function renderResources(ctx) {
     return card;
   }
 
+  const filteredRows = () => ctx.model.resources.filter(row => resourceMatches(row, state));
+
   function draw() {
-    const rows = ctx.model.resources.filter(row => resourceMatches(row, state));
+    const rows = filteredRows();
     counts.textContent = rows.length + ' 项资料';
     if (!rows.length) {
       results.replaceChildren(el('p', '暂无符合条件的资源', 'empty'));
@@ -356,6 +441,10 @@ export function renderResources(ctx) {
     state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
   right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
     value => { state.view = value; draw(); }), button('＋ 新增资源', () => ctx.openResource(), 'primary'));
+  if (ctx.mode === 'gas' && ctx.resourceShare) {
+    right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
+      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), new Set(top.map(row => row.Resource_ID)))));
+  }
   controls.append(left, right);
   const pinned = el('section', '', 'res-pinned-section');
   pinned.append(el('h2', '全局高频置顶资料架'), top.length ? shelf : el('p', '暂无可置顶的全局资料', 'muted'));
