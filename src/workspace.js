@@ -146,7 +146,11 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
       /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(String(person.Email_or_Contact || '').trim()));
     if (!people.length) return notify('请在 DRI_Master 中补充有效的 Gmail 邮箱');
     const recipients = el('fieldset', '', 'recipient-list');
-    recipients.append(el('legend', '收件人（可多选）'));
+    recipients.append(el('legend', '收件人'));
+    const search = field('搜索同事', '', { type: 'search', placeholder: '姓名或邮箱' });
+    const counts = el('p', '', 'muted');
+    counts.setAttribute('aria-live', 'polite');
+    const list = el('div', '', 'mention-recipient-options');
     const uniquePeople = new Map();
     for (const person of people) {
       const email = person.Email_or_Contact.trim().toLowerCase();
@@ -154,10 +158,21 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
     }
     const choices = [...uniquePeople.values()].map(person => {
       const name = person.DRI_Name + ' · ' + person.Email_or_Contact;
-      const control = field(name, 'recipientId', { type: 'checkbox' });
-      recipients.append(control.wrapper);
-      return { person, input: control.input, name, requestId: null, done: false };
+      const control = field(name, '', { choices: [['', '不发送'], ['to', '主送'], ['cc', '抄送']] });
+      list.append(control.wrapper);
+      return { person, name, ...control };
     });
+    function updateCounts() {
+      const count = role => choices.filter(choice => choice.input.value === role).length;
+      counts.textContent = '主送 ' + count('to') + ' 人 · 抄送 ' + count('cc') + ' 人';
+    }
+    search.input.addEventListener('input', () => {
+      const query = search.input.value.trim().toLowerCase();
+      for (const choice of choices) choice.wrapper.hidden = !choice.name.toLowerCase().includes(query);
+    });
+    list.addEventListener('change', updateCounts);
+    updateCounts();
+    recipients.append(search.wrapper, counts, list);
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
     const consent = field(update.Task_ID ? '确认分享任务、关联资源、已发布动态及本次选中的动态' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
     const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
@@ -173,41 +188,40 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
       : '持有链接的人可以查看这条项目动态及本次邮件留言。';
     form.append(el('p', update.Publish_Status === 'Draft' ? '这条动态仍是草稿。' + description : description, 'muted'),
       recipients, message.wrapper, images.wrapper, ...(follow ? [follow.wrapper] : []), consent.wrapper, send, status);
-    const results = el('ul', '', 'mention-results');
-    form.append(results);
+    let pending;
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (send.disabled || !form.reportValidity()) return;
-      const selected = choices.filter(choice => choice.input.checked && !choice.done);
-      if (!selected.length) {
-        status.textContent = '请勾选至少一位尚未发送的同事。';
+      const ids = role => choices.filter(choice => choice.input.value === role).map(choice => choice.person.DRI_ID);
+      const toIds = ids('to');
+      const ccIds = ids('cc');
+      if (!toIds.length || toIds.length + ccIds.length > 50) {
+        status.textContent = '请至少选择一位主送，每封邮件最多 50 位收件人。';
         return;
       }
+      const payload = { updateId: update.Update_ID, toIds, ccIds, message: message.input.value,
+        confirmShare: true, includeImages: images.input.checked, followPublished: follow?.input.checked };
+      const signature = JSON.stringify(payload);
+      if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
       recipients.disabled = true;
       message.input.readOnly = true;
       images.input.disabled = true;
       if (follow) follow.input.disabled = true;
-      const text = message.input.value;
-      status.textContent = '正在逐一发送…';
-      for (const choice of selected) {
-        const payload = { updateId: update.Update_ID, recipientId: choice.person.DRI_ID,
-          message: text, confirmShare: true, includeImages: images.input.checked, followPublished: follow?.input.checked };
-        choice.requestId ||= crypto.randomUUID();
-        try {
-          const result = await sendMention(payload, choice.requestId);
-          choice.done = true;
-          choice.input.disabled = true;
-          const summary = result.notificationStatus === 'sent' ? '已提交发送' : '发送结果待核实，请先联系收件人';
-          results.append(el('li', choice.name + ' · ' + summary));
-        } catch (error) {
-          results.append(el('li', choice.name + ' · ' + error.message));
-        }
+      status.textContent = '正在发送邮件…';
+      try {
+        const result = await sendMention(payload, pending.id);
+        status.textContent = result.notificationStatus === 'sent'
+          ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
+        void refreshAssignments();
+      } catch (error) {
+        status.textContent = error.message;
+        send.disabled = false;
+        recipients.disabled = false;
+        message.input.readOnly = false;
+        images.input.disabled = false;
+        if (follow) follow.input.disabled = false;
       }
-      status.textContent = '本轮处理完成，请查看每位收件人的结果。';
-      void refreshAssignments();
-      recipients.disabled = false;
-      send.disabled = choices.every(choice => choice.done);
     });
     dialog('@ 同事', form);
   }

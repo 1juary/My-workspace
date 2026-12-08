@@ -764,3 +764,8 @@ progress::-moz-progress-bar { background: var(--sage); }
 
 .report-page main.resource-share-report { max-width: 120rem; }
 .resource-share-report .res-pinned-link { padding-inline-end: 12px; }
+
+.mention-recipient-options { max-height: min(15rem, 34dvh); overflow-y: auto; }
+.recipient-list:has(.mention-recipient-options) { min-width: 0; max-height: none; }
+.recipient-list:has(.mention-recipient-options) .field { display: grid; }
+.mention-recipient-options .field { grid-template-columns: minmax(0, 1fr) auto; }

@@ -465,7 +465,7 @@ const workspace = createWorkspace({ submit: submitAction, notify, resourceShare:
   return { ...result, endpoint };
 }, sendMention: (payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
-  return session.api.call('notifyUpdate', payload, id);
+  return session.api.call('notifyUpdateGroup', payload, id);
 }, listAssignments: async taskId => {
   const result = await session.api.call('listTaskAssignments', { taskId });
   return result.assignments;
