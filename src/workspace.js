@@ -144,8 +144,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
   function openMention(update) {
     if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
     const people = current().model.people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
-      /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(String(person.Email_or_Contact || '').trim()));
-    if (!people.length) return notify('请在 DRI_Master 中补充有效的 Gmail 邮箱');
+      /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(String(person.Email_or_Contact || '').trim()));
+    if (!people.length) return notify('请在 DRI_Master 中补充有效的邮箱地址');
     const ctx = current();
     const task = ctx.model.allTasks.get(update.Task_ID);
     const project = ctx.model.projectById.get(update.Project_ID);
