@@ -761,3 +761,6 @@ progress::-moz-progress-bar { background: var(--sage); }
   @keyframes surface-enter { from { opacity: .75; transform: translateY(3px); } }
 }
 @media (forced-colors: active) { select:not([multiple]):not([size]):not(.record-status) { appearance: auto; } }
+
+.report-page main.resource-share-report { max-width: 120rem; }
+.resource-share-report .res-pinned-link { padding-inline-end: 12px; }

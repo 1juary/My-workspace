@@ -224,6 +224,7 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   const title = field('清单名称', '', { value: '项目资料清单' });
   const existing = el('select');
   existing.setAttribute('aria-label', '创建或更新已有分享');
+  const details = field('同时分享资源说明与分类', '', { type: 'checkbox' });
   const listing = el('fieldset');
   listing.append(el('legend', '选择要分享的资料'));
   if (!rows.length) listing.append(el('p', '当前筛选没有可分享的链接。', 'muted'));
@@ -278,7 +279,7 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   const save = button('生成分享链接', () => run(async () => {
     const ids = selected.filter(([, input]) => input.checked).map(([id]) => id);
     if (!ids.length) throw new Error('请至少勾选一项资料');
-    const result = await ctx.resourceShare('saveResourceShare', { title: title.input.value, ids, existing: selectedShare() });
+    const result = await ctx.resourceShare('saveResourceShare', { title: title.input.value, ids, includeDetails: details.input.checked, existing: selectedShare() });
     endpoint = result.endpoint;
     display(result.share);
     await refresh(result.share.fileId);
@@ -297,12 +298,12 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   });
   actions.append(save, revoke);
   body.append(el('p', '持有链接的人可查看清单。原文件仍按各自的权限开放。', 'muted'),
-    existing, title.wrapper, listing, actions, output, status);
+    existing, title.wrapper, details.wrapper, listing, actions, output, status);
   dialog('分享当前筛选', body);
   void run(() => refresh());
 }
 
-export function renderResources(ctx) {
+export function renderResources(ctx, { readOnly = false } = {}) {
   const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards', query: '', includeSections: false };
   const content = el('div', '', 'view-stack resources-page');
   const results = el('div', '', 'res-results');
@@ -319,6 +320,7 @@ export function renderResources(ctx) {
 
   function ownershipChip(row) {
     const project = ctx.model.projectById.get(row.Owner_Project_ID)?.Project_Code;
+    if (!row.Scope) return el('span', '共享资料', 'res-chip');
     const ownership = el('span', row.Scope === 'Global' ? '全局' : project || '项目', 'res-chip');
     ownership.dataset.global = String(row.Scope === 'Global');
     return ownership;
@@ -350,9 +352,10 @@ export function renderResources(ctx) {
     if (open.tagName === 'A') {
       open.classList.add('res-open');
       open.setAttribute('aria-label', '打开 ' + row.Resource_Name);
-      actions.append(copyAction('复制链接', open.href, ctx), open);
+      if (readOnly) actions.append(open);
+      else actions.append(copyAction('复制链接', open.href, ctx), open);
     }
-    actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'),
+    if (!readOnly) actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'),
       button('删除', () => ctx.archiveResource(row), 'res-manage res-delete'));
     return actions;
   }
@@ -381,6 +384,10 @@ export function renderResources(ctx) {
     const arrow = el('span', '↗', 'res-pinned-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     link.replaceChildren(fileMark(row), details, arrow);
+    if (readOnly) {
+      card.append(link);
+      return card;
+    }
     const copy = copyAction('⧉', link.href, ctx);
     copy.classList.add('res-pinned-copy');
     copy.setAttribute('aria-label', '复制链接 · ' + row.Resource_Name);
@@ -442,8 +449,9 @@ export function renderResources(ctx) {
   left.append(search.wrapper, segments('资源范围', [['', '全部范围'], ['Global', 'Global 公共'], ['Project', 'Project 项目专属']],
     state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
   right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
-    value => { state.view = value; draw(); }), button('＋ 新增资源', () => ctx.openResource(), 'primary'));
-  if (ctx.mode === 'gas' && ctx.resourceShare) {
+    value => { state.view = value; draw(); }));
+  if (!readOnly) right.append(button('＋ 新增资源', () => ctx.openResource(), 'primary'));
+  if (!readOnly && ctx.mode === 'gas' && ctx.resourceShare) {
     right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
       filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), new Set(top.map(row => row.Resource_ID)))));
   }
@@ -451,6 +459,7 @@ export function renderResources(ctx) {
   const pinned = el('section', '', 'res-pinned-section');
   pinned.append(el('h2', '全局高频置顶资料架'), top.length ? shelf : el('p', '暂无可置顶的全局资料', 'muted'));
   draw();
-  content.append(pinned, controls, counts, results);
+  if (!readOnly || top.length) content.append(pinned);
+  content.append(controls, counts, results);
   return { content };
 }
