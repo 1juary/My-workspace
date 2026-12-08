@@ -154,12 +154,14 @@ export function renderDri(ctx) {
   return { content };
 }
 
+const isFeishuHost = host => /(?:^|\.)(feishu\.cn|larksuite\.com)$/.test(host);
+
 export function resourcePlatform(url) {
   try {
     const host = new URL(url).hostname.toLowerCase();
     const matches = domain => host === domain || host.endsWith('.' + domain);
     if (matches('drive.google.com') || matches('docs.google.com')) return 'Google Drive';
-    if (matches('feishu.cn') || matches('larksuite.com')) return 'Feishu 飞书';
+    if (isFeishuHost(host)) return 'Feishu 飞书';
     if (matches('docs.qq.com') || matches('doc.weixin.qq.com')) return '腾讯文档';
   } catch { return ''; }
   return 'Web';
@@ -191,12 +193,58 @@ export function resourceMatches(row, { scope, type, query, includeSections }) {
   return !search || [row.Resource_Name, row.Description, row.Category].some(value => clean(value).toLowerCase().includes(search));
 }
 
-function fileMark(row, pinned = false) {
-  const [label, code] = resourceTypes[row.Resource_Type] || ['资料', 'DOC'];
-  const mark = el('span', pinned && featured[2].test(clean(row.Resource_Name)) ? 'DIR' : code, 'res-file mono');
-  mark.dataset.code = mark.textContent;
-  mark.title = label;
-  if (pinned && mark.dataset.code === 'DIR') mark.title = '文件夹';
+const outlineIcon = paths => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
+
+const RESOURCE_ICONS = {
+  folder: { cls: 'icon-folder', tag: 'DIR', svg: outlineIcon('<path d="M3 6a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zM3 10h18"/>') },
+  ppt: { cls: 'icon-ppt', tag: 'PPT', svg: outlineIcon('<path d="M3 4h18v12H3zM2 4h20M12 16v4M8 20h8M8 12v-3M12 12V8M16 12v-2"/>') },
+  excel: { cls: 'icon-excel', tag: 'XLS', svg: outlineIcon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16M15 9v11"/>') },
+  word: { cls: 'icon-word', tag: 'DOC', svg: outlineIcon('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/>') },
+  feishu: { cls: 'icon-feishu', tag: '', svg: '<svg viewBox="0 0 24 24" fill="none"><path d="M8.4 4.2L15.6 4.2L18.2 9.4L13.5 11.8Z" fill="#00D6B9"/><path d="M13.5 11.8L18.2 9.4L21.5 9.4C19.6 13.4 16.4 15.8 12.2 16.2Z" fill="#1456F0"/><path d="M4.2 8.2C6.4 10.6 9.4 11.8 13.5 11.8L12.2 16.2C8.2 16.5 5.4 15.3 4.2 13.6Z" fill="#3370FF"/></svg>' },
+  generic: { cls: 'icon-generic', tag: 'WEB', svg: outlineIcon('<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>') }
+};
+
+export function resolveResourceIcon(row) {
+  const { Resource_Type: type, Resource_Name: name, Link: link } = row;
+  const filename = clean(name);
+  let host = '';
+  let path = '';
+  try {
+    const url = new URL(link);
+    host = url.hostname;
+    path = url.pathname.toLowerCase();
+  } catch { /* Unlinked resources can still match their type or filename. */ }
+  if (type === 'Folder' || path.includes('/folders/')) return RESOURCE_ICONS.folder;
+  if (type === 'Presentation' || /\.pptx?$/i.test(filename) ||
+      (host === 'docs.google.com' && path.startsWith('/presentation'))) return RESOURCE_ICONS.ppt;
+  if (type === 'Spreadsheet' || /\.(xlsx?|csv)$/i.test(filename) || /\/(spreadsheets|sheets)\//.test(path)) return RESOURCE_ICONS.excel;
+  if (type === 'Document' || /\.(docx?|pdf)$/i.test(filename) || /\/(document|docx)\//.test(path)) return RESOURCE_ICONS.word;
+  if (isFeishuHost(host)) return RESOURCE_ICONS.feishu;
+  return RESOURCE_ICONS.generic;
+}
+
+function appendResourceSvg(target, icon) {
+  target.insertAdjacentHTML('afterbegin', icon.svg);
+  target.firstElementChild.setAttribute('aria-hidden', 'true');
+  target.firstElementChild.setAttribute('focusable', 'false');
+}
+
+function fileMark(row) {
+  const icon = resolveResourceIcon(row);
+  const mark = el('span', '', 'res-file ' + icon.cls);
+  mark.setAttribute('aria-hidden', 'true');
+  appendResourceSvg(mark, icon);
+  if (icon.tag) mark.append(el('span', icon.tag, 'icon-subtag mono'));
+  return mark;
+}
+
+function platformMark(url, compact = false) {
+  const platform = resourcePlatform(url);
+  const mark = el(compact ? 'small' : 'span', platform, compact ? 'mono' : 'res-chip');
+  if (platform.startsWith('Feishu ')) {
+    mark.classList.add('res-platform');
+    appendResourceSvg(mark, RESOURCE_ICONS.feishu);
+  }
   return mark;
 }
 
@@ -324,8 +372,7 @@ export function renderResources(ctx) {
   function metadata(row) {
     const line = el('div', '', 'res-meta');
     line.append(ownershipChip(row));
-    const platform = resourcePlatform(row.Link);
-    if (platform) line.append(el('span', platform, 'res-chip'));
+    if (row.Link) line.append(platformMark(row.Link));
     if (row.Resource_ID) {
       const id = el('span', row.Resource_ID, 'res-id mono');
       id.title = row.Resource_ID;
@@ -378,7 +425,7 @@ export function renderResources(ctx) {
     if (description) details.append(el('small', description, 'res-pinned-description'));
     const arrow = el('span', '↗', 'res-pinned-arrow');
     arrow.setAttribute('aria-hidden', 'true');
-    link.replaceChildren(fileMark(row, true), details, arrow);
+    link.replaceChildren(fileMark(row), details, arrow);
     const copy = copyAction('⧉', link.href, ctx);
     copy.classList.add('res-pinned-copy');
     copy.setAttribute('aria-label', '复制链接 · ' + row.Resource_Name);
@@ -407,7 +454,7 @@ export function renderResources(ctx) {
       title.append(fileMark(row), titleLink(row));
       const kind = el('div', '', 'res-table-kind');
       kind.append(el('strong', resourceTypes[row.Resource_Type]?.[0] || row.Resource_Type),
-        el('small', resourcePlatform(row.Link), 'mono'));
+        platformMark(row.Link, true));
       return [title, kind, ownershipChip(row), resourceDescription(row), actionsFor(row)];
     }));
     listing.classList.add('res-table');
