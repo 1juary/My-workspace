@@ -1,3 +1,4 @@
+import { fileMark } from './resourceIcons.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
 import { imagePicker, imagePreview } from './attachments.js';
 import { button, el, field } from './ui.js';
@@ -326,8 +327,24 @@ export function resourceEditor(ctx, row, save) {
     field('所属项目', 'Owner_Project_ID', { value: row?.Owner_Project_ID || ctx.scope,
       choices: [['', '全局'], ...ctx.model.allProjects.map(project => [project.Project_ID, project.Project_Name])] })
   ];
+  const icon = field('资源图标', 'Resource_Icon', {
+    value: row?.Resource_Icon || '',
+    choices: [['', '自动识别'], ['folder', '文件夹'], ['ppt', 'PPT'], ['excel', 'Excel'],
+      ['word', 'Word / 文档'], ['feishu', '飞书'], ['generic', '通用图标']]
+  });
+  const preview = el('div', '', 'actions');
+  preview.append(el('span', '图标预览', 'muted'));
+  function refreshIcon() {
+    const [name, type, link] = controls;
+    const mark = fileMark({ Resource_Name: name.input.value, Resource_Type: type.input.value,
+      Link: link.input.value, Resource_Icon: icon.input.value });
+    preview.replaceChildren(preview.firstChild, mark);
+  }
+  for (const control of [...controls.slice(0, 3), icon]) control.input.addEventListener('input', refreshIcon);
+  refreshIcon();
   if (row) controls.at(-1).input.disabled = true;
   form.append(...controls.map(control => control.wrapper));
+  form.append(icon.wrapper, preview);
   submitForm(form, '保存资源', data => {
     const payload = Object.fromEntries(data);
     payload.Owner_Project_ID = row ? row.Owner_Project_ID || '' : payload.Owner_Project_ID;
