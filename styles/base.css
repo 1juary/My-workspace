@@ -1,32 +1,41 @@
 :root {
+  /* Surface & Canvas */
   --bg-canvas: #E6E1D9;
   --bg-paper: #F4F1EB;
   --bg-elevated: #FAF8F4;
   --bg-carbon: #181714;
   --bg-carbon-elevated: #24221E;
+
+  /* Typography Ink */
   --ink-primary: #181714;
   --ink-secondary: #5B564E;
   --ink-muted: #8A8378;
   --ink-inverse: #F4F1EB;
-  --ink-inverse-muted: rgba(244,241,235,.56);
-  --border-hairline: rgba(24,23,20,.11);
-  --border-strong: rgba(24,23,20,.24);
-  --border-carbon: rgba(244,241,235,.09);
+  --ink-inverse-muted: rgba(244, 241, 235, 0.56);
+
+  /* Hairline Borders */
+  --border-hairline: rgba(24, 23, 20, 0.11);
+  --border-strong: rgba(24, 23, 20, 0.24);
+  --border-carbon: rgba(244, 241, 235, 0.09);
+
+  /* Semantic Signals */
   --signal-yellow: #F2CF4D;
   --signal-yellow-hover: #E6C139;
   --signal-yellow-border: #C9A626;
   --cobalt: #1E5BFF;
-  --cobalt-soft: rgba(30,91,255,.09);
+  --cobalt-soft: rgba(30, 91, 255, 0.09);
   --sage: #256D4B;
-  --sage-soft: rgba(37,109,75,.10);
+  --sage-soft: rgba(37, 109, 75, 0.10);
   --amber: #C2781A;
-  --amber-soft: rgba(194,120,26,.11);
+  --amber-soft: rgba(194, 120, 26, 0.11);
   --terracotta: #C44536;
-  --terracotta-soft: rgba(196,69,54,.10);
+  --terracotta-soft: rgba(196, 69, 54, 0.10);
+
+  /* Radii & Typography */
   --radius-sm: 4px;
   --radius-md: 6px;
-  --font-sans: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sidebar-width: 244px;
   --ink: var(--ink-primary);
   --paper: var(--bg-paper);
@@ -68,5 +77,22 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 
 button, input, select, textarea, dialog { border-radius: var(--radius-sm); }
+button, input, select, textarea { background-color: var(--bg-elevated); }
 button.primary { background: var(--signal-yellow); border-color: var(--signal-yellow-border); }
 button.primary:hover { background: var(--signal-yellow-hover); }
+
+/* Shared interaction and typography */
+:root {
+  --surface-highlight: inset 0 1px 0 rgb(255 255 255 / .6);
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  scrollbar-color: #968f84 var(--bg-paper);
+}
+:where(a:any-link) { color: inherit; text-decoration: none; }
+:where(main, dialog) a:any-link:hover { color: var(--cobalt); }
+h1, h2 { letter-spacing: -.025em; }
+.micro-label { font: 600 10px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .09em; }
+button, select, input, textarea { accent-color: var(--sage); }
+@media (prefers-reduced-motion: no-preference) {
+  button, .quick-link { transition: background-color 120ms, border-color 120ms, transform 120ms var(--motion-ease); }
+  button:active:not(:disabled), .quick-link:active { transform: translateY(1px); }
+}

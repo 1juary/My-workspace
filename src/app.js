@@ -8,6 +8,23 @@ import { isArchived } from './schema.js';
 import { byQueueOrder, createQueue, enqueue, openStore } from './store.js';
 import { createWorkspace } from './workspace.js';
 
+const toolbarToggle = document.getElementById('toolbar-toggle');
+if (toolbarToggle) {
+  const closeActions = () => toolbarToggle.setAttribute('aria-expanded', 'false');
+  toolbarToggle.addEventListener('click', () => {
+    toolbarToggle.setAttribute('aria-expanded', String(toolbarToggle.getAttribute('aria-expanded') !== 'true'));
+  });
+  document.addEventListener('click', event => {
+    if (!toolbarToggle.contains(event.target)) closeActions();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && toolbarToggle.getAttribute('aria-expanded') === 'true') {
+      closeActions();
+      toolbarToggle.focus();
+    }
+  });
+}
+
 const byId = id => document.getElementById(id);
 const settings = byId('settings');
 const settingsForm = byId('settings-form');
@@ -64,6 +81,7 @@ function render() {
   byId('open-settings').disabled = standalonePreview;
   mode.textContent = mock ? '本地演示模式' : current.live ? '已连接 GAS 模式' : 'GAS 模式 · 连接待确认';
   mode.dataset.kind = mock ? 'mock' : current.live ? 'live' : 'offline';
+  byId('sync-state').title = current.error || '';
   byId('sync-state').textContent = mock ? '' : current.error || (current.refreshing ? '正在刷新' : '自动同步');
   byId('refresh').disabled = mock || Boolean(current.refreshing) || !current.api;
   byId('open-project').disabled = !mock && !current.queue;

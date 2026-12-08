@@ -61,7 +61,12 @@ export function renderOverview(data, { openProject, openTask, state }) {
   const metrics = summaries.map(([label, value, detail], index) => {
     const card = el('div', '', 'metric overview-metric');
     if (index === 2 && view.alerts) card.classList.add('metric-alert');
-    card.append(el('span', label), el('strong', String(value)), el('small', detail));
+    const number = el('strong', String(value));
+    const previous = state.metricValues?.[index];
+    if (previous !== undefined && previous !== value && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      number.animate([{ opacity: .45, transform: 'translateY(2px)' }, { opacity: 1, transform: 'none' }], 180);
+    }
+    card.append(el('span', label), number, el('small', detail));
     if (index === 4) {
       const progress = el('progress', '', 'metric-progress');
       progress.value = completion;
@@ -71,6 +76,7 @@ export function renderOverview(data, { openProject, openTask, state }) {
     }
     return card;
   });
+  state.metricValues = summaries.map(([, value]) => value);
   const maxTasks = Math.max(1, ...view.projects.map(item => item.total));
   const maxRecent = Math.max(1, ...view.projects.map(item => item.recent));
   const projects = view.projects.map(item => {
