@@ -1,3 +1,4 @@
+import { mentionRecipients, mentionEmailHtml } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel } from './model.js';
@@ -145,34 +146,18 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
     const people = current().model.people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
       /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]+)?@gmail\.com$/i.test(String(person.Email_or_Contact || '').trim()));
     if (!people.length) return notify('请在 DRI_Master 中补充有效的 Gmail 邮箱');
-    const recipients = el('fieldset', '', 'recipient-list');
-    recipients.append(el('legend', '收件人'));
-    const search = field('搜索同事', '', { type: 'search', placeholder: '姓名或邮箱' });
-    const counts = el('p', '', 'muted');
-    counts.setAttribute('aria-live', 'polite');
-    const list = el('div', '', 'mention-recipient-options');
-    const uniquePeople = new Map();
-    for (const person of people) {
-      const email = person.Email_or_Contact.trim().toLowerCase();
-      if (!uniquePeople.has(email)) uniquePeople.set(email, person);
-    }
-    const choices = [...uniquePeople.values()].map(person => {
-      const name = person.DRI_Name + ' · ' + person.Email_or_Contact;
-      const control = field(name, '', { choices: [['', '不发送'], ['to', '主送'], ['cc', '抄送']] });
-      list.append(control.wrapper);
-      return { person, name, ...control };
+    const ctx = current();
+    const task = ctx.model.allTasks.get(update.Task_ID);
+    const project = ctx.model.projectById.get(update.Project_ID);
+    const prefix = [project?.Project_Code || update.Project_ID, update.Task_ID].filter(Boolean).join(' · ');
+    const taskTitle = task?.Task_Name || '项目动态';
+    const recipients = mentionRecipients(people, task);
+    const subject = field('主题', 'subject', {
+      value: ('[' + prefix + '] ' + taskTitle + ' · 进展同步').slice(0, 160), maxLength: 160, required: true
     });
-    function updateCounts() {
-      const count = role => choices.filter(choice => choice.input.value === role).length;
-      counts.textContent = '主送 ' + count('to') + ' 人 · 抄送 ' + count('cc') + ' 人';
-    }
-    search.input.addEventListener('input', () => {
-      const query = search.input.value.trim().toLowerCase();
-      for (const choice of choices) choice.wrapper.hidden = !choice.name.toLowerCase().includes(query);
-    });
-    list.addEventListener('change', updateCounts);
-    updateCounts();
-    recipients.append(search.wrapper, counts, list);
+    subject.wrapper.classList.add('env-row');
+    subject.input.classList.add('subject-input');
+    recipients.envelope.append(subject.wrapper);
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
     const consent = field(update.Task_ID ? '确认分享任务、关联资源、已发布动态及本次选中的动态' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
     const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
@@ -183,29 +168,76 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
     status.setAttribute('role', 'status');
     const send = el('button', '发送邮件', 'primary');
     send.type = 'submit';
-    const description = update.Task_ID
-      ? '邮件链接高亮当前动态并显示留言。开启同步后，持有链接的人刷新页面即可看到后续已发布的动态。'
-      : '持有链接的人可以查看这条项目动态及本次邮件留言。';
-    form.append(el('p', update.Publish_Status === 'Draft' ? '这条动态仍是草稿。' + description : description, 'muted'),
-      recipients, message.wrapper, images.wrapper, ...(follow ? [follow.wrapper] : []), consent.wrapper, send, status);
+    const compose = el('div');
+    const body = el('div', '', 'mail-body-wrap');
+    message.input.classList.add('mail-textarea');
+    const quoted = el('div', '', 'quoted-card');
+    quoted.append(el('strong', '本次动态 · ' + (update.Update_Date || '')),
+      el('p', update.Fact || ''));
+    const options = el('div', '', 'options-strip');
+    for (const option of [images, follow, consent].filter(Boolean)) {
+      option.wrapper.classList.add('opt-check');
+      options.append(option.wrapper);
+    }
+    body.append(message.wrapper, quoted, options);
+    compose.append(recipients.envelope, recipients.quick, body);
+    const preview = el('div', '', 'mail-body-wrap');
+    preview.hidden = true;
+    const frame = el('iframe', '', 'mail-preview-frame');
+    frame.title = '邮件正文预览';
+    frame.setAttribute('sandbox', '');
+    const previewMeta = el('p', '', 'muted');
+    preview.append(previewMeta, frame);
+    const header = el('header', '', 'mail-header');
+    const heading = el('div', '', 'mail-header-left');
+    const title = el('div');
+    title.append(el('h2', '@ 同事 · 发送动态邮件', 'mail-title'), el('div', prefix + ' · ' + taskTitle, 'mail-sub'));
+    heading.append(el('span', '@', 'mail-icon-badge'), title);
+    const nav = el('div', '', 'mail-header-actions');
+    function showPreview(open) {
+      compose.hidden = open;
+      preview.hidden = !open;
+      editTab.classList.toggle('active', !open);
+      previewTab.classList.toggle('active', open);
+      if (!open) return;
+      previewMeta.textContent = '主题  ' + subject.input.value + ' ｜ ' + recipients.summary();
+      frame.srcdoc = mentionEmailHtml(subject.input.value, update.Fact || '', message.input.value, '');
+    }
+    const editTab = button('编辑邮件', () => showPreview(false), 'header-tab-btn active');
+    const previewTab = button('邮件效果预览', () => showPreview(true), 'header-tab-btn');
+    const close = button('关闭', () => shell.close(), 'header-close-btn');
+    nav.append(editTab, previewTab, close);
+    header.append(heading, nav);
+    const footer = el('footer', '', 'mail-footer');
+    send.classList.add('btn', 'btn-send');
+    footer.append(recipients.counts, send);
+    form.classList.remove('view-stack');
+    form.append(header, compose, preview, footer, status);
+    form.addEventListener('invalid', () => showPreview(false), true);
+    form.addEventListener('keydown', event => {
+      if (!event.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
     let pending;
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (send.disabled || !form.reportValidity()) return;
-      const ids = role => choices.filter(choice => choice.input.value === role).map(choice => choice.person.DRI_ID);
+      const ids = recipients.ids;
       const toIds = ids('to');
       const ccIds = ids('cc');
       if (!toIds.length || toIds.length + ccIds.length > 50) {
         status.textContent = '请至少选择一位主送，每封邮件最多 50 位收件人。';
         return;
       }
-      const payload = { updateId: update.Update_ID, toIds, ccIds, message: message.input.value,
+      const payload = { updateId: update.Update_ID, toIds, ccIds, subject: subject.input.value, message: message.input.value,
         confirmShare: true, includeImages: images.input.checked, followPublished: follow?.input.checked };
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
-      recipients.disabled = true;
-      message.input.readOnly = true;
+      recipients.setDisabled(true);
+      message.input.readOnly = subject.input.readOnly = true;
       images.input.disabled = true;
       if (follow) follow.input.disabled = true;
       status.textContent = '正在发送邮件…';
@@ -213,17 +245,18 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
         const result = await sendMention(payload, pending.id);
         status.textContent = result.notificationStatus === 'sent'
           ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
+        if (result.notificationStatus === 'sent') recipients.remember();
         void refreshAssignments();
       } catch (error) {
         status.textContent = error.message;
         send.disabled = false;
-        recipients.disabled = false;
-        message.input.readOnly = false;
+        recipients.setDisabled(false);
+        message.input.readOnly = subject.input.readOnly = false;
         images.input.disabled = false;
         if (follow) follow.input.disabled = false;
       }
     });
-    dialog('@ 同事', form);
+    const shell = dialog('@ 同事', form, 'mail-modal');
   }
   function openImage(kind, row) {
     const form = imageEditor(kind, row, async payload => {

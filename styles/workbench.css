@@ -769,3 +769,497 @@ progress::-moz-progress-bar { background: var(--sage); }
 .recipient-list:has(.mention-recipient-options) { min-width: 0; max-height: none; }
 .recipient-list:has(.mention-recipient-options) .field { display: grid; }
 .mention-recipient-options .field { grid-template-columns: minmax(0, 1fr) auto; }
+
+@scope (.mail-modal) {
+    :scope {
+      width: min(680px, 100%);
+      background: var(--bg-paper);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 22px 54px rgba(24, 23, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+
+    /* Dark Carbon Title Header (Like Gmail / Superhuman Compose Header) */
+    .mail-header {
+      background: var(--bg-carbon);
+      color: var(--ink-inverse);
+      padding: 11px 16px;
+      border-radius: 7px 7px 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .mail-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .mail-icon-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: var(--radius-sm);
+      background: var(--signal-yellow);
+      color: var(--ink-primary);
+      display: grid;
+      place-items: center;
+      font: 700 13px var(--font-mono);
+      flex-shrink: 0;
+    }
+
+    .mail-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #FAF8F4;
+      line-height: 1.25;
+    }
+
+    .mail-sub {
+      font: 500 10.5px var(--font-mono);
+      color: rgba(244, 241, 235, 0.56);
+    }
+
+    .mail-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .header-tab-btn {
+      padding: 4px 9px;
+      border-radius: 3px;
+      border: 1px solid rgba(244, 241, 235, 0.15);
+      background: rgba(244, 241, 235, 0.06);
+      color: rgba(244, 241, 235, 0.8);
+      font: 500 11.5px var(--font-sans);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .header-tab-btn:hover {
+      background: rgba(244, 241, 235, 0.14);
+      color: #FFFFFF;
+    }
+
+    .header-tab-btn.active {
+      background: var(--signal-yellow);
+      border-color: var(--signal-yellow-border);
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .header-close-btn {
+      padding: 4px 8px;
+      border-radius: 3px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(244, 241, 235, 0.65);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .header-close-btn:hover {
+      background: rgba(244, 241, 235, 0.12);
+      color: #FFFFFF;
+    }
+
+    /* ==========================================================================
+       3. Authentic Email Envelope Fields (To / Cc Token Rows + Subject)
+       ========================================================================== */
+    .mail-envelope {
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border-hairline);
+      position: relative;
+    }
+
+    .env-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border-hairline);
+      min-height: 42px;
+      cursor: text;
+      transition: background-color 0.12s ease;
+      position: relative;
+    }
+
+    .env-row:last-child {
+      border-bottom: none;
+    }
+
+    .env-row.focused-row {
+      background: #FFFFFF;
+      box-shadow: inset 3px 0 0 var(--signal-yellow);
+    }
+
+    .env-label {
+      width: 64px;
+      flex-shrink: 0;
+      padding-top: 4px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      user-select: none;
+    }
+
+    .env-role-tag {
+      font: 700 9.5px var(--font-mono);
+      padding: 1px 4px;
+      border-radius: 2px;
+      background: rgba(24, 23, 20, 0.07);
+      color: var(--ink-muted);
+    }
+
+    .env-row.focused-row .env-role-tag {
+      background: var(--bg-carbon);
+      color: var(--signal-yellow);
+    }
+
+    /* Chip Container + Inline Input */
+    .chip-field {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .recipient-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2.5px 6px 2.5px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.35;
+      border: 1px solid transparent;
+      transition: all 0.12s ease;
+      user-select: none;
+    }
+
+    /* To (主送) Chip: High-Contrast Cobalt/Carbon Accent */
+    .recipient-chip.is-to {
+      background: var(--cobalt-soft);
+      border-color: rgba(30, 91, 255, 0.28);
+      color: #1039A8;
+    }
+
+    /* Cc (抄送) Chip: Neutral Warm Paper Pill */
+    .recipient-chip.is-cc {
+      background: rgba(24, 23, 20, 0.065);
+      border-color: rgba(24, 23, 20, 0.16);
+      color: var(--ink-primary);
+    }
+
+
+    .chip-act {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      opacity: 0.6;
+      padding: 0 3px;
+      border-radius: 2px;
+      font: 600 10px var(--font-mono);
+      cursor: pointer;
+    }
+
+    .chip-act:hover {
+      opacity: 1;
+      background: rgba(24, 23, 20, 0.10);
+    }
+
+    .chip-remove:hover {
+      background: var(--terracotta);
+      color: #FFFFFF;
+    }
+
+    .chip-input {
+      flex: 1;
+      min-width: 135px;
+      border: 0;
+      outline: none;
+      background: transparent;
+      font: 400 12.5px var(--font-sans);
+      color: var(--ink-primary);
+      padding: 3px 2px;
+    }
+
+    .chip-input::placeholder {
+      color: var(--ink-muted);
+    }
+
+
+
+    /* Subject Input */
+    .subject-input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      background: transparent;
+      font: 600 12.5px var(--font-sans);
+      color: var(--ink-primary);
+      padding: 3px 0;
+    }
+
+    /* ==========================================================================
+       4. Floating Autocomplete Dropdown (Gmail Style)
+       ========================================================================== */
+    .ac-dropdown {
+      position: absolute;
+      left: 84px;
+      right: 16px;
+      top: calc(100% + 2px);
+      z-index: 50;
+      background: #FFFFFF;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: 0 12px 30px rgba(24, 23, 20, 0.16);
+      max-height: 230px;
+      overflow-y: auto;
+      padding: 4px;
+    }
+
+    .ac-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background-color 0.1s ease;
+    }
+
+    .ac-item:hover, .ac-item.active {
+      background: var(--bg-paper);
+    }
+
+
+
+
+
+
+    /* ==========================================================================
+       5. Quick-Pick Colleague Strip (One-Click Add to Active To / Cc)
+       ========================================================================== */
+    .quick-pick-bar {
+      padding: 8px 16px;
+      background: rgba(24, 23, 20, 0.03);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .qp-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-right: 2px;
+      white-space: nowrap;
+    }
+
+    .qp-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2.5px 8px;
+      border-radius: 99px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-elevated);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .qp-chip:hover {
+      border-color: var(--ink-primary);
+      background: #FFFFFF;
+      transform: translateY(-0.5px);
+    }
+
+    .qp-chip.relevant {
+      border-color: rgba(201, 166, 38, 0.55);
+      background: rgba(242, 207, 77, 0.18);
+    }
+
+    .qp-chip.picked {
+      opacity: 0.45;
+      background: transparent;
+    }
+
+    /* ==========================================================================
+       6. Email Body, Quoted Update Card & Compact Footer Bar
+       ========================================================================== */
+    .mail-body-wrap {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mail-textarea {
+      width: 100%;
+      min-height: 82px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      padding: 9px 11px;
+      font: 400 13px/1.55 var(--font-sans);
+      color: var(--ink-primary);
+      resize: vertical;
+      outline: none;
+    }
+
+    .mail-textarea:focus {
+      border-color: var(--ink-primary);
+      background: #FFFFFF;
+    }
+
+    /* Quoted Update Context Card (Shows what is being shared) */
+    .quoted-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      border-left: 3px solid var(--sage);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+    }
+
+
+
+    .badge-amber   { background: var(--amber-soft); color: var(--amber); border-color: rgba(194, 120, 26, 0.24); }
+    .badge-sage    { background: var(--sage-soft); color: var(--sage); border-color: rgba(37, 109, 75, 0.22); }
+    .badge-neutral { background: rgba(24, 23, 20, 0.06); color: var(--ink-secondary); border-color: var(--border-hairline); }
+
+    /* Compact Inline Options Strip */
+    .options-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 16px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(24, 23, 20, 0.035);
+      border: 1px solid var(--border-hairline);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .opt-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .opt-check input {
+      accent-color: var(--bg-carbon);
+      width: 14px;
+      height: 14px;
+      margin: 0;
+    }
+
+    .opt-check.confirm-required {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    /* Email Preview Pane */
+
+
+
+
+    /* Footer Send Bar */
+    .mail-footer {
+      padding: 11px 16px;
+      background: var(--bg-elevated);
+      border-top: 1px solid var(--border-hairline);
+      border-radius: 0 0 7px 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .footer-summary {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-paper);
+      color: var(--ink-primary);
+      font: 600 12.5px/1.2 var(--font-sans);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .btn:hover { border-color: var(--border-strong); background: #FFFFFF; }
+
+    .btn-send {
+      background: var(--signal-yellow);
+      border-color: var(--signal-yellow-border);
+      color: var(--ink-primary);
+      padding: 7.5px 18px;
+    }
+
+    .btn-send:hover:not(:disabled) {
+      background: var(--signal-yellow-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-send:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Toast */
+
+}
+
+dialog.mail-modal { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow: auto; }
+.mail-modal .dialog-heading { display: none; }
+.mail-modal .env-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
+.mail-modal .env-row:focus-within { background: var(--bg-paper); }
+.mail-modal .subject-input, .mail-modal .chip-field { min-width: 0; }
+.mail-modal .mail-sub { overflow-wrap: anywhere; }
+.mail-modal .ac-item { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.mail-modal .quoted-card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mail-modal .chip-field { max-height: 8rem; overflow: auto; }
+.mail-modal .ac-dropdown { position: static; grid-column: 2 / -1; max-height: 11rem; overflow: auto; }
+.mail-modal .mail-header, .mail-modal .mail-footer { flex-wrap: wrap; gap: .6rem; }
+.mail-modal .chip-email { overflow-wrap: anywhere; }
+.mail-modal .mail-preview-frame { width: 100%; height: 22rem; border: 0; }
+.mail-modal .qp-list { display: flex; flex-wrap: wrap; gap: 5px; }
