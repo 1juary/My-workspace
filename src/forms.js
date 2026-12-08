@@ -183,12 +183,26 @@ export function captureForm(ctx, kind, options = {}) {
       ...candidates.map(row => new Option(row.Task_Name, row.Task_ID)));
     if (task) control.value = task.Task_ID;
   }
-  project?.addEventListener('change', setTaskChoices);
+  let startingProgress = '';
+  function resetUpdateProgress() {
+    const linked = model.allTasks.get(taskSelect.value);
+    startingProgress = linked ? String(percent(linked.Progress)) : '';
+    progress.value = status.value === 'Done' ? '100' : startingProgress;
+    progress.dispatchEvent(new Event('input'));
+  }
+  project?.addEventListener('change', () => {
+    setTaskChoices();
+    if (taskSelect) resetUpdateProgress();
+  });
   setTaskChoices();
+  if (taskSelect) {
+    resetUpdateProgress();
+    taskSelect.addEventListener('change', resetUpdateProgress);
+  }
   status?.addEventListener('change', () => {
     if (status.value === 'Done') { progress.value = 100; progress.readOnly = true; }
     else {
-      if (appliedStatus === 'Done') progress.value = kind === 'Task' ? 0 : '';
+      if (appliedStatus === 'Done') progress.value = kind === 'Task' ? 0 : startingProgress;
       progress.readOnly = false;
     }
     appliedStatus = status.value;
@@ -255,6 +269,10 @@ export function captureForm(ctx, kind, options = {}) {
     if (project) payload.Project_ID = project.value;
     if (kind === 'Update') {
       payload.Task_ID = taskSelect.value;
+      if (status.value !== 'Done' && payload.Progress_After_Update !== '' &&
+          startingProgress !== '' && Number(payload.Progress_After_Update) === Number(startingProgress)) {
+        delete payload.Progress_After_Update;
+      }
       payload.Update_Type = risk?.type || payload.Update_Type;
       payload.Boss_Attention = data.has('Boss_Attention');
       if (!payload.Fact) throw new Error('请填写事实');
