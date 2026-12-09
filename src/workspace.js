@@ -418,7 +418,12 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       if (options.length <= 6) filters.append(pills);
     }
     const unchanged = signature.active === active && signature.scope === scope && signature.source === source;
-    if (!force && unchanged && (signature.snapshot === snapshot || active === 'capture')) return;
+    // Preserve the mounted rule editor while background sync replaces the snapshot.
+    if (!force && unchanged &&
+        (signature.snapshot === snapshot || active === 'capture' || active === 'notifications')) {
+      signature.snapshot = snapshot;
+      return;
+    }
     currentView?.cleanup?.();
     currentView = pages[active][1](current());
     signature = { active, snapshot, scope, source };
