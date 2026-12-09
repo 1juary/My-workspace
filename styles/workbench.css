@@ -1260,4 +1260,10 @@ dialog.mail-modal {
 .mail-modal .mail-header, .mail-modal .mail-footer { flex-wrap: wrap; gap: .6rem; }
 .mail-modal .chip-email { overflow-wrap: anywhere; }
 .mail-modal .mail-preview-frame { width: 100%; height: 22rem; border: 0; }
-.mail-modal .qp-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.mail-modal .qp-list {
+  display: flex;
+  flex: 1 1 240px;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px;
+}
