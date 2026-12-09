@@ -521,8 +521,40 @@ html:has(.records-drawer[open]) { scrollbar-width: none; }
 .shared-comment p { margin: .55rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-payload { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-review-field { display: flex; gap: .6rem; align-items: baseline; overflow-wrap: anywhere; }
-.assignment-list { margin-block-start: .45rem; }
-.assignment-row { justify-content: space-between; padding-block: .35rem; border-top: 1px solid var(--line); }
+.notification-badge-wrap { display: inline-flex; max-width: 100%; min-width: 0; }
+.update-actions .notification-badge {
+  display: block;
+  height: 24px;
+  min-height: 24px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 .5rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font: 11px/22px var(--mono, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notification-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(310px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: .65rem .75rem;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  box-shadow: 0 6px 18px rgba(24, 23, 20, .15);
+  font-size: .75rem;
+}
+.notification-popover ul { margin: .4rem 0 0; padding-inline-start: 1rem; }
+.notification-popover li { margin-block: .2rem; overflow-wrap: anywhere; }
 .update-entry-header { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
 .update-entry-header p { margin: 0; }
 .update-pencil { flex: 0 0 auto; line-height: 1; font-size: 1.1rem; padding: .35rem .5rem; }

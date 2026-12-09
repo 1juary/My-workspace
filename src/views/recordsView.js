@@ -289,6 +289,44 @@ function linkedResources(ctx, resources) {
   });
 }
 
+function notificationBadge(receipts) {
+  const names = [...new Set(receipts.filter(item => item.delivery === 'sent').map(item => item.recipient))];
+  const label = names.length === 0 ? '✉ 发送待确认' : names.length <= 3
+    ? '✉ 已通知：' + names.map(name => '@' + name).join(' · ')
+    : '✉ 已发邮件 ' + names.length + ' 人 ▾';
+  const wrap = el('span', '', 'notification-badge-wrap');
+  const popup = el('div', '', 'notification-popover');
+  popup.setAttribute('popover', 'auto');
+  const trigger = button(label, () => {
+    if (popup.matches(':popover-open')) {
+      popup.hidePopover();
+      return;
+    }
+    const bounds = trigger.getBoundingClientRect();
+    const above = bounds.top >= window.innerHeight - bounds.bottom;
+    popup.style.left = Math.max(8, Math.min(bounds.left, window.innerWidth - 318)) + 'px';
+    popup.style.top = above ? 'auto' : (bounds.bottom + 4) + 'px';
+    popup.style.bottom = above ? (window.innerHeight - bounds.top + 4) + 'px' : 'auto';
+    popup.style.maxHeight = Math.max(40, Math.min(250, (above ? bounds.top : window.innerHeight - bounds.bottom) - 12)) + 'px';
+    popup.showPopover({ source: trigger });
+  }, 'notification-badge');
+  trigger.title = names.length ? names.map(name => '@' + name).join(' · ') : label;
+  trigger.setAttribute('aria-expanded', 'false');
+  popup.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
+  popup.append(el('strong', '邮件通知记录'));
+  const format = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Shanghai' });
+  const list = el('ul');
+  for (const item of [...receipts].sort((a, b) => String(b.sentAt || b.assignedAt).localeCompare(String(a.sentAt || a.assignedAt)))) {
+    const time = new Date(item.sentAt || item.assignedAt || '');
+    const date = Number.isNaN(time.getTime()) ? '时间未记录' : format.format(time);
+    const state = item.delivery !== 'sent' ? '待确认' : item.sentAt ? '发送' : '记录';
+    list.append(el('li', '@' + item.recipient + ' · ' + (item.role === 'cc' ? '抄送' : '主送') + ' · ' + state + ' · ' + date));
+  }
+  popup.append(list);
+  wrap.append(trigger, popup);
+  return wrap;
+}
+
 export function taskDetails(ctx, task) {
   const { model } = ctx;
   const body = el('div', '', 'view-stack');
@@ -309,6 +347,14 @@ export function taskDetails(ctx, task) {
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   body.append(panel('关联资源', [linkedResources(ctx, model.related('Task', task.Task_ID))]));
   const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
+  const receiptsByUpdate = new Map();
+  if (!ctx.readOnly && ctx.mode === 'gas') {
+    for (const receipt of ctx.snapshot.notificationReceipts || []) {
+      if (receipt.taskId !== task.Task_ID || !receipt.updateId || !receipt.recipient) continue;
+      if (!receiptsByUpdate.has(receipt.updateId)) receiptsByUpdate.set(receipt.updateId, []);
+      receiptsByUpdate.get(receipt.updateId).push(receipt);
+    }
+  }
   const list = el('div', '', 'view-stack history-rail');
   for (const update of history) {
     const entry = el('article', '', 'update-entry');
@@ -335,12 +381,8 @@ export function taskDetails(ctx, task) {
         button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
       );
       entry.append(tools);
-      if (ctx.mode === 'gas') {
-        const assignments = el('div', '', 'assignment-list');
-        assignments.dataset.assignmentUpdate = update.Update_ID;
-        assignments.hidden = true;
-        entry.append(assignments);
-      }
+      const receipts = receiptsByUpdate.get(update.Update_ID);
+      if (receipts?.length) tools.append(notificationBadge(receipts));
     }
     list.append(entry);
   }

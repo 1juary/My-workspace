@@ -13,7 +13,8 @@ export function validateBootstrap(result) {
       !TABLE_NAMES.every(name => Array.isArray(result.data?.[name]))) {
     throw new Error('服务端未返回完整的 Schema V1.2 数据');
   }
-  return { data: result.data, taskRevisions: result.taskRevisions };
+  return { data: result.data, taskRevisions: result.taskRevisions,
+    notificationReceipts: Array.isArray(result.notificationReceipts) ? result.notificationReceipts : [] };
 }
 
 export function isArchived(record) {

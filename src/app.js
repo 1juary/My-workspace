@@ -466,14 +466,18 @@ const workspace = createWorkspace({ submit: submitAction, notify, resourceShare:
 }, notificationRules: async (action, payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后管理通知规则');
   return session.api.call(action, payload, id);
-}, sendMention: (payload, id) => {
-  if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
-  return session.api.call('notifyUpdateGroup', payload, id);
-}, listAssignments: async taskId => {
-  const result = await session.api.call('listTaskAssignments', { taskId });
-  return result.assignments;
-}, completeAssignment: (taskId, assignmentId) =>
-  session.api.call('completeAssignment', { taskId, assignmentId }),
+}, sendMention: async (payload, id) => {
+  const current = session;
+  if (!current.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
+  const result = await current.api.call('notifyUpdateGroup', payload, id);
+  if (session === current && current.snapshot && result.notificationReceipts?.length) {
+    const receipts = new Map((current.snapshot.notificationReceipts || []).map(item => [item.id, item]));
+    for (const item of result.notificationReceipts) receipts.set(item.id, item);
+    current.snapshot = { ...current.snapshot, notificationReceipts: [...receipts.values()] };
+    render();
+  }
+  return result;
+},
 scanDrive: () => {
   if (!session.api) throw new Error('GAS 连接尚未就绪');
   return session.api.call('scanDriveProjects');

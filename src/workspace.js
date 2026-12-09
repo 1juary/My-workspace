@@ -20,7 +20,7 @@ const pages = {
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive, resourceShare, notificationRules, sendMention, listAssignments, completeAssignment }) {
+export function createWorkspace({ submit, notify, scanDrive, resourceShare, notificationRules, sendMention }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
   const filters = document.getElementById('business-toolbar');
@@ -61,48 +61,6 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const shell = dialog('编辑动态', form);
   }
 
-  async function refreshAssignments() {
-    const opened = drawer;
-    const activeSource = source;
-    if (mode !== 'gas' || !opened?.shell.open || !listAssignments) return;
-    const body = opened.body;
-    const slots = [...body.querySelectorAll('[data-assignment-update]')];
-    if (!slots.length) return;
-    const request = Symbol();
-    opened.assignmentRequest = request;
-    const isCurrent = () => source === activeSource && drawer === opened && opened.shell.open &&
-      opened.body === body && opened.assignmentRequest === request;
-    try {
-      const assignments = await listAssignments(opened.id);
-      if (!isCurrent()) return;
-      for (const slot of slots) {
-        const rows = assignments.filter(item => item.updateId === slot.dataset.assignmentUpdate);
-        slot.hidden = !rows.length;
-        slot.replaceChildren(...rows.map(item => {
-          const row = el('div', '', 'actions assignment-row');
-          const state = item.completedAt ? '已完成' : item.delivery === 'sent' ? '待完成' : '邮件发送待确认';
-          row.append(el('span', '已指派 · @ ' + item.recipient + ' · ' + state));
-          if (!item.completedAt) {
-            const done = button('标记完成', async () => {
-              done.disabled = true;
-              try {
-                await completeAssignment(opened.id, item.id);
-                if (isCurrent()) await refreshAssignments();
-              } catch (error) {
-                if (isCurrent()) notify(error.message);
-              } finally {
-                done.disabled = false;
-              }
-            });
-            row.append(done);
-          }
-          return row;
-        }));
-      }
-    } catch (error) {
-      if (isCurrent() && error.code !== 'UNKNOWN_ACTION') notify('暂时无法读取指派记录');
-    }
-  }
   function openCapture(kind, options = {}) {
     if (!snapshot) return notify('数据尚未就绪');
     const ctx = current();
@@ -250,7 +208,6 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
         status.textContent = result.notificationStatus === 'sent'
           ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
         if (result.notificationStatus === 'sent') recipients.remember();
-        void refreshAssignments();
       } catch (error) {
         status.textContent = error.message;
         send.disabled = false;
@@ -380,7 +337,6 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       document.body.classList.remove('records-split-open');
       markSelectedTask();
     });
-    void refreshAssignments();
     shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
     shell.addEventListener('click', event => {
       if (event.target.closest('.dialog-heading button') && !canClose()) event.stopImmediatePropagation();
@@ -424,7 +380,6 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
         drawer.body.replaceWith(body);
         drawer.body = body;
         drawer.snapshot = snapshot;
-        void refreshAssignments();
       } else drawer.shell.close();
     }
     if (!isPage) {
