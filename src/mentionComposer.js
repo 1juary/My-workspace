@@ -1,5 +1,7 @@
 import { button, el } from './ui.js';
 
+const QUICK_PICK_LIMIT = 20;
+
 export function mentionEmailHtml(subject, fact, message, url) {
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -29,8 +31,8 @@ export function mentionRecipients(people, task) {
     .map(value => String(value || '').trim().toLowerCase()).filter(Boolean));
   const isRelevant = person => [person.DRI_ID, person.DRI_Name, person.Email_or_Contact]
     .some(value => relevant.has(String(value || '').trim().toLowerCase()));
-  const quickPeople = [...directory.filter(isRelevant), ...recent.map(id => directory.find(person => person.DRI_ID === id)).filter(Boolean), ...directory];
-  const suggestions = [...new Set(quickPeople)].slice(0, Math.max(8, directory.filter(isRelevant).length));
+  const quickPeople = [...directory.filter(isRelevant), ...recent.map(id => byId.get(id)).filter(Boolean), ...directory];
+  const suggestions = [...new Set(quickPeople)].slice(0, QUICK_PICK_LIMIT);
   const envelope = el('div', '', 'mail-envelope');
   const quick = el('div', '', 'quick-pick-bar');
   const counts = el('span', '', 'footer-summary');
@@ -133,7 +135,7 @@ export function mentionRecipients(people, task) {
   return { envelope, quick, counts, ids, summary,
     setDisabled(value) { disabled = value; draw(); },
     remember() {
-      try { localStorage.setItem(recentKey, JSON.stringify([...new Set([...ids('to'), ...ids('cc'), ...recent])].slice(0, 20))); } catch {}
+      try { localStorage.setItem(recentKey, JSON.stringify([...new Set([...ids('to'), ...ids('cc'), ...recent])].slice(0, QUICK_PICK_LIMIT))); } catch {}
     }
   };
 }
