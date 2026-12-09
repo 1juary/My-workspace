@@ -2,15 +2,21 @@ import { WRITE_ACTIONS } from './schema.js';
 
 const DB_NAME = 'pm-workbench';
 const STORES = ['snapshots', 'requests'];
+const IMAGE_STORE = 'image_thumbs_v1';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function openStore(factory = indexedDB) {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, 1);
+    const request = factory.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const name of STORES) db.createObjectStore(name, { keyPath: 'id' });
-      request.transaction.objectStore('requests').createIndex('connection', 'connection');
+      for (const name of STORES) {
+        if (!db.objectStoreNames.contains(name)) {
+          const store = db.createObjectStore(name, { keyPath: 'id' });
+          if (name === 'requests') store.createIndex('connection', 'connection');
+        }
+      }
+      db.createObjectStore(IMAGE_STORE, { keyPath: 'id' }).createIndex('updatedAt', 'updatedAt');
     };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error('请关闭旧版工作台页面后刷新'));
@@ -32,6 +38,30 @@ function makeStore(db) {
     });
   }
   return {
+    image: id => run(IMAGE_STORE, 'readwrite', store => {
+      const read = store.get(id);
+      read.onsuccess = () => {
+        if (read.result) store.put({ ...read.result, updatedAt: Date.now() });
+      };
+      return read;
+    }),
+    saveImage: (id, blob, limit = 150) => run(IMAGE_STORE, 'readwrite', store => {
+      const write = store.put({ id, blob, size: blob.size, updatedAt: Date.now() });
+      const count = store.count();
+      count.onsuccess = () => {
+        let excess = count.result - limit;
+        if (excess <= 0) return;
+        const oldest = store.index('updatedAt').openCursor();
+        oldest.onsuccess = () => {
+          const cursor = oldest.result;
+          if (!cursor || excess <= 0) return;
+          cursor.delete();
+          excess--;
+          cursor.continue();
+        };
+      };
+      return write;
+    }),
     snapshot: key => run('snapshots', 'readonly', store => store.get(key)),
     saveSnapshot: (id, value) => run('snapshots', 'readwrite',
       store => store.put({ id, value, savedAt: new Date().toISOString() })),

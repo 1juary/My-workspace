@@ -77,6 +77,37 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .plain-list li { display: flex; justify-content: space-between; gap: 0.5rem; border-bottom: 1px solid var(--line); padding-bottom: 0.3rem; }
 .image-button { display: grid; gap: 0.35rem; text-align: left; justify-items: start; width: fit-content; }
 .image-button img { max-width: min(12rem, 100%); max-height: 8rem; object-fit: contain; }
+.drawer-image-button { width: min(14rem, 100%); }
+.img-thumb-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 118px;
+  min-height: 118px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px dashed var(--border-hairline);
+  border-radius: 4px;
+  background: rgba(24, 23, 20, .045);
+}
+.img-thumb-status { color: var(--ink-muted); font-size: .75rem; }
+.img-thumb-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.img-thumb-frame[data-ready="true"] img { opacity: 1; }
+.img-thumb-frame[data-ready="true"] .img-thumb-status { visibility: hidden; }
+.img-thumb-frame[data-cached="true"] img { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .img-thumb-frame img { transition: none; }
+}
 .lightbox { width: min(78rem, calc(100% - 1rem)); }
 .lightbox-body { display: grid; justify-items: center; gap: 0.5rem; }
 .lightbox-body img { max-width: 100%; max-height: 75dvh; }

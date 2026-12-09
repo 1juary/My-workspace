@@ -342,7 +342,8 @@ export function taskDetails(ctx, task) {
     ['截止日期', task.Due_Date], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
   ]) { info.append(el('dt', label), el('dd', value || '—')); }
   body.append(actions, editor, info);
-  if (task.Image_URL) body.append(imagePreview(task.Image_URL));
+  if (task.Image_URL) body.append(imagePreview(task.Image_URL, '任务示意图', { drawer: true,
+    fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) }));
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   body.append(panel('关联资源', [linkedResources(ctx, model.related('Task', task.Task_ID))]));
@@ -369,7 +370,8 @@ export function taskDetails(ctx, task) {
     entry.append(header, el('h3', update.Fact || '动态'));
     if (update.Impact) entry.append(el('p', '影响 · ' + update.Impact));
     if (update.Next_Step) entry.append(el('p', '下一步 · ' + update.Next_Step));
-    if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图'));
+    if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图', { drawer: true, idle: true,
+      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
     const resources = model.related('Update', update.Update_ID);
     if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
     if (resources.length) entry.append(linkedResources(ctx, resources));

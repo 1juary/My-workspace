@@ -466,6 +466,10 @@ const workspace = createWorkspace({ submit: submitAction, notify, resourceShare:
 }, notificationRules: async (action, payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后管理通知规则');
   return session.api.call(action, payload, id);
+}, fetchDrawerImage: async (kind, id, url) => {
+  const result = await session.api.call('getDrawerImage', { kind, id, url });
+  const bytes = Uint8Array.from(atob(result.base64), char => char.charCodeAt(0));
+  return new Blob([bytes], { type: result.mimeType });
 }, sendMention: async (payload, id) => {
   const current = session;
   if (!current.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');

@@ -1,3 +1,4 @@
+import { cachedImage, loadCachedImage } from './imageCache.js';
 import { button, dialog, el, safeLink } from './ui.js';
 
 const imageWorker = new URL('../image-cache-sw.js', import.meta.url);
@@ -33,27 +34,78 @@ export function driveImage(url, thumbnail = true) {
   catch { return ''; }
 }
 
-export function imagePreview(url, name = '附件图片') {
+export function imagePreview(url, name = '附件图片', options = {}) {
   const source = driveImage(url);
   if (!source) return el('span');
+  const { drawer = false, idle = false, fetchDrive } = options;
   const thumb = el('img');
   thumb.alt = name;
-  thumb.loading = 'lazy';
   thumb.referrerPolicy = 'no-referrer';
-  setImageSource(thumb, source);
+  const frame = drawer ? el('span', '', 'img-thumb-frame') : null;
+  const status = drawer ? el('span', '正在载入缩略图…', 'img-thumb-status') : null;
+  if (frame) {
+    frame.append(status, thumb);
+    thumb.decoding = 'async';
+    thumb.addEventListener('load', () => { frame.dataset.ready = 'true'; });
+    thumb.addEventListener('error', () => { status.textContent = '缩略图不可用'; });
+  }
+  const isDrive = /^https:\/\/drive\.google\.com\/thumbnail\?/.test(source);
+  async function fetchBlob() {
+    if (isDrive && fetchDrive) {
+      try { return await fetchDrive(); }
+      catch { /* Public images may still be available directly. */ }
+    }
+    const response = await fetch(source, { credentials: 'omit', referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Thumbnail unavailable');
+    return response.blob();
+  }
   const open = button('查看图片', () => {
     const body = el('div', '', 'lightbox-body');
     const image = el('img');
     image.alt = name;
     image.referrerPolicy = 'no-referrer';
-    setImageSource(image, driveImage(url, false));
+    const cached = drawer && cachedImage(source);
     image.addEventListener('error', () => { image.hidden = true; });
+    if (cached) image.src = cached;
+    else if (drawer && frame.dataset.ready && !thumb.src.startsWith('blob:')) image.src = thumb.src;
+    else if (drawer) {
+      void loadCachedImage(source, fetchBlob).then(cached => {
+        if (image.isConnected) image.src = cached;
+      }).catch(() => {
+        if (image.isConnected) setImageSource(image, driveImage(url, false));
+      });
+    }
+    else setImageSource(image, driveImage(url, false));
     body.append(image);
     if (!source.startsWith('data:')) body.append(safeLink(url, '打开原图'));
     dialog(name, body, 'lightbox');
   }, 'image-button');
-  thumb.addEventListener('error', () => { thumb.remove(); });
-  open.prepend(thumb);
+  if (!drawer) {
+    thumb.loading = 'lazy';
+    thumb.addEventListener('error', () => { thumb.remove(); });
+    setImageSource(thumb, source);
+    open.prepend(thumb);
+  } else {
+    open.classList.add('drawer-image-button');
+    open.prepend(frame);
+    const hit = cachedImage(source);
+    if (hit) {
+      frame.dataset.cached = 'true';
+      thumb.src = hit;
+    } else {
+      const start = () => {
+        if (!open.isConnected) return;
+        void loadCachedImage(source, fetchBlob, () => open.isConnected).then(cached => {
+          if (cached && open.isConnected) thumb.src = cached;
+        }).catch(() => {
+          if (open.isConnected) setImageSource(thumb, source);
+        });
+      };
+      if (idle && globalThis.requestIdleCallback) requestIdleCallback(start, { timeout: 500 });
+      else setTimeout(start, idle ? 120 : 0);
+    }
+  }
   return open;
 }
 
