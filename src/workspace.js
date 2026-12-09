@@ -109,11 +109,10 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const ctx = current();
     const task = ctx.model.allTasks.get(update.Task_ID);
     const project = ctx.model.projectById.get(update.Project_ID);
-    const prefix = [project?.Project_Code || update.Project_ID, update.Task_ID].filter(Boolean).join(' · ');
-    const taskTitle = task?.Task_Name || '项目动态';
+    const projectName = project?.Project_Name?.trim() || project?.Project_Code?.trim() || update.Project_ID;
     const recipients = mentionRecipients(people, task);
     const subject = field('主题', 'subject', {
-      value: ('[' + prefix + '] ' + taskTitle + ' · 进展同步').slice(0, 160), maxLength: 160, required: true
+      value: projectName.slice(0, 160), maxLength: 160, required: true
     });
     subject.wrapper.classList.add('env-row');
     subject.input.classList.add('subject-input');
@@ -153,7 +152,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const header = el('header', '', 'mail-header');
     const heading = el('div', '', 'mail-header-left');
     const title = el('div');
-    title.append(el('h2', '@ 同事 · 发送动态邮件', 'mail-title'), el('div', prefix + ' · ' + taskTitle, 'mail-sub'));
+    title.append(el('h2', '@ 同事 · 发送动态邮件', 'mail-title'), el('div', projectName, 'mail-sub'));
     heading.append(el('span', '@', 'mail-icon-badge'), title);
     const nav = el('div', '', 'mail-header-actions');
     function showPreview(open) {
