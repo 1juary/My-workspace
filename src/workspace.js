@@ -1,4 +1,4 @@
-import { mentionRecipients, mentionEmailHtml } from './mentionComposer.js';
+import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel } from './model.js';
@@ -10,14 +10,17 @@ import { renderRisk } from './views/riskView.js';
 import { renderTimeline } from './views/timelineView.js';
 import { renderDri, renderResources } from './views/directoryView.js';
 
+import { renderNotificationRules } from './views/notificationRulesView.js';
+
 const pages = {
+  notifications: ['通知规则', renderNotificationRules],
   boss: ['BOSS 汇报', renderBoss], records: ['项目记录', renderRecords],
   capture: ['快速记录', renderCapture], risk: ['Risk Center', renderRisk],
   timeline: ['项目时间轴', renderTimeline], dri: ['DRI', renderDri], resources: ['资源库', renderResources]
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive, resourceShare, sendMention, listAssignments, completeAssignment }) {
+export function createWorkspace({ submit, notify, scanDrive, resourceShare, notificationRules, sendMention, listAssignments, completeAssignment }) {
   const host = document.getElementById('workbench-view');
   const overview = document.getElementById('overview');
   const filters = document.getElementById('business-toolbar');
@@ -45,7 +48,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
   };
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare,
+      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare, notificationRules,
       getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '',
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
@@ -143,8 +146,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
   }
   function openMention(update) {
     if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
-    const people = current().model.people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
-      /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(String(person.Email_or_Contact || '').trim()));
+    const people = mentionPeople(current().model.people);
     if (!people.length) return notify('请在 DRI_Master 中补充有效的邮箱地址');
     const ctx = current();
     const task = ctx.model.allTasks.get(update.Task_ID);
@@ -180,7 +182,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
       options.append(option.wrapper);
     }
     body.append(message.wrapper, quoted, options);
-    compose.append(recipients.envelope, recipients.quick, body);
+    const ruleStatus = el('p', '正在加载默认收件人…', 'mention-rule-status muted');
+    ruleStatus.setAttribute('role', 'status');
+    compose.append(ruleStatus, recipients.envelope, recipients.quick, body);
     const preview = el('div', '', 'mail-body-wrap');
     preview.hidden = true;
     const frame = el('iframe', '', 'mail-preview-frame');
@@ -257,6 +261,22 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, send
       }
     });
     const shell = dialog('@ 同事', form, 'mail-modal');
+    if (notificationRules) {
+      void notificationRules('resolveNotificationRule', {
+        projectId: update.Project_ID, taskId: update.Task_ID || ''
+      }).then(rule => {
+        if (!shell.open) return;
+        if (recipients.hasEdited()) {
+          ruleStatus.textContent = '保留当前手动选择。';
+          return;
+        }
+        const missing = recipients.prefill(rule) + (rule.ignoredIds?.length || 0);
+        const label = { project: '已预填项目默认名单', task: '已预填任务专用名单', none: '未配置默认名单' };
+        ruleStatus.textContent = label[rule.source] + (missing ? ' · 已跳过 ' + missing + ' 位不可用联系人' : '');
+      }).catch(() => {
+        if (shell.open) ruleStatus.textContent = '无法加载默认名单，可以手动选择收件人。';
+      });
+    } else ruleStatus.hidden = true;
   }
   function openImage(kind, row) {
     const form = imageEditor(kind, row, async payload => {

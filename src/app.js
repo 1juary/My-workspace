@@ -463,6 +463,9 @@ const workspace = createWorkspace({ submit: submitAction, notify, resourceShare:
   const endpoint = session.config.url;
   const result = await session.api.call(action, payload);
   return { ...result, endpoint };
+}, notificationRules: async (action, payload, id) => {
+  if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后管理通知规则');
+  return session.api.call(action, payload, id);
 }, sendMention: (payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
   return session.api.call('notifyUpdateGroup', payload, id);

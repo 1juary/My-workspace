@@ -15,6 +15,11 @@ export function mentionEmailHtml(subject, fact, message, url) {
     (url ? ' href="' + escape(url) + '"' : '') + '>打开动态页面 ↗</a></p></div></div></div>';
 }
 
+export function mentionPeople(people) {
+  return people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
+    /^[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(String(person.Email_or_Contact || '').trim()));
+}
+
 export function mentionRecipients(people, task) {
   const recentKey = 'pm-mention-recent';
   let recent = [];
@@ -26,7 +31,7 @@ export function mentionRecipients(people, task) {
     if (!unique.has(email)) unique.set(email, person);
   }
   const directory = [...unique.values()];
-  const byId = new Map(directory.map(person => [person.DRI_ID, person]));
+  const byId = new Map(people.map(person => [person.DRI_ID, person]));
   const relevant = new Set([task?.DRI_ID, task?.DRI, ...String(task?.Collaborators || '').split(/[、，,;；\n]/)]
     .map(value => String(value || '').trim().toLowerCase()).filter(Boolean));
   const isRelevant = person => [person.DRI_ID, person.DRI_Name, person.Email_or_Contact]
@@ -39,12 +44,17 @@ export function mentionRecipients(people, task) {
   counts.setAttribute('aria-live', 'polite');
   let active = 'to';
   let disabled = false;
+  let edited = false;
   const rows = {};
   const ids = role => [...selected].filter(([, value]) => value === role).map(([id]) => id);
   const summary = () => '主送 ' + ids('to').length + ' 人 · 抄送 ' + ids('cc').length + ' 人';
   function add(person, role) {
     if (disabled) return;
-    selected.delete(person.DRI_ID);
+    edited = true;
+    const email = person.Email_or_Contact.trim().toLowerCase();
+    for (const id of selected.keys()) {
+      if (byId.get(id).Email_or_Contact.trim().toLowerCase() === email) selected.delete(id);
+    }
     selected.set(person.DRI_ID, role);
     rows[role].input.value = '';
     draw();
@@ -70,6 +80,7 @@ export function mentionRecipients(people, task) {
       if (event.isComposing || event.ctrlKey || event.metaKey) return;
       const { matches } = entry;
       if (event.key === 'Backspace' && !input.value) {
+        edited = true;
         selected.delete(ids(role).at(-1));
         draw();
       } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && matches.length) {
@@ -110,7 +121,7 @@ export function mentionRecipients(people, task) {
         const chip = el('span', person.DRI_Name || person.Email_or_Contact, 'recipient-chip is-' + role);
         chip.title = person.Email_or_Contact;
         const move = button('⇄', () => add(person, other), 'chip-act');
-        const remove = button('×', () => { selected.delete(person.DRI_ID); draw(); entry.input.focus(); }, 'chip-act chip-remove');
+        const remove = button('×', () => { edited = true; selected.delete(person.DRI_ID); draw(); entry.input.focus(); }, 'chip-act chip-remove');
         move.setAttribute('aria-label', '将 ' + person.DRI_Name + ' 移至' + (other === 'to' ? '主送' : '抄送'));
         remove.setAttribute('aria-label', '移除 ' + person.DRI_Name);
         move.disabled = remove.disabled = disabled;
@@ -133,6 +144,23 @@ export function mentionRecipients(people, task) {
   }
   draw();
   return { envelope, quick, counts, ids, summary,
+    hasEdited: () => edited,
+    prefill(rule) {
+      selected.clear();
+      let missing = 0;
+      const seen = new Set();
+      for (const [role, ids] of [['to', rule?.toIds], ['cc', rule?.ccIds]]) {
+        for (const id of ids || []) {
+          const email = byId.get(id)?.Email_or_Contact.trim().toLowerCase();
+          if (email && !seen.has(email)) {
+            seen.add(email);
+            selected.set(id, role);
+          } else missing++;
+        }
+      }
+      draw();
+      return missing;
+    },
     setDisabled(value) { disabled = value; draw(); },
     remember() {
       try { localStorage.setItem(recentKey, JSON.stringify([...new Set([...ids('to'), ...ids('cc'), ...recent])].slice(0, QUICK_PICK_LIMIT))); } catch {}

@@ -1267,3 +1267,9 @@ dialog.mail-modal {
   flex-wrap: wrap;
   gap: 5px;
 }
+
+.notification-selectors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+.notification-editor { margin-top: 1rem; }
+.notification-editor .mail-envelope { border: 1px solid var(--border-hairline); border-radius: 6px; }
+.notification-editor .qp-list { display: flex; flex: 1 1 240px; min-width: 0; flex-wrap: wrap; gap: 5px; }
+.mention-rule-status { margin: 0; padding: .5rem 1rem; }
