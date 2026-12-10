@@ -9,10 +9,17 @@
   <link rel="stylesheet" href="./styles/base.css">
   <link rel="stylesheet" href="./styles/views.css">
   <link rel="stylesheet" href="./styles/workbench.css">
-  <script type="module" src="./src/report.js"></script>
+  <script type="module">
+    import('./src/report.js?v=resource-share-2').catch(error => {
+      console.error('Report failed to load', error);
+      const root = document.getElementById('report');
+      root.textContent = '分享页面加载失败，请刷新后重试。';
+      root.setAttribute('role', 'alert');
+    });
+  </script>
 </head>
 <body class="report-page">
-  <main class="view-stack" id="report"></main>
+  <main class="view-stack" id="report"><p class="muted" role="status">正在加载分享页面…</p></main>
 </body>
 </html>
 

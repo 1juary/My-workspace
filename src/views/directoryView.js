@@ -1,4 +1,4 @@
-import { resourceShareHash } from '../share.js';
+import { resourceShareHash } from '../resourceShareLink.js';
 import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
 export { resolveResourceIcon } from '../resourceIcons.js';

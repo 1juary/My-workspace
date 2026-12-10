@@ -1,10 +1,12 @@
-import { renderResources } from './views/directoryView.js';
+import { renderResources } from './views/directoryView.js?v=resource-share-2';
 import { imagePreview } from './attachments.js';
-import { parseReport, parseResourceShareHash } from './share.js';
+import { parseReport } from './share.js';
+import { parseResourceShareHash } from './resourceShareLink.js';
 import { bossBriefSections, reportSections } from './views/bossView.js';
 import { el, heading, panel, safeLink } from './ui.js';
 
 const root = document.getElementById('report');
+root.replaceChildren();
 try {
   if (location.hash.startsWith('#resources.') || location.hash.startsWith('#r1.')) {
     await renderResourceShare(location.hash);
@@ -46,6 +48,7 @@ try {
 
 async function renderResourceShare(hash) {
   const { endpoint, fileId, secret } = parseResourceShareHash(hash);
+  root.append(el('p', '正在读取资料清单…', 'muted'));
   const response = await fetch(endpoint, {
     method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(25000),
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -73,6 +76,7 @@ async function renderResourceShare(hash) {
     model: { resources: rows, projectById },
     snapshot: { data: { Resource_Master: rows } }
   }, { readOnly: true, layout });
+  root.replaceChildren();
   root.classList.add('resource-share-report');
   root.append(heading(snapshot.title), el('p', '只读分享', 'muted'), content, status);
 }
