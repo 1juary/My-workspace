@@ -220,7 +220,11 @@ function segments(label, choices, value, onChange) {
   return group;
 }
 
-function openResourceSharing(ctx, rows, pinnedIds) {
+function openResourceSharing(ctx, catalog, shelf, state) {
+  const catalogIds = new Set(catalog.map(row => row.Resource_ID));
+  const pinnedIds = new Set(shelf.map(row => row.Resource_ID));
+  const rows = [...catalog, ...shelf.filter(row => !catalogIds.has(row.Resource_ID))];
+  const { scope, type, view, query, includeSections } = state;
   const body = el('div', '', 'view-stack');
   const title = field('清单名称', '', { value: '项目资料清单' });
   const existing = el('select');
@@ -230,7 +234,9 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   listing.append(el('legend', '选择要分享的资料'));
   if (!rows.length) listing.append(el('p', '当前筛选没有可分享的链接。', 'muted'));
   const selected = rows.map(row => {
-    const choice = field(row.Resource_Name, '', { type: 'checkbox', value: !pinnedIds.has(row.Resource_ID) });
+    const id = row.Resource_ID;
+    const suffix = !catalogIds.has(id) ? '（置顶 · 筛选之外）' : pinnedIds.has(id) ? '（置顶）' : '';
+    const choice = field(row.Resource_Name + suffix, '', { type: 'checkbox', value: catalogIds.has(id) });
     listing.append(choice.wrapper);
     return [row.Resource_ID, choice.input];
   });
@@ -280,7 +286,15 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   const save = button('生成分享链接', () => run(async () => {
     const ids = selected.filter(([, input]) => input.checked).map(([id]) => id);
     if (!ids.length) throw new Error('请至少勾选一项资料');
-    const result = await ctx.resourceShare('saveResourceShare', { title: title.input.value, ids, includeDetails: details.input.checked, existing: selectedShare() });
+    const selectedIds = new Set(ids);
+    const layout = {
+      pinnedIds: [...pinnedIds].filter(id => selectedIds.has(id)),
+      catalogIds: ids.filter(id => catalogIds.has(id)),
+      scope, type, view, query, includeSections
+    };
+    const result = await ctx.resourceShare('saveResourceShare', {
+      title: title.input.value, ids, layout, includeDetails: details.input.checked, existing: selectedShare()
+    });
     endpoint = result.endpoint;
     display(result.share);
     await refresh(result.share.fileId);
@@ -304,7 +318,7 @@ function openResourceSharing(ctx, rows, pinnedIds) {
   void run(() => refresh());
 }
 
-export function renderResources(ctx, { readOnly = false } = {}) {
+export function renderResources(ctx, { readOnly = false, layout } = {}) {
   const state = ctx.state.resources ||= { scope: '', type: '', view: 'cards', query: '', includeSections: false };
   const content = el('div', '', 'view-stack resources-page');
   const results = el('div', '', 'res-results');
@@ -325,7 +339,10 @@ export function renderResources(ctx, { readOnly = false } = {}) {
   });
   let drag = null;
 
-  const pinnedRows = () => prefs ? prefs.pinnedIds.map(id => byId.get(id)).filter(Boolean) : defaults;
+  const pinnedRows = () => {
+    const ids = prefs?.pinnedIds ?? layout?.pinnedIds;
+    return ids ? ids.map(id => byId.get(id)).filter(Boolean) : defaults;
+  };
 
   function togglePin(id) {
     const index = prefs.pinnedIds.indexOf(id);
@@ -448,8 +465,7 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     if (open.tagName === 'A') {
       open.classList.add('res-open');
       open.setAttribute('aria-label', '打开 ' + row.Resource_Name);
-      if (readOnly) actions.append(open);
-      else actions.append(copyAction('复制链接', open.href, ctx), open);
+      actions.append(copyAction('复制链接', open.href, ctx), open);
     }
     if (!readOnly && row.Resource_ID) {
       const isPinned = prefs.pinnedIds.includes(row.Resource_ID);
@@ -487,10 +503,6 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     const arrow = el('span', '↗', 'res-pinned-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     link.replaceChildren(fileMark(row), details, arrow);
-    if (readOnly) {
-      card.append(link);
-      return card;
-    }
     const copy = copyAction('⧉', link.href, ctx);
     copy.classList.add('res-pinned-copy');
     copy.setAttribute('aria-label', '复制链接 · ' + row.Resource_Name);
@@ -498,17 +510,25 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     card.append(link);
     const controls = el('div', '', 'res-pinned-tools');
     if (link.tagName === 'A') controls.append(copy);
-    const unpin = button('×', () => togglePin(row.Resource_ID), 'res-pinned-remove');
-    unpin.title = '取消置顶';
-    unpin.setAttribute('aria-label', '取消置顶 · ' + row.Resource_Name);
-    controls.append(unpin);
+    if (!readOnly) {
+      const unpin = button('×', () => togglePin(row.Resource_ID), 'res-pinned-remove');
+      unpin.title = '取消置顶';
+      unpin.setAttribute('aria-label', '取消置顶 · ' + row.Resource_Name);
+      controls.append(unpin);
+    }
     card.append(controls);
     makeDraggable(card, row.Resource_ID, 'pinned');
     return card;
   }
 
-  const filteredRows = () => orderResources(ctx.model.resources, prefs?.customOrder || [])
-    .filter(row => resourceMatches(row, state));
+  const catalogIds = layout ? new Set(layout.catalogIds) : null;
+  const filteredRows = () => {
+    const rows = orderResources(ctx.model.resources, prefs?.customOrder || []);
+    if (catalogIds && ['scope', 'type', 'query', 'includeSections'].every(key => layout[key] === state[key])) {
+      return rows.filter(row => catalogIds.has(row.Resource_ID));
+    }
+    return rows.filter(row => resourceMatches(row, state));
+  };
 
   function draw() {
     if (reset) reset.hidden = !prefs.customOrder.length;
@@ -561,12 +581,12 @@ export function renderResources(ctx, { readOnly = false } = {}) {
   if (!readOnly) right.append(reset, button('＋ 新增资源', () => ctx.openResource(), 'primary'));
   if (!readOnly && ctx.mode === 'gas' && ctx.resourceShare) {
     right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
-      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), new Set(pinnedRows().map(row => row.Resource_ID)))));
+      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), pinnedRows().filter(row => safeLink(row.Link).tagName === 'A'), state)));
   }
   controls.append(left, right);
   drawShelf();
   draw();
-  if (!readOnly || pinnedRows().length) content.append(pinned);
+  if (!readOnly || layout || pinnedRows().length) content.append(pinned);
   content.append(controls, counts, results);
   return { content };
 }

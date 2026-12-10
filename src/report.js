@@ -60,19 +60,25 @@ async function renderResourceShare(hash) {
   if (!ok || !Array.isArray(snapshot?.rows)) throw new Error('分享已撤销或链接无效');
   document.title = snapshot.title;
   const rows = snapshot.rows.map(([name, type, url, meta]) => ({
-    Resource_Name: name, Resource_Type: type, Link: url, Scope: meta?.scope,
+    Resource_ID: meta?.id, Resource_Name: name, Resource_Type: type, Link: url, Scope: meta?.scope,
     Owner_Project_ID: meta?.project, Resource_Icon: meta?.icon,
     Description: meta?.description, Category: meta?.category
   }));
   const projectById = new Map(rows.filter(row => row.Owner_Project_ID)
     .map(row => [row.Owner_Project_ID, { Project_Code: row.Owner_Project_ID }]));
+  const layout = snapshot.layout?.version === 1 && Array.isArray(snapshot.layout.pinnedIds) &&
+    Array.isArray(snapshot.layout.catalogIds) ? snapshot.layout : undefined;
+  const status = el('p', '', 'share-copy-status');
+  status.setAttribute('role', 'status');
   const { content } = renderResources({
-    state: { resources: { scope: '', type: '', view: 'cards', query: '', includeSections: true } },
+    notify: message => { status.textContent = message; },
+    state: { resources: layout ? { ...layout } :
+      { scope: '', type: '', view: 'cards', query: '', includeSections: true } },
     model: { resources: rows, projectById },
     snapshot: { data: { Resource_Master: rows } }
-  }, { readOnly: true });
+  }, { readOnly: true, layout });
   root.classList.add('resource-share-report');
-  root.append(heading(snapshot.title), el('p', '只读分享', 'muted'), content);
+  root.append(heading(snapshot.title), el('p', '只读分享', 'muted'), content, status);
 }
 
 async function renderTaskShare(hash) {

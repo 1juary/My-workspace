@@ -826,7 +826,16 @@ progress::-moz-progress-bar { background: var(--sage); }
 @media (forced-colors: active) { select:not([multiple]):not([size]):not(.record-status) { appearance: auto; } }
 
 .report-page main.resource-share-report { max-width: 120rem; }
-.resource-share-report .res-pinned-link { padding-inline-end: 12px; }
+.share-copy-status {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  margin: 0;
+  padding: 8px 12px;
+  background: #181714;
+  color: #fff;
+  border-radius: 4px;
+}
+.share-copy-status:empty { display: none; }
 
 .mention-recipient-options { max-height: min(15rem, 34dvh); overflow-y: auto; }
 .recipient-list:has(.mention-recipient-options) { min-width: 0; max-height: none; }
