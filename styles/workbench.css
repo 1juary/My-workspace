@@ -1336,3 +1336,28 @@ dialog.mail-modal {
 .notification-editor .mail-envelope { border: 1px solid var(--border-hairline); border-radius: 6px; }
 .notification-editor .qp-list { display: flex; flex: 1 1 240px; min-width: 0; flex-wrap: wrap; gap: 5px; }
 .mention-rule-status { margin: 0; padding: .5rem 1rem; }
+
+.res-card[draggable], .res-pinned[draggable] { position: relative; }
+.res-card[draggable] .res-head { padding-inline-end: 22px; }
+.res-card[draggable] .res-footer, .res-card[draggable] .res-actions { flex-wrap: wrap; }
+.res-drag-handle {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  padding: 2px 4px;
+  cursor: grab;
+  color: var(--ink-secondary);
+  font: 600 12px/1 var(--mono);
+  user-select: none;
+}
+.res-pinned[draggable] .res-pinned-link { padding-inline: 30px 76px; }
+.res-pinned .res-drag-handle { inset-inline: 6px auto; inset-block-start: 50%; transform: translateY(-50%); color: var(--ink-inverse-muted); }
+.res-pinned-tools { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+.res-pinned-tools .res-pinned-copy,
+.res-pinned-remove { position: static; transform: none; padding: 3px 6px; background: transparent; color: var(--ink-inverse); border-color: var(--border-carbon); }
+.res-pinned-remove:hover { color: var(--signal-yellow); border-color: currentColor; background: transparent; }
+.res-actions .res-pin-action[aria-pressed="true"] { background: var(--signal-yellow); color: #191814; }
+:is(.res-card, .res-pinned).is-dragging { opacity: .45; transform: scale(.98); }
+:is(.res-card, .res-pinned).drag-over { outline: 2px dashed var(--signal-yellow-border); outline-offset: -2px; }
+.res-card.drag-over { background: #fff7d9; }
+.res-pinned.drag-over { background: var(--bg-carbon-elevated); }

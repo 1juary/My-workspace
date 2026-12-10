@@ -52,7 +52,7 @@ test('API uses the GAS text/plain JSON contract and validates bootstrap', async 
     }
     return Response.json({ ok: true, schemaVersion: '1.2', ...snapshot });
   });
-  assert.deepEqual(await api.bootstrap(), snapshot);
+  assert.deepEqual(await api.bootstrap(), { ...snapshot, notificationReceipts: [] });
   await assert.rejects(api.call('registerProject', {}, 'test-id'),
     error => error.code === 'BUSY' && error.retryable);
   const broken = createApi(config, async () => Response.json({ ok: true }));

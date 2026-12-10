@@ -1,3 +1,4 @@
+import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
 export { resolveResourceIcon } from '../resourceIcons.js';
 import { STATUS, STATUS_LABEL, driLoads, isOverdue, today } from '../model.js';
@@ -310,6 +311,101 @@ export function renderResources(ctx, { readOnly = false } = {}) {
   const shelf = el('div', '', 'res-pinned-grid');
   const counts = el('p', '', 'res-count mono');
   counts.setAttribute('role', 'status');
+  const available = ctx.snapshot.data.Resource_Master.filter(row => !isArchived(row));
+  const defaults = featured.map(pattern => available.find(row =>
+    pattern.test(clean(row.Resource_Name)) && safeLink(row.Link, row.Resource_Name).tagName === 'A')).filter(Boolean);
+  const prefs = readOnly ? null : loadResourceLayout(defaults.map(row => row.Resource_ID));
+  const byId = new Map(available.map(row => [row.Resource_ID, row]));
+  const pinned = el('section', '', 'res-pinned-section');
+  const reset = readOnly ? null : button('重置顺序', () => {
+    prefs.customOrder = [];
+    saveResourceLayout(prefs);
+    draw();
+    ctx.notify('已恢复默认顺序');
+  });
+  let drag = null;
+
+  const pinnedRows = () => prefs ? prefs.pinnedIds.map(id => byId.get(id)).filter(Boolean) : defaults;
+
+  function togglePin(id) {
+    const index = prefs.pinnedIds.indexOf(id);
+    if (index < 0) prefs.pinnedIds.push(id);
+    else prefs.pinnedIds.splice(index, 1);
+    saveResourceLayout(prefs);
+    drawShelf();
+    draw();
+    ctx.notify(index < 0 ? '已置顶至顶部资料架' : '已取消置顶');
+  }
+
+  function drawShelf() {
+    const rows = pinnedRows();
+    shelf.replaceChildren(...rows.map(pinnedCard));
+    pinned.replaceChildren(el('h2', '置顶资料架'),
+      rows.length ? shelf : el('p', '暂无置顶资料', 'muted'));
+  }
+
+  function clearDrag() {
+    drag?.card.classList.remove('is-dragging');
+    drag?.target?.classList.remove('drag-over');
+    drag = null;
+  }
+
+  function makeDraggable(card, id, group) {
+    if (readOnly || !id) return;
+    card.draggable = true;
+    card.dataset.resourceId = id;
+    const handle = el('span', '⋮⋮', 'res-drag-handle');
+    handle.title = '拖拽排序';
+    handle.setAttribute('aria-hidden', 'true');
+    card.append(handle);
+    const interactive = 'a,button,input,select,textarea,[role="button"]';
+    let fromControl = false;
+    card.addEventListener('pointerdown', event => {
+      fromControl = Boolean(event.target.closest(interactive));
+    });
+    card.addEventListener('dragstart', event => {
+      if (fromControl || event.target.closest(interactive) || !event.dataTransfer) {
+        event.preventDefault();
+        return;
+      }
+      clearDrag();
+      drag = { card, id, group };
+      event.dataTransfer.setData('text/plain', id);
+      event.dataTransfer.effectAllowed = 'move';
+      card.classList.add('is-dragging');
+    });
+    card.addEventListener('dragend', clearDrag);
+    card.addEventListener('dragover', event => {
+      if (drag?.group !== group || drag.id === id) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      drag.target?.classList.remove('drag-over');
+      drag.target = card;
+      card.classList.add('drag-over');
+    });
+    card.addEventListener('dragleave', event => {
+      if (!card.contains(event.relatedTarget)) card.classList.remove('drag-over');
+    });
+    card.addEventListener('drop', event => {
+      if (drag?.group !== group || drag.id === id) return;
+      event.preventDefault();
+      const visible = [...card.parentElement.children]
+        .map(node => node.dataset.resourceId).filter(Boolean);
+      const order = group === 'pinned' ? prefs.pinnedIds :
+        orderResources(available, prefs.customOrder).map(row => row.Resource_ID).filter(Boolean);
+      const next = moveVisibleResources(order, visible, drag.id, id);
+      clearDrag();
+      if (group === 'pinned') {
+        prefs.pinnedIds = next;
+        drawShelf();
+      } else {
+        prefs.customOrder = next;
+        draw();
+      }
+      saveResourceLayout(prefs);
+    });
+  }
+
 
   function titleLink(row) {
     const link = safeLink(row.Link, row.Resource_Name);
@@ -355,6 +451,12 @@ export function renderResources(ctx, { readOnly = false } = {}) {
       if (readOnly) actions.append(open);
       else actions.append(copyAction('复制链接', open.href, ctx), open);
     }
+    if (!readOnly && row.Resource_ID) {
+      const isPinned = prefs.pinnedIds.includes(row.Resource_ID);
+      const pin = button(isPinned ? '📌 已置顶' : '📌 置顶', () => togglePin(row.Resource_ID), 'res-pin-action');
+      pin.setAttribute('aria-pressed', String(isPinned));
+      actions.append(pin);
+    }
     if (!readOnly) actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'),
       button('删除', () => ctx.archiveResource(row), 'res-manage res-delete'));
     return actions;
@@ -370,6 +472,7 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     const description = resourceDescription(row);
     if (description) card.append(el('p', description, 'res-description'));
     card.append(footer);
+    makeDraggable(card, row.Resource_ID, 'catalog');
     return card;
   }
 
@@ -392,13 +495,23 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     copy.classList.add('res-pinned-copy');
     copy.setAttribute('aria-label', '复制链接 · ' + row.Resource_Name);
     copy.title = '复制链接';
-    card.append(link, copy);
+    card.append(link);
+    const controls = el('div', '', 'res-pinned-tools');
+    if (link.tagName === 'A') controls.append(copy);
+    const unpin = button('×', () => togglePin(row.Resource_ID), 'res-pinned-remove');
+    unpin.title = '取消置顶';
+    unpin.setAttribute('aria-label', '取消置顶 · ' + row.Resource_Name);
+    controls.append(unpin);
+    card.append(controls);
+    makeDraggable(card, row.Resource_ID, 'pinned');
     return card;
   }
 
-  const filteredRows = () => ctx.model.resources.filter(row => resourceMatches(row, state));
+  const filteredRows = () => orderResources(ctx.model.resources, prefs?.customOrder || [])
+    .filter(row => resourceMatches(row, state));
 
   function draw() {
+    if (reset) reset.hidden = !prefs.customOrder.length;
     const rows = filteredRows();
     counts.textContent = rows.length + ' 项资料';
     if (!rows.length) {
@@ -423,11 +536,6 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     results.replaceChildren(listing);
   }
 
-  const eligible = ctx.snapshot.data.Resource_Master
-    .filter(row => !isArchived(row) && safeLink(row.Link, row.Resource_Name).tagName === 'A');
-  const top = featured.map(pattern => eligible.find(row => pattern.test(clean(row.Resource_Name)))).filter(Boolean);
-  shelf.append(...top.map(pinnedCard));
-
   const controls = el('div', '', 'res-controls');
   const left = el('div', '', 'res-control-group');
   const right = el('div', '', 'res-control-group res-control-right');
@@ -450,16 +558,15 @@ export function renderResources(ctx, { readOnly = false } = {}) {
     state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
   right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
     value => { state.view = value; draw(); }));
-  if (!readOnly) right.append(button('＋ 新增资源', () => ctx.openResource(), 'primary'));
+  if (!readOnly) right.append(reset, button('＋ 新增资源', () => ctx.openResource(), 'primary'));
   if (!readOnly && ctx.mode === 'gas' && ctx.resourceShare) {
     right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
-      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), new Set(top.map(row => row.Resource_ID)))));
+      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), new Set(pinnedRows().map(row => row.Resource_ID)))));
   }
   controls.append(left, right);
-  const pinned = el('section', '', 'res-pinned-section');
-  pinned.append(el('h2', '全局高频置顶资料架'), top.length ? shelf : el('p', '暂无可置顶的全局资料', 'muted'));
+  drawShelf();
   draw();
-  if (!readOnly || top.length) content.append(pinned);
+  if (!readOnly || pinnedRows().length) content.append(pinned);
   content.append(controls, counts, results);
   return { content };
 }
