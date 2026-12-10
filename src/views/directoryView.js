@@ -1,3 +1,4 @@
+import { resourceShareHash } from '../share.js';
 import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
 export { resolveResourceIcon } from '../resourceIcons.js';
@@ -249,7 +250,7 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   const selectedShare = () => shares.find(share => share.fileId === existing.value);
   function display(share) {
     const link = new URL('./report.html', location.href);
-    link.hash = ['resources', encodeURIComponent(endpoint), share.fileId, share.secret].join('.');
+    link.hash = resourceShareHash(endpoint, share);
     const input = el('input');
     input.readOnly = true;
     input.value = link.href;

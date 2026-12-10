@@ -1,12 +1,12 @@
 import { renderResources } from './views/directoryView.js';
 import { imagePreview } from './attachments.js';
-import { parseReport } from './share.js';
+import { parseReport, parseResourceShareHash } from './share.js';
 import { bossBriefSections, reportSections } from './views/bossView.js';
 import { el, heading, panel, safeLink } from './ui.js';
 
 const root = document.getElementById('report');
 try {
-  if (location.hash.startsWith('#resources.')) {
+  if (location.hash.startsWith('#resources.') || location.hash.startsWith('#r1.')) {
     await renderResourceShare(location.hash);
   } else if (location.hash.startsWith('#task.')) {
     await renderTaskShare(location.hash);
@@ -45,11 +45,7 @@ try {
 
 
 async function renderResourceShare(hash) {
-  const parts = /^#resources\.(.+)\.([\w-]{10,150})\.([a-f0-9-]{36})$/.exec(hash);
-  if (!parts) throw new Error('链接无效');
-  const [, encoded, fileId, secret] = parts;
-  const endpoint = decodeURIComponent(encoded);
-  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(endpoint)) throw new Error('链接无效');
+  const { endpoint, fileId, secret } = parseResourceShareHash(hash);
   const response = await fetch(endpoint, {
     method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(25000),
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
