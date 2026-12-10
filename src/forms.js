@@ -342,7 +342,7 @@ export function resourceEditor(ctx, row, save) {
     field('链接', 'Link', { type: 'url', value: row?.Link, required: true }),
     field('分类', 'Category', { value: row?.Category }),
     field('说明', 'Description', { type: 'textarea', value: row?.Description }),
-    field('所属项目', 'Owner_Project_ID', { value: row?.Owner_Project_ID || ctx.scope,
+    field('所属项目', 'Owner_Project_ID', { value: row ? (row.Scope === 'Global' ? '' : row.Owner_Project_ID || '') : ctx.scope,
       choices: [['', '全局'], ...ctx.model.allProjects.map(project => [project.Project_ID, project.Project_Name])] })
   ];
   const icon = field('资源图标', 'Resource_Icon', {
@@ -360,13 +360,11 @@ export function resourceEditor(ctx, row, save) {
   }
   for (const control of [...controls.slice(0, 3), icon]) control.input.addEventListener('input', refreshIcon);
   refreshIcon();
-  if (row) controls.at(-1).input.disabled = true;
   form.append(...controls.map(control => control.wrapper));
   form.append(icon.wrapper, preview);
   submitForm(form, '保存资源', data => {
     const payload = Object.fromEntries(data);
-    payload.Owner_Project_ID = row ? row.Owner_Project_ID || '' : payload.Owner_Project_ID;
-    payload.Scope = row?.Scope || (payload.Owner_Project_ID ? 'Project' : 'Global');
+    payload.Scope = payload.Owner_Project_ID ? 'Project' : 'Global';
     if (row) Object.assign(payload, { Resource_ID: row.Resource_ID, expectedVersion: Number(row.Record_Version || 0) });
     return save(payload);
   });
