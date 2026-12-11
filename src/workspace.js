@@ -289,7 +289,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       if (selected && scroll) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
-  function openTask(id, compose = false) {
+  function openTask(id, compose = false, followSelection = false) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
@@ -302,12 +302,22 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
     }
     const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
+    const workspace = host.closest('.workspace');
+    const records = split && host.querySelector('.records-table-view');
+    if (records && !document.body.classList.contains('records-split-open')) {
+      const measure = selector => workspace.querySelector(selector)?.getBoundingClientRect();
+      workspace.style.setProperty('--records-filter-height', measure('.records-filters').height + 'px');
+      workspace.style.setProperty('--records-toolbar-height', measure('.toolbar').height + 'px');
+      const tableWidth = measure('.records-table table')?.width;
+      if (tableWidth) workspace.style.setProperty('--records-table-width', tableWidth + 'px');
+    }
+    const scrollBeforeOpen = records && { left: window.scrollX, top: window.scrollY };
     const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
       { modal: !split, parent: split ? host.closest('.workspace') : document.body });
     const onBackdrop = event => {
       if (split) {
         return !document.querySelector('dialog:modal') &&
-          !event.target.closest('dialog, button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="tab"]') &&
+          !event.target.closest('dialog, .records-advanced-filters, button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="tab"]') &&
           event.clientX < shell.getBoundingClientRect().left;
       }
       const bounds = shell.getBoundingClientRect();
@@ -329,12 +339,18 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     }, pointerOptions);
     drawer = { id, shell, body };
     document.body.classList.toggle('records-split-open', split);
-    markSelectedTask(true);
+    markSelectedTask(!records || followSelection);
+    if (scrollBeforeOpen && !followSelection) window.scrollTo({ ...scrollBeforeOpen, behavior: 'instant' });
     shell.addEventListener('close', () => {
       pointerListeners.abort();
       if (drawer?.shell !== shell) return;
       drawer = undefined;
       document.body.classList.remove('records-split-open');
+      for (const property of ['--records-filter-height', '--records-toolbar-height', '--records-table-width']) {
+        workspace.style.removeProperty(property);
+      }
+      const more = host.querySelector('.records-more-filters[aria-expanded="true"]');
+      more?.click();
       markSelectedTask();
     });
     shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
@@ -457,7 +473,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       const position = ids.indexOf(drawer.id);
       if (position >= 0 && ids.length > 1) {
         event.preventDefault();
-        openTask(ids[(position + (event.key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length]);
+        openTask(ids[(position + (event.key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length], false, true);
         return;
       }
     }

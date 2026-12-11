@@ -518,7 +518,7 @@ input[type=range] { accent-color: var(--sage); }
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
 }
-html:has(.records-drawer[open]) { scrollbar-width: none; }
+html:has(.records-table-view) { scrollbar-gutter: stable; }
 .directory-metrics, .directory-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -568,7 +568,9 @@ html:has(.records-drawer[open]) { scrollbar-width: none; }
   .records-split-open { --records-drawer-width: clamp(23rem, 35vw, 37rem); }
   .records-split-open .workspace { padding-inline-end: var(--records-drawer-width); }
   .records-drawer { width: var(--records-drawer-width); }
-  .records-split-open .records-main { padding-inline: clamp(.75rem, 1.5vw, 2rem); }
+  .records-split-open .workspace:not(:has(.records-table-view)) .records-main {
+    padding-inline: clamp(.75rem, 1.5vw, 2rem);
+  }
 }
 .task-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 50rem) {
@@ -1417,3 +1419,45 @@ dialog.mail-modal {
 :is(.res-card, .res-pinned).drag-over { outline: 2px dashed var(--signal-yellow-border); outline-offset: -2px; }
 .res-card.drag-over { background: #fff7d9; }
 .res-pinned.drag-over { background: var(--bg-carbon-elevated); }
+
+
+.records-advanced-filters { display: contents; }
+.records-more-filters { display: none; }
+@media (min-width: 1180px) {
+  .records-split-open .workspace:has(.records-table-view) > .toolbar {
+    box-sizing: border-box;
+    block-size: var(--records-toolbar-height, auto);
+  }
+  .records-split-open .records-table-view .records-table table {
+    width: var(--records-table-width, calc(100% + var(--records-drawer-width)));
+  }
+  .records-split-open .records-table-view .records-filters {
+    position: relative;
+    box-sizing: border-box;
+    block-size: var(--records-filter-height, auto);
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .records-split-open .records-table-view .records-task-search { min-width: 0; }
+  .records-split-open .records-table-view .records-more-filters {
+    display: block;
+    flex: none;
+    margin-inline-start: auto;
+  }
+  .records-split-open .records-table-view .records-advanced-filters { display: none; }
+  .records-split-open .records-table-view .filters-expanded .records-advanced-filters {
+    position: absolute;
+    z-index: 4;
+    inset-block-start: calc(100% + .35rem);
+    inset-inline-end: 0;
+    display: grid;
+    width: min(100%, 29rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+    padding: .8rem;
+    background: var(--bg-paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    box-shadow: 0 8px 20px #1e191324;
+  }
+}
