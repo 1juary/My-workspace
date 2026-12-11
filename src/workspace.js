@@ -308,8 +308,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       const measure = selector => workspace.querySelector(selector)?.getBoundingClientRect();
       workspace.style.setProperty('--records-filter-height', measure('.records-filters').height + 'px');
       workspace.style.setProperty('--records-toolbar-height', measure('.toolbar').height + 'px');
-      const tableWidth = measure('.records-table table')?.width;
-      if (tableWidth) workspace.style.setProperty('--records-table-width', tableWidth + 'px');
+      for (const row of records.querySelectorAll('.records-table tr')) {
+        row.style.setProperty('--records-row-height', row.getBoundingClientRect().height + 'px');
+      }
     }
     const scrollBeforeOpen = records && { left: window.scrollX, top: window.scrollY };
     const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
@@ -346,9 +347,10 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       if (drawer?.shell !== shell) return;
       drawer = undefined;
       document.body.classList.remove('records-split-open');
-      for (const property of ['--records-filter-height', '--records-toolbar-height', '--records-table-width']) {
+      for (const property of ['--records-filter-height', '--records-toolbar-height']) {
         workspace.style.removeProperty(property);
       }
+      for (const row of host.querySelectorAll('.records-table tr')) row.style.removeProperty('--records-row-height');
       const more = host.querySelector('.records-more-filters[aria-expanded="true"]');
       more?.click();
       markSelectedTask();

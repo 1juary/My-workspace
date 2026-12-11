@@ -1421,6 +1421,7 @@ dialog.mail-modal {
 .res-pinned.drag-over { background: var(--bg-carbon-elevated); }
 
 
+.records-table-view { grid-template-columns: minmax(0, 1fr); }
 .records-advanced-filters { display: contents; }
 .records-more-filters { display: none; }
 @media (min-width: 1180px) {
@@ -1429,8 +1430,25 @@ dialog.mail-modal {
     block-size: var(--records-toolbar-height, auto);
   }
   .records-split-open .records-table-view .records-table table {
-    width: var(--records-table-width, calc(100% + var(--records-drawer-width)));
+    width: 100%;
+    min-width: 56rem;
   }
+  .records-split-open .records-table-view .records-table tr { height: var(--records-row-height, auto); }
+  .records-split-open .records-table-view .records-table :is(th, td) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .records-split-open .records-table-view .table-sort { white-space: nowrap; }
+  .records-split-open .records-table-view .records-table .text-button {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .records-split-open .records-table-view .records-table th:nth-child(2) { width: 22%; }
+  .records-split-open .records-table-view .records-table th:nth-child(8) { width: 11%; }
+  .records-split-open .records-table-view .records-table td:nth-child(8) .badge { padding-inline: .25rem; }
+
   .records-split-open .records-table-view .records-filters {
     position: relative;
     box-sizing: border-box;
