@@ -107,7 +107,7 @@ export function renderRecords(ctx) {
   const content = el('div', '', 'view-stack');
   const results = el('div');
   const header = el('div', '', 'filters');
-  const count = el('p', '', 'muted');
+  const count = el('p', '', 'muted records-count');
   count.setAttribute('role', 'status');
   const selects = [];
   function selector(label, key, options, validOptions = options) {
@@ -164,9 +164,15 @@ export function renderRecords(ctx) {
         groups.get(key).push(task);
       }
       const ordered = [...groups.values()].flat();
+      const taskTitle = task => {
+        const label = task.Task_Name + (task.Image_URL ? ' · IMG' : '');
+        const link = button(label, () => ctx.openTask(task.Task_ID), 'text-button');
+        link.title = label;
+        return link;
+      };
       const recordsTable = table(RECORD_COLUMNS, ordered.map(task => [
         el('span', task.Task_ID, 'mono'),
-        button(task.Task_Name + (task.Image_URL ? ' · IMG' : ''), () => ctx.openTask(task.Task_ID), 'text-button'),
+        taskTitle(task),
         projectCode(task), taskCategory(task),
         task.DRI, statusSelect(task, ctx), progressCell(task), dateCell(task), latestCell(task)
       ]));
