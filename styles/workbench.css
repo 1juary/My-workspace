@@ -71,7 +71,35 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .task-meta dd { margin: 0; overflow-wrap: anywhere; }
 .task-meta dt { color: var(--muted); }
 .update-entry { border-top: 1px solid var(--line); padding-top: 0.65rem; }
-.update-entry > h3 { margin: 0.25rem 0; font-size: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-details { margin-block: .55rem; }
+.update-detail + .update-detail {
+  border-block-start: 1px dashed var(--line);
+  margin-block-start: .55rem;
+  padding-block-start: .55rem;
+}
+.update-detail-label {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin: 0 0 .2rem;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.update-detail-label::before {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  flex: none;
+  background: currentColor;
+  border-radius: 1px;
+}
+.update-detail[data-kind="impact"] .update-detail-label { color: var(--terracotta); }
+.update-detail[data-kind="impact"] .update-detail-label::before { border-radius: 50%; }
+.update-detail[data-kind="next"] .update-detail-label { color: var(--blue); }
+.update-detail[data-kind="next"] .update-detail-label::before {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.update-detail p { margin: 0; line-height: 1.55; }
 .update-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .plain-list { display: grid; gap: 0.35rem; list-style: none; padding: 0; margin: 0.5rem 0; }
 .plain-list li { display: flex; justify-content: space-between; gap: 0.5rem; border-bottom: 1px solid var(--line); padding-bottom: 0.3rem; }

@@ -375,9 +375,20 @@ export function taskDetails(ctx, task) {
       edit.setAttribute('aria-label', '编辑动态');
       header.append(edit);
     }
-    entry.append(header, el('h3', update.Fact || '动态'));
-    if (update.Impact) entry.append(el('p', '影响 · ' + update.Impact));
-    if (update.Next_Step) entry.append(el('p', '下一步 · ' + update.Next_Step));
+    entry.append(header);
+    const details = el('div', '', 'update-details');
+    for (const [kind, label, value] of [
+      ['fact', '客观事实（FACT）', update.Fact],
+      ['impact', '影响评估（IMPACT）', update.Impact],
+      ['next', '下一步行动（NEXT）', update.Next_Step]
+    ]) {
+      if (!value?.trim()) continue;
+      const section = el('div', '', 'update-detail');
+      section.dataset.kind = kind;
+      section.append(el('h3', label, 'update-detail-label'), el('p', value));
+      details.append(section);
+    }
+    if (details.childElementCount) entry.append(details);
     if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图', { drawer: true, idle: true,
       fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
     const resources = model.related('Update', update.Update_ID);
