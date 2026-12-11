@@ -270,7 +270,9 @@ export function renderRecords(ctx) {
       save();
       draw();
     }));
-  content.append(heading('项目记录', [button('新建任务', () => ctx.openCapture('Task'), 'primary')]), switcher, header, count, results);
+  const toolbar = heading('项目记录', [switcher, button('新建任务', () => ctx.openCapture('Task'), 'primary')]);
+  toolbar.classList.add('records-page-heading');
+  content.append(toolbar, header, count, results);
   if (ctx.scope) {
     const project = model.projectById.get(ctx.scope);
     if (project) content.append(panel('项目资源', [

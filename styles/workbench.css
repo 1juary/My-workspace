@@ -805,6 +805,14 @@ html:has(.records-drawer[open]) { scrollbar-width: none; }
 .workspace .view-stack > .page-heading { min-height: 0; justify-content: flex-end; }
 .workspace .view-stack > .page-heading h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .workspace .view-stack > .page-heading:not(:has(.actions)) { position: absolute; }
+.workspace .records-page-heading > .actions {
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.records-page-heading > .actions > .primary { margin-inline-start: auto; }
+
 select:not([multiple]):not([size]):not(.record-status) {
   appearance: none; padding-inline-end: 1.9rem;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m2 2 4 4 4-4' fill='none' stroke='%235B564E' stroke-width='1.5'/%3E%3C/svg%3E");
