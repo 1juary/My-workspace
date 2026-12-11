@@ -250,7 +250,11 @@ export function renderRecords(ctx) {
     const summary = el('span', update?.Fact || '—', 'task-summary');
     if (update?.Fact) summary.title = update.Fact;
     line.append(tag, summary);
-    if (!ctx.readOnly) line.append(button('+ 动态', () => ctx.openTask(task.Task_ID, true), 'record-add'));
+    if (!ctx.readOnly) {
+      const actions = el('span', '', 'record-row-end');
+      actions.append(button('+ 动态', () => ctx.openTask(task.Task_ID, true), 'record-add'));
+      line.append(actions);
+    }
     return line;
   }
   const overdue = field('仅看逾期', '', { type: 'checkbox', value: state.overdue });

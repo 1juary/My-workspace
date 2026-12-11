@@ -504,6 +504,19 @@ input[type=range] { accent-color: var(--sage); }
   font-size: 12px;
   white-space: nowrap;
 }
+.record-row-end {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  padding-inline-start: .75rem;
+  margin-inline-start: -.75rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .records-table tr:not(.record-selected) .record-add { opacity: 0; }
+  .records-table tr:not(.record-selected) .record-row-end:hover .record-add,
+  .records-table tr:not(.record-selected) .record-add:focus { opacity: 1; }
+}
 .record-add:is(:hover, :focus-visible) {
   background: var(--amber-soft);
   border-color: var(--signal-yellow-border);
