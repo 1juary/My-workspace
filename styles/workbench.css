@@ -816,20 +816,41 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 }
 .res-pinned-copy:hover { color: var(--signal-yellow); border-color: currentColor; background: transparent; }
 .res-controls {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--border-hairline);
   border-radius: 6px;
   background: var(--bg-paper);
 }
-.res-control-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.res-control-right { margin-inline-start: auto; }
-.res-search { width: min(220px, 100%); }
-.res-search { font-size: 0; }
+.res-control-group, .res-control-secondary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.res-control-secondary {
+  justify-content: space-between;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border-hairline);
+}
+.res-control-right { margin-inline-start: auto; justify-content: flex-end; }
+.res-controls .field { margin: 0; }
+.res-search { width: min(220px, 100%); font-size: 0; }
+.res-control-filters > .res-segments {
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.res-control-filters .res-segments button { flex: none; }
+.res-control-filters .res-segments button:focus-visible { outline-offset: -2px; }
+@container (max-width: 36rem) {
+  .res-search { width: 100%; }
+  .res-control-right { width: 100%; margin-inline-start: 0; justify-content: flex-start; }
+}
 .res-search input { margin: 0; font-size: 13px; }
 .res-section-toggle { display: flex; flex-direction: row-reverse; align-items: center; gap: 6px; white-space: nowrap; }
 .res-section-toggle input { margin: 0; }
@@ -929,7 +950,7 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 .res-table table { min-width: 780px; table-layout: fixed; }
 .res-table th:first-child { width: 30%; }
 .res-table th:nth-child(2), .res-table th:nth-child(3) { width: 12%; }
-.res-table :is(th, td):last-child { width: 13.5rem; text-align: end; }
+.res-table :is(th, td):last-child { width: 17rem; text-align: end; }
 .res-table .res-head { align-items: center; }
 .res-table .res-title { font-size: 12.5px; }
 .res-table .res-file { width: 28px; height: 28px; }
@@ -1531,7 +1552,8 @@ dialog.mail-modal {
 
 .res-card[draggable], .res-pinned[draggable] { position: relative; }
 .res-card[draggable] .res-head { padding-inline-end: 22px; }
-.res-card[draggable] .res-footer, .res-card[draggable] .res-actions { flex-wrap: wrap; }
+.res-card .res-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.res-card .res-category { flex: 1 1 0; }
 .res-drag-handle {
   position: absolute;
   inset-block-start: 8px;

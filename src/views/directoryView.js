@@ -563,7 +563,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
   }
 
   const controls = el('div', '', 'res-controls');
-  const left = el('div', '', 'res-control-group');
+  const left = el('div', '', 'res-control-group res-control-filters');
+  const secondary = el('div', '', 'res-control-secondary');
   const right = el('div', '', 'res-control-group res-control-right');
   const search = field('搜索资料', '', { type: 'search', value: state.query || '', placeholder: '搜索文档名、说明、分类…' });
   search.wrapper.classList.add('res-search');
@@ -581,7 +582,7 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
   const type = segments('资源类型', types, state.type, value => { state.type = value; syncSection(); draw(); });
   syncSection();
   left.append(search.wrapper, segments('资源范围', [['', '全部范围'], ['Global', 'Global 公共'], ['Project', 'Project 项目专属']],
-    state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
+    state.scope, value => { state.scope = value; draw(); }), type);
   right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
     value => { state.view = value; draw(); }));
   if (!readOnly) right.append(reset, button('＋ 新增资源', () => ctx.openResource(), 'primary'));
@@ -589,7 +590,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
       filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), pinnedRows().filter(row => safeLink(row.Link).tagName === 'A'), state)));
   }
-  controls.append(left, right);
+  secondary.append(section.wrapper, right);
+  controls.append(left, secondary);
   drawShelf();
   draw();
   if (!readOnly || layout || pinnedRows().length) content.append(pinned);
