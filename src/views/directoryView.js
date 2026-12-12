@@ -67,8 +67,15 @@ function metric(label, value, detail) {
 
 export function renderDri(ctx) {
   const state = ctx.state.dri ||= { entity: '', view: 'cards', assigned: false };
-  const content = el('div', '', 'view-stack');
+  const content = el('div', '', 'view-stack directory-dri');
+  const toolbar = el('div', '', 'directory-toolbar');
   const filters = el('div', '', 'directory-controls');
+  const search = field('搜索 DRI', '', { type: 'search', value: state.query || '', placeholder: '搜索姓名、组织或职能' });
+  search.wrapper.classList.add('directory-search');
+  const count = el('p', '', 'directory-result-count muted');
+  count.setAttribute('role', 'status');
+  search.input.addEventListener('input', () => { state.query = search.input.value; drawResults(); });
+  toolbar.append(search.wrapper, filters, count);
   const results = el('div');
   const day = today();
   const loads = driLoads(ctx.model).map(row => ({ ...row, entity: entityType(row.Entity_Type), stats: loadSummary(row.tasks, day) }));
@@ -79,10 +86,11 @@ export function renderDri(ctx) {
   const overview = el('div', '', 'directory-metrics');
   overview.append(
     metric('在册主体分布', contacts.length, entityTypes.map(type => type + ' ' + contacts.filter(row => row.entity === type).length).join(' · ')),
-    metric('当前背负任务主体', registeredLoad.filter(row => row.stats.open).length, '含未开始、进行中及阻塞'),
-    metric('逾期 / 阻塞预警主体', registeredLoad.filter(row => row.stats.warning).length),
+    metric('有待办任务', registeredLoad.filter(row => row.stats.open).length, '在册主体 · 含未开始、进行中及阻塞'),
+    metric('有逾期或阻塞', registeredLoad.filter(row => row.stats.warning).length, '在册主体'),
     metric('平均交付率', average, '各有任务主体的完成率均值，取消任务除外')
   );
+  overview.children[2].classList.add('directory-metric-risk');
   let drawer;
   function viewPerson(person) {
     const all = driLoads({ ...ctx.model, tasks: [...ctx.model.allTasks.values()]
@@ -115,12 +123,21 @@ export function renderDri(ctx) {
   function draw() {
     const assigned = field('仅看有任务', '', { type: 'checkbox', value: state.assigned });
     assigned.input.addEventListener('change', () => { state.assigned = assigned.input.checked; draw(); });
-    const view = tabs([['cards', '负荷卡片墙'], ['table', '精密矩阵表']], state.view,
+    const view = tabs([['cards', '卡片'], ['table', '任务矩阵']], state.view,
       value => { state.view = value; draw(); });
     const entities = [...new Set([...entityTypes, ...loads.map(row => row.entity)])];
     filters.replaceChildren(view, assigned.wrapper,
       tabs([['', '全部主体'], ...entities.map(type => [type, type])], state.entity, value => { state.entity = value; draw(); }));
-    const rows = loads.filter(row => (!state.entity || row.entity === state.entity) && (!state.assigned || row.tasks.length));
+    drawResults();
+  }
+
+  function drawResults() {
+    const query = (state.query || '').trim().toLowerCase();
+    const rows = loads.filter(row => (!state.entity || row.entity === state.entity) &&
+      (!state.assigned || row.tasks.length) &&
+      (!query || [row.DRI_Name, row.Organization, row.Department_Role].some(value =>
+        String(value || '').toLowerCase().includes(query))));
+    count.textContent = rows.length + ' 个主体';
     if (!rows.length) {
       results.replaceChildren(el('p', '暂无符合条件的 DRI', 'muted'));
       return;
@@ -141,10 +158,18 @@ export function renderDri(ctx) {
         if (!event.target.closest('button')) viewPerson(row);
       });
       const title = el('div', '', 'directory-card-title');
-      title.append(el('span', Array.from(row.DRI_Name || '—').slice(0, 2).join(''), 'directory-avatar mono'),
-        button(row.DRI_Name || '未命名', () => viewPerson(row), 'text-button'), badge(row.entity));
-      card.append(title, el('p', roleOf(row) || '—', 'muted'), workload(row.stats));
-      const actions = el('div', '', 'actions');
+      const name = row.DRI_Name || '未命名';
+      const avatar = el('span', Array.from(name).slice(0, /[\\u3000-\\u9fff]/.test(name[0]) ? 1 : 2).join(''), 'directory-avatar');
+      avatar.setAttribute('aria-hidden', 'true');
+      const identity = el('div', '', 'directory-identity');
+      const open = button(name, () => viewPerson(row), 'text-button');
+      open.title = name;
+      identity.append(open, el('span', row.entity, 'directory-entity'));
+      title.append(avatar, identity);
+      const role = el('p', roleOf(row), 'directory-role muted');
+      role.title = role.textContent;
+      card.append(title, role, workload(row.stats));
+      const actions = el('div', '', 'directory-card-footer');
       if (row.stats.warning) actions.append(badge('逾期 / 阻塞', 'risk'));
       const email = emailOf(row);
       if (email) actions.append(copyAction('复制邮箱', email, ctx));
@@ -155,7 +180,7 @@ export function renderDri(ctx) {
   }
 
   draw();
-  content.append(heading('DRI 负荷'), overview, filters, results);
+  content.append(heading('DRI 负荷'), overview, toolbar, results);
   return { content };
 }
 
