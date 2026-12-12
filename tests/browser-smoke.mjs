@@ -142,13 +142,83 @@ try {
   await until('document.getElementById("projects").textContent.includes("OFFLINE")');
   assert.equal(writes.at(-1).client_request_id, first.client_request_id);
   assert.equal(await page('document.getElementById("queue-items").children.length'), 0);
+
+  const projectId = fixture.data.Project_Master[0].Project_ID;
+  const tasks = fixture.data.Task_Master;
+  for (let index = 0; index < 36; index++) {
+    tasks.push({ Task_ID: `T${index}`, Project_ID: projectId, Sort_Order: index,
+      Task_Name: index % 2 ? `长任务 ${index} · ${'多机联调与物料验证'.repeat(8)}` : `短任务 ${index}`,
+      Status: index % 3 === 0 ? 'Done' : 'In Progress', Task_Type: 'Action', Progress: 50 });
+  }
+  await page('document.getElementById("refresh").click(); location.hash = "records"');
+  await until('document.querySelectorAll("[data-record-task]").length === 36');
+  await page(`
+    window.recordRow = id => document.querySelector('[data-record-task="' + id + '"]');
+    window.recordsTable = () => document.querySelector('.records-table');
+    window.recordGeometry = id => {
+      const row = recordRow(id).getBoundingClientRect();
+      return { x: row.left, y: row.top, height: row.height,
+        header: recordsTable().querySelector('thead').getBoundingClientRect().top };
+    };
+  `);
+  for (const width of [1840, 1180]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    await page('window.scrollTo(0, 0)');
+    const geometry = await page('[recordGeometry("T0"), recordGeometry("T1")]');
+    await page('recordRow("T1").querySelector("button").click()');
+    await until('document.querySelector(".records-drawer[open]")');
+    assert.deepEqual(await page('[recordGeometry("T0"), recordGeometry("T1")]'), geometry, `open at ${width}px`);
+    await page(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
+    assert.equal(await page('recordRow("T2").classList.contains("record-selected")'), true);
+    assert.deepEqual(await page('[recordGeometry("T0"), recordGeometry("T1")]'), geometry, `switch at ${width}px`);
+    await page('document.querySelector(".records-drawer[open] .dialog-heading button").click()');
+    await until('!document.body.classList.contains("records-split-open")');
+    assert.deepEqual(await page('[recordGeometry("T0"), recordGeometry("T1")]'), geometry, `close at ${width}px`);
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1180, height: 800, deviceScaleFactor: 1, mobile: false });
+  const longRowHeight = await page('recordGeometry("T15").height');
+  await page(`
+    window.scrollTo(0, window.scrollY + recordGeometry('T15').y - document.querySelector('.toolbar').offsetHeight + 5);
+    recordRow('T15').querySelector('button').click();
+    recordsTable().scrollLeft = 70;
+  `);
+  const anchorTop = await page('recordGeometry("T15").y');
+  const tableLeft = await page('recordsTable().scrollLeft');
+  assert.ok(tableLeft > 0);
+  tasks.unshift({ ...tasks[0], Task_ID: 'T-new', Task_Name: '同步新增任务', Sort_Order: -1 });
+  await page('document.getElementById("refresh").click()');
+  await until('recordRow("T-new")');
+  assert.ok(Math.abs(await page('recordGeometry("T15").y') - anchorTop) <= 1);
+  assert.equal(await page('recordGeometry("T15").height'), longRowHeight);
+  assert.equal(await page('recordsTable().scrollLeft'), tableLeft);
+  assert.equal(await page('recordRow("T15").classList.contains("record-selected")'), true);
+  await page('document.querySelector(".records-drawer[open] .dialog-heading button").click()');
+  await until('!document.body.classList.contains("records-split-open")');
+  assert.ok(Math.abs(await page('recordGeometry("T15").y') - anchorTop) <= 1);
+  await page('recordRow("T15").querySelector("button").click(); recordsTable().scrollLeft = ' + tableLeft);
+  await page(`
+    const search = document.querySelector('.records-task-search input');
+    search.value = '长任务';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  `);
+  assert.equal(await page('document.querySelectorAll("[data-record-task]").length'), 18);
+  assert.equal(await page('recordGeometry("T15").height'), longRowHeight);
+  assert.equal(await page('recordsTable().scrollLeft'), tableLeft);
+  await page('recordsTable().querySelector("thead button").click(); recordsTable().querySelector("thead button").click()');
+  assert.equal(await page('recordsTable().querySelector("tbody tr").dataset.recordTask'), 'T35');
+  assert.equal(await page('recordGeometry("T15").height'), longRowHeight);
+  assert.equal(await page('recordsTable().scrollLeft'), tableLeft);
+  assert.equal(await page('recordRow("T15").classList.contains("record-selected")'), true);
+  await page('document.querySelector(".records-drawer[open] .dialog-heading button").click(); location.hash = ""');
+  await until('!document.body.classList.contains("records-split-open") && !document.getElementById("overview").hidden');
+
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await page('document.documentElement.scrollWidth === window.innerWidth'), true);
   await page('document.getElementById("open-settings").click(); document.getElementById("use-mock").click()');
   await until('document.getElementById("mode").textContent.includes("本地演示")');
   assert.equal(await page('document.getElementById("projects").textContent.includes("OFFLINE")'), false);
   assert.equal(errors.length, 0, JSON.stringify(errors));
-  console.log('Browser smoke passed: mock/GAS switch, validation, real IndexedDB reload, UUID retry, 390px, no JS console errors.');
+  console.log('Browser smoke passed: mock/GAS switch, validation, real IndexedDB reload, UUID retry, records split layout, 390px, no JS console errors.');
 } finally {
   socket?.close();
   browser.kill();

@@ -22,6 +22,8 @@ const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '
 
 export function createWorkspace({ submit, notify, scanDrive, resourceShare, notificationRules, sendMention, fetchDrawerImage }) {
   const host = document.getElementById('workbench-view');
+  const workspace = host.closest('.workspace');
+  const toolbar = workspace.querySelector('.toolbar');
   const overview = document.getElementById('overview');
   const filters = document.getElementById('business-toolbar');
   const project = document.getElementById('project-scope');
@@ -49,7 +51,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
-      getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '',
+      getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '', preserveRecordsLayout,
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
 
@@ -289,10 +291,74 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       if (selected && scroll) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
+  function recordsScroll(keepTaskAnchor = true) {
+    const table = host.querySelector('.records-table-view .records-table');
+    const anchors = new Map();
+    const top = toolbar.getBoundingClientRect().bottom;
+    if (keepTaskAnchor && table && table.getBoundingClientRect().top < top) {
+      for (const row of table.querySelectorAll('[data-record-task]')) {
+        const bounds = row.getBoundingClientRect();
+        if (bounds.top >= window.innerHeight) break;
+        if (bounds.bottom > top) anchors.set(row.dataset.recordTask, bounds.top);
+      }
+    }
+    return { left: window.scrollX, top: window.scrollY, tableLeft: table?.scrollLeft ?? 0, anchors };
+  }
+  function restoreRecordsScroll(position) {
+    const table = host.querySelector('.records-table-view .records-table');
+    let top = position.top;
+    if (table) {
+      table.scrollLeft = position.tableLeft;
+      if (position.anchors.size) {
+        const rows = new Map(Array.from(table.querySelectorAll('[data-record-task]'), row => [row.dataset.recordTask, row]));
+        for (const [id, previousTop] of position.anchors) {
+          const row = rows.get(id);
+          if (!row) continue;
+          top = window.scrollY + row.getBoundingClientRect().top - previousTop;
+          break;
+        }
+      }
+    }
+    window.scrollTo({ left: position.left, top, behavior: 'instant' });
+  }
+  function measureRecordsLayout() {
+    const records = host.querySelector('.records-table-view');
+    if (!records) return;
+    // Measure the full-width layout, including freshly rendered rows, before applying split styles.
+    const split = document.body.classList.contains('records-split-open');
+    document.body.classList.remove('records-split-open');
+    try {
+      const height = node => node.getBoundingClientRect().height + 'px';
+      const filterHeight = height(records.querySelector('.records-filters'));
+      const toolbarHeight = height(toolbar);
+      const rows = [...records.querySelectorAll('.records-table tr')];
+      const heights = rows.map(height);
+      workspace.style.setProperty('--records-filter-height', filterHeight);
+      workspace.style.setProperty('--records-toolbar-height', toolbarHeight);
+      rows.forEach((row, index) => row.style.setProperty('--records-row-height', heights[index]));
+    } finally {
+      document.body.classList.toggle('records-split-open', split);
+    }
+  }
+  function preserveRecordsLayout(change, keepTaskAnchor = true) {
+    if (!drawer?.shell.open || !document.body.classList.contains('records-split-open')) {
+      change();
+      return;
+    }
+    const position = recordsScroll(keepTaskAnchor);
+    change();
+    if (host.querySelector('.records-table-view')) {
+      measureRecordsLayout();
+      restoreRecordsScroll(position);
+    }
+  }
   function openTask(id, compose = false, followSelection = false) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
+    const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
+    const records = split && host.querySelector('.records-table-view');
+    const scrollBeforeOpen = records && recordsScroll();
     if (drawer?.shell.open) {
       if (drawer.dirty && !window.confirm('放弃未保存的动态？')) return;
       drawer.shell.close();
@@ -301,20 +367,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     function canClose() {
       return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
     }
-    const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
-    const workspace = host.closest('.workspace');
-    const records = split && host.querySelector('.records-table-view');
-    if (records && !document.body.classList.contains('records-split-open')) {
-      const measure = selector => workspace.querySelector(selector)?.getBoundingClientRect();
-      workspace.style.setProperty('--records-filter-height', measure('.records-filters').height + 'px');
-      workspace.style.setProperty('--records-toolbar-height', measure('.toolbar').height + 'px');
-      for (const row of records.querySelectorAll('.records-table tr')) {
-        row.style.setProperty('--records-row-height', row.getBoundingClientRect().height + 'px');
-      }
-    }
-    const scrollBeforeOpen = records && { left: window.scrollX, top: window.scrollY };
+    if (records && !document.body.classList.contains('records-split-open')) measureRecordsLayout();
     const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
-      { modal: !split, parent: split ? host.closest('.workspace') : document.body });
+      { modal: !split, parent: split ? workspace : document.body });
     const onBackdrop = event => {
       if (split) {
         return !document.querySelector('dialog:modal') &&
@@ -340,11 +395,21 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     }, pointerOptions);
     drawer = { id, shell, body };
     document.body.classList.toggle('records-split-open', split);
-    markSelectedTask(!records || followSelection);
-    if (scrollBeforeOpen && !followSelection) window.scrollTo({ ...scrollBeforeOpen, behavior: 'instant' });
+    markSelectedTask(!records);
+    if (scrollBeforeOpen) restoreRecordsScroll(scrollBeforeOpen);
+    if (records && followSelection) {
+      const row = records.querySelector('.record-selected');
+      if (row) {
+        const bounds = row.getBoundingClientRect();
+        const top = toolbar.getBoundingClientRect().bottom;
+        const distance = bounds.top < top ? bounds.top - top : Math.max(0, bounds.bottom - window.innerHeight);
+        if (distance) window.scrollBy({ top: distance, behavior: 'instant' });
+      }
+    }
     shell.addEventListener('close', () => {
       pointerListeners.abort();
       if (drawer?.shell !== shell) return;
+      const position = split && route() === 'records' && host.querySelector('.records-table-view') && recordsScroll();
       drawer = undefined;
       document.body.classList.remove('records-split-open');
       for (const property of ['--records-filter-height', '--records-toolbar-height']) {
@@ -354,6 +419,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       const more = host.querySelector('.records-more-filters[aria-expanded="true"]');
       more?.click();
       markSelectedTask();
+      if (position) restoreRecordsScroll(position);
     });
     shell.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
     shell.addEventListener('click', event => {
@@ -445,7 +511,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     currentView?.cleanup?.();
     currentView = pages[active][1](current());
     signature = { active, snapshot, scope, source };
-    host.replaceChildren(currentView.content);
+    preserveRecordsLayout(() => host.replaceChildren(currentView.content));
     markSelectedTask();
   }
   function openCommands() {

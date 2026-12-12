@@ -140,7 +140,11 @@ export function renderRecords(ctx) {
     task => task.Due_Date,
     task => latest.get(task.Task_ID)?.Update_Date
   ];
-  function draw() {
+  function draw(keepTaskAnchor = true) {
+    if (content.isConnected) ctx.preserveRecordsLayout(renderResults, keepTaskAnchor);
+    else renderResults();
+  }
+  function renderResults() {
     const query = state.query.trim().toLowerCase();
     const rows = model.tasks.filter(task =>
       (!state.status || state.status === task.Status) &&
@@ -205,7 +209,7 @@ export function renderRecords(ctx) {
           state.sortDescending = active ? !state.sortDescending : index === 8;
           state.sortColumn = label;
           save();
-          draw();
+          draw(false);
           const updated = results.querySelector('.records-table');
           updated.scrollLeft = scrollLeft;
           updated.querySelectorAll('thead button')[index]?.focus({ preventScroll: true });
