@@ -405,11 +405,19 @@ export function taskDetails(ctx, task) {
   more.append(el('summary', '更多信息'), info);
   overview.append(summary, actions, more);
   body.append(overview, editor);
-  if (task.Image_URL) body.append(imagePreview(task.Image_URL, '任务示意图', { drawer: true,
-    fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) }));
+  if (task.Image_URL) {
+    const preview = imagePreview(task.Image_URL, '任务示意图', { drawer: true,
+      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) });
+    preview.classList.add('drawer-task-image');
+    body.append(preview);
+  }
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
-  body.append(panel('关联资源', [linkedResources(ctx, model.related('Task', task.Task_ID))]));
+  const resources = model.related('Task', task.Task_ID);
+  const resourcePanel = panel('关联资源', [linkedResources(ctx, resources)]);
+  resourcePanel.classList.add('drawer-task-resources');
+  resourcePanel.classList.toggle('is-empty', !resources.length);
+  body.append(resourcePanel);
   const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
   const receiptsByUpdate = new Map();
   if (!ctx.readOnly && ctx.mode === 'gas') {

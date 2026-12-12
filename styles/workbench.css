@@ -77,22 +77,47 @@ progress { width: 5.5rem; accent-color: var(--green); }
   flex-wrap: wrap;
   align-items: center;
   gap: .35rem .65rem;
-  padding: .55rem .65rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
+  padding-block: .1rem .65rem;
+  border-block-end: 1px solid var(--border-hairline);
   font-size: .9rem;
   color: var(--ink-secondary);
 }
 .drawer-task-summary > span { overflow-wrap: anywhere; }
 .drawer-task-summary strong { color: var(--ink); }
 .drawer-task-summary .mono { white-space: nowrap; }
-.drawer-task-project { background: var(--amber-soft); color: var(--ink); }
+.drawer-task-project { background: var(--bg-canvas); color: var(--ink); }
 .drawer-task-actions { gap: .4rem; }
-.drawer-task-actions button { padding-inline: .6rem; }
+.drawer-task-actions button { padding: .4rem .6rem; }
+.drawer-task-actions button:not(.primary),
+.task-drawer .dialog-heading button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+.drawer-task-actions button:not(.primary):hover,
+.task-drawer .dialog-heading button:hover { background: var(--bg-elevated); }
 .drawer-task-more { font-size: .9rem; }
 .drawer-task-more > summary { cursor: pointer; width: fit-content; color: var(--ink-secondary); }
 .drawer-task-more > .task-meta { margin-block-start: .45rem; }
+.drawer-task-image {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: .9rem;
+}
+.drawer-task-image:hover { color: var(--ink); text-decoration: underline; }
+.drawer-task-resources.is-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .75rem;
+  padding: .5rem 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.drawer-task-resources.is-empty h2 { margin: 0; font-size: .9rem; }
 .update-entry { border-top: 1px solid var(--line); padding-top: 0.65rem; }
 .update-details { margin-block: .55rem; }
 .update-detail + .update-detail {
@@ -304,7 +329,18 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .tabs button[aria-pressed=true] { background: var(--bg-elevated); border-color: var(--line); }
 .filters { padding: .8rem; border: 1px solid var(--line); background: var(--bg-paper); border-radius: var(--radius-md); }
 .task-drawer { border-radius: 0; border-width: 0 0 0 1px; }
-.task-drawer .dialog-heading { position: sticky; top: -1.25rem; background: var(--paper); padding-block: .75rem; z-index: 1; }
+.task-drawer .dialog-heading {
+  position: sticky;
+  top: -1.25rem;
+  background: var(--paper);
+  padding-block: .75rem;
+  z-index: 1;
+  flex-wrap: nowrap;
+  gap: .65rem;
+  margin-bottom: .3rem;
+}
+.task-drawer .dialog-heading h2 { min-width: 0; overflow-wrap: anywhere; font-size: 1.25rem; line-height: 1.3; }
+.task-drawer .dialog-heading button { flex: none; }
 .update-entry + .update-entry { margin-top: .6rem; }
 .drop-zone { background: var(--bg-elevated); border-radius: var(--radius-sm); }
 @media (prefers-reduced-motion: no-preference) {
