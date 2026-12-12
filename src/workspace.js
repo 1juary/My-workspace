@@ -461,6 +461,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       const task = ctx.model.allTasks.get(drawer.id);
       if (task) {
         const body = taskDetails(ctx, task);
+        body.querySelector('.drawer-task-more').open = Boolean(drawer.body.querySelector('.drawer-task-more')?.open);
         drawer.body.replaceWith(body);
         drawer.body = body;
         drawer.snapshot = snapshot;

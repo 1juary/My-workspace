@@ -168,6 +168,11 @@ try {
     const geometry = await page('[recordGeometry("T0"), recordGeometry("T1")]');
     await page('recordRow("T1").querySelector("button").click()');
     await until('document.querySelector(".records-drawer[open]")');
+    assert.deepEqual(await page(`[...document.querySelectorAll('.drawer-task-actions button')].map(button => button.textContent)`),
+      ['追加动态', '编辑任务', '挂接报告', '编辑任务图片']);
+    assert.equal(await page('document.querySelector(".drawer-task-more").open'), false);
+    await page('document.querySelector(".drawer-task-more summary").click()');
+    assert.equal(await page('document.querySelector(".drawer-task-more[open] dd:last-child").textContent'), 'T1');
     assert.equal(await page(`
       (() => {
         const { cells } = recordRow('T1');

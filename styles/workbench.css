@@ -70,6 +70,29 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .task-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 0.9rem; margin: 0; }
 .task-meta dd { margin: 0; overflow-wrap: anywhere; }
 .task-meta dt { color: var(--muted); }
+.drawer-task-overview { display: grid; gap: .6rem; min-width: 0; }
+.drawer-task-overview + .inline-update:empty { display: none; }
+.drawer-task-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .65rem;
+  padding: .55rem .65rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-size: .9rem;
+  color: var(--ink-secondary);
+}
+.drawer-task-summary > span { overflow-wrap: anywhere; }
+.drawer-task-summary strong { color: var(--ink); }
+.drawer-task-summary .mono { white-space: nowrap; }
+.drawer-task-project { background: var(--amber-soft); color: var(--ink); }
+.drawer-task-actions { gap: .4rem; }
+.drawer-task-actions button { padding-inline: .6rem; }
+.drawer-task-more { font-size: .9rem; }
+.drawer-task-more > summary { cursor: pointer; width: fit-content; color: var(--ink-secondary); }
+.drawer-task-more > .task-meta { margin-block-start: .45rem; }
 .update-entry { border-top: 1px solid var(--line); padding-top: 0.65rem; }
 .update-details { margin-block: .55rem; }
 .update-detail + .update-detail {

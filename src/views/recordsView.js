@@ -370,18 +370,41 @@ function notificationBadge(receipts) {
 export function taskDetails(ctx, task) {
   const { model } = ctx;
   const body = el('div', '', 'view-stack');
-  const actions = el('div', '', 'actions');
+  const overview = el('div', '', 'drawer-task-overview');
+  const actions = el('div', '', 'actions drawer-task-actions');
   const editor = el('div', '', 'inline-update');
   actions.append(button('追加动态', () => { if (!editor.firstChild) ctx.inlineUpdate(editor, task); }, 'primary'),
     button('编辑任务', () => ctx.openCapture('Task', { task, editing: true })),
     button('挂接报告', () => ctx.openAttach('Task', task.Task_ID)));
+  const project = model.projectById.get(task.Project_ID);
+  const summary = el('div', '', 'drawer-task-summary');
+  if (project?.Project_Code || project?.Project_Name) {
+    const projectLabel = badge(project.Project_Code || project.Project_Name);
+    projectLabel.classList.add('drawer-task-project');
+    projectLabel.title = project.Project_Name || project.Project_Code;
+    summary.append(projectLabel);
+  }
+  summary.append(taskStatus(task));
+  for (const [label, value] of [
+    ['负责人', task.DRI], ['进度', percent(task.Progress) + '%'], ['截止', task.Due_Date]
+  ]) {
+    if (!value) continue;
+    const item = el('span', label + ' ');
+    const detail = el('strong', value, label === '负责人' ? '' : 'mono');
+    item.append(detail);
+    summary.append(item);
+  }
+  const more = el('details', '', 'drawer-task-more');
   const info = el('dl', '', 'task-meta');
   for (const [label, value] of [
-    ['项目', model.projectById.get(task.Project_ID)?.Project_Name], ['状态', STATUS_LABEL[task.Status] || task.Status],
-    ['进度', percent(task.Progress) + '%'], ['DRI', task.DRI], ['优先级', task.Priority],
-    ['截止日期', task.Due_Date], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
-  ]) { info.append(el('dt', label), el('dd', value || '—')); }
-  body.append(actions, editor, info);
+    ['项目全称', project?.Project_Name !== project?.Project_Code ? project?.Project_Name : ''],
+    ['优先级', task.Priority], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
+  ]) {
+    if (value) info.append(el('dt', label), el('dd', value));
+  }
+  more.append(el('summary', '更多信息'), info);
+  overview.append(summary, actions, more);
+  body.append(overview, editor);
   if (task.Image_URL) body.append(imagePreview(task.Image_URL, '任务示意图', { drawer: true,
     fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) }));
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
