@@ -145,6 +145,11 @@ try {
 
   const projectId = fixture.data.Project_Master[0].Project_ID;
   const tasks = fixture.data.Task_Master;
+  for (const [id, name] of [['short', 'BOM'], ['long', 'Cascade_V01_'.repeat(18)]]) {
+    fixture.data.Resource_Master.push({ Resource_ID: id, Resource_Name: name,
+      Scope: 'Global', Link: 'https://example.com/' + id });
+    fixture.data.Task_Resource_Relation.push({ Relation_ID: id, Task_ID: 'T1', Resource_ID: id, Relation_Type: 'Output' });
+  }
   for (let index = 0; index < 36; index++) {
     tasks.push({ Task_ID: `T${index}`, Project_ID: projectId, Sort_Order: index,
       Task_Name: index % 2 ? `长任务 ${index} · ${'多机联调与物料验证'.repeat(8)}` : `短任务 ${index}`,
@@ -168,6 +173,22 @@ try {
     const geometry = await page('[recordGeometry("T0"), recordGeometry("T1")]');
     await page('recordRow("T1").querySelector("button").click()');
     await until('document.querySelector(".records-drawer[open]")');
+    assert.equal(await page(`
+      (() => {
+        const panel = document.querySelector('.drawer-task-resources');
+        const rows = [...panel.querySelectorAll('li')];
+        const rect = (row, selector) => row.querySelector(selector).getBoundingClientRect();
+        const aligned = () => rows.every(row =>
+          rect(row, 'button:first-child').top === rect(row, 'button:last-child').top &&
+          rect(row, 'button:last-child').right === rect(rows[0], 'button:last-child').right &&
+          row.scrollWidth <= row.clientWidth + 1);
+        const wide = aligned() && rect(rows[1], 'a').height > rect(rows[0], 'a').height;
+        panel.style.width = '18rem';
+        const narrow = aligned() && rect(rows[1], '.actions').top >= rect(rows[1], 'a').bottom;
+        panel.style.removeProperty('width');
+        return wide && narrow;
+      })()
+    `), true, `resource title wrapping and stable actions at ${width}px`);
     assert.deepEqual(await page(`[...document.querySelectorAll('.drawer-task-actions button')].map(button => button.textContent)`),
       ['追加动态', '编辑任务', '挂接报告', '编辑任务图片']);
     assert.equal(await page('document.querySelector(".drawer-task-more").open'), false);

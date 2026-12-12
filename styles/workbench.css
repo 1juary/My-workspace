@@ -151,6 +151,27 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .update-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .plain-list { display: grid; gap: 0.35rem; list-style: none; padding: 0; margin: 0.5rem 0; }
 .plain-list li { display: flex; justify-content: space-between; gap: 0.5rem; border-bottom: 1px solid var(--line); padding-bottom: 0.3rem; }
+.drawer-task-resources { container: task-resources / inline-size; }
+.drawer-task-resources .plain-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+  align-items: start;
+  gap: .4rem .6rem;
+}
+.drawer-task-resources .plain-list li > :first-child { overflow-wrap: anywhere; }
+.drawer-task-resources .plain-list .actions {
+  justify-self: end;
+  flex-wrap: nowrap;
+  gap: .35rem;
+}
+.drawer-task-resources .plain-list .actions button {
+  white-space: nowrap;
+  padding: .35rem .55rem;
+}
+@container task-resources (max-width: 24rem) {
+  .drawer-task-resources .plain-list li { grid-template-columns: minmax(0, 1fr) max-content; }
+  .drawer-task-resources .plain-list .actions { grid-column: 1 / -1; }
+}
 .image-button { display: grid; gap: 0.35rem; text-align: left; justify-items: start; width: fit-content; }
 .image-button img { max-width: min(12rem, 100%); max-height: 8rem; object-fit: contain; }
 .drawer-image-button { width: min(14rem, 100%); }
