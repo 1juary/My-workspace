@@ -1495,8 +1495,13 @@ dialog.mail-modal {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .records-split-open .records-table-view .records-table th:nth-child(2) { width: 22%; }
-  .records-split-open .records-table-view .records-table th:nth-child(8) { width: 11%; }
+  .records-split-open .records-table-view .records-table th:nth-child(1) { width: 3.75rem; }
+  .records-split-open .records-table-view .records-table th:nth-child(2) { width: 25%; }
+  .records-split-open .records-table-view .records-table th:is(:nth-child(3), :nth-child(5)) { width: 6%; }
+  .records-split-open .records-table-view .records-table th:nth-child(4) { width: 9%; }
+  .records-split-open .records-table-view .records-table th:nth-child(6) { width: 7.5rem; }
+  .records-split-open .records-table-view .records-table th:nth-child(7) { width: 7%; }
+  .records-split-open .records-table-view .records-table th:nth-child(8) { width: 8.5rem; }
   .records-split-open .records-table-view .records-table td:nth-child(8) .badge { padding-inline: .25rem; }
 
   .records-split-open .records-table-view .records-filters {

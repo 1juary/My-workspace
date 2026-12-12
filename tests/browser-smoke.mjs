@@ -148,7 +148,8 @@ try {
   for (let index = 0; index < 36; index++) {
     tasks.push({ Task_ID: `T${index}`, Project_ID: projectId, Sort_Order: index,
       Task_Name: index % 2 ? `长任务 ${index} · ${'多机联调与物料验证'.repeat(8)}` : `短任务 ${index}`,
-      Status: index % 3 === 0 ? 'Done' : 'In Progress', Task_Type: 'Action', Progress: 50 });
+      Status: index % 3 === 0 ? 'Done' : 'In Progress', Task_Type: 'Action', Progress: 50,
+      Due_Date: '2025-12-31' });
   }
   await page('document.getElementById("refresh").click(); location.hash = "records"');
   await until('document.querySelectorAll("[data-record-task]").length === 36');
@@ -167,6 +168,19 @@ try {
     const geometry = await page('[recordGeometry("T0"), recordGeometry("T1")]');
     await page('recordRow("T1").querySelector("button").click()');
     await until('document.querySelector(".records-drawer[open]")');
+    assert.equal(await page(`
+      (() => {
+        const { cells } = recordRow('T1');
+        const title = cells[1].querySelector('button');
+        const status = cells[5].querySelector('select');
+        const date = cells[7].querySelector('.badge');
+        const available = cell => cell.clientWidth - parseFloat(getComputedStyle(cell).paddingLeft) -
+          parseFloat(getComputedStyle(cell).paddingRight);
+        return title.scrollWidth > title.clientWidth && title.title === title.textContent &&
+          status.selectedOptions[0].text === '进行中' && status.getBoundingClientRect().width < available(cells[5]) &&
+          date.textContent === '2025-12-31' && date.getBoundingClientRect().width <= available(cells[7]);
+      })()
+    `), true, `readable task, status and date at ${width}px`);
     assert.deepEqual(await page('[recordGeometry("T0"), recordGeometry("T1")]'), geometry, `open at ${width}px`);
     await page(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
     assert.equal(await page('recordRow("T2").classList.contains("record-selected")'), true);
