@@ -232,6 +232,7 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   const existing = el('select');
   existing.setAttribute('aria-label', '创建或更新已有分享');
   const details = field('同时分享资源说明与分类', '', { type: 'checkbox' });
+  const folders = field('同时分享所在目录链接', '', { type: 'checkbox' });
   const listing = el('fieldset');
   listing.append(el('legend', '选择要分享的资料'));
   if (!rows.length) listing.append(el('p', '当前筛选没有可分享的链接。', 'muted'));
@@ -295,7 +296,8 @@ function openResourceSharing(ctx, catalog, shelf, state) {
       scope, type, view, query, includeSections
     };
     const result = await ctx.resourceShare('saveResourceShare', {
-      title: title.input.value, ids, layout, includeDetails: details.input.checked, existing: selectedShare()
+      title: title.input.value, ids, layout, includeDetails: details.input.checked,
+      includeFolders: folders.input.checked, existing: selectedShare()
     });
     endpoint = result.endpoint;
     display(result.share);
@@ -315,7 +317,9 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   });
   actions.append(save, revoke);
   body.append(el('p', '持有链接的人可查看清单。原文件仍按各自的权限开放。', 'muted'),
-    existing, title.wrapper, details.wrapper, listing, actions, output, status);
+    existing, title.wrapper, details.wrapper, folders.wrapper,
+    el('p', '目录可能包含未选中的资料，能否打开取决于目录本身的权限。', 'muted'),
+    listing, actions, output, status);
   dialog('分享当前筛选', body);
   void run(() => refresh());
 }

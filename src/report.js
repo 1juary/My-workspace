@@ -1,4 +1,4 @@
-import { renderResources } from './views/directoryView.js?v=resource-share-2';
+import { renderResources } from './views/directoryView.js?v=resource-share-3';
 import { imagePreview } from './attachments.js';
 import { parseReport } from './share.js';
 import { parseResourceShareHash } from './resourceShareLink.js';
@@ -61,7 +61,7 @@ async function renderResourceShare(hash) {
   const rows = snapshot.rows.map(([name, type, url, meta]) => ({
     Resource_ID: meta?.id, Resource_Name: name, Resource_Type: type, Link: url, Scope: meta?.scope,
     Owner_Project_ID: meta?.project, Resource_Icon: meta?.icon,
-    Description: meta?.description, Category: meta?.category
+    Description: meta?.description, Category: meta?.category, Parent_Folder_URL: meta?.parentFolderUrl
   }));
   const projectById = new Map(rows.filter(row => row.Owner_Project_ID)
     .map(row => [row.Owner_Project_ID, { Project_Code: row.Owner_Project_ID }]));
