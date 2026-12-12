@@ -571,6 +571,8 @@ input[type=range] { accent-color: var(--sage); }
 .records-table thead th, .records-count { font-size: 12px; }
 .records-table td:is(:nth-child(1), :nth-child(6), :nth-child(7), :nth-child(8)) { white-space: nowrap; }
 .records-table .text-button {
+  color: var(--ink);
+  font-weight: 500;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -579,34 +581,84 @@ input[type=range] { accent-color: var(--sage); }
   white-space: normal;
   overflow-wrap: break-word;
 }
+.records-table [data-status="Done"] .text-button { color: var(--muted); }
+.records-table .record-selected .text-button,
+.records-table .text-button:is(:hover, :focus-visible) { color: #1946bf; }
+.records-table .text-button:is(:hover, :focus-visible) { text-decoration: underline; }
+.records-table .record-has-image {
+  padding-inline-end: 1.45em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236C675F' stroke-width='1.4' stroke-linejoin='round'%3E%3Crect x='1.5' y='2' width='13' height='12' rx='2'/%3E%3Ccircle cx='5.5' cy='6' r='1.2'/%3E%3Cpath d='m2 12 3-3 2 2 4-4 3.5 3.5'/%3E%3C/svg%3E") no-repeat right top .22em / 1.05em 1.05em;
+}
 .records-table .table-sort { display: inline; max-width: 100%; border: 0; padding: .15rem 0; background: transparent; color: inherit; font: inherit; text-align: start; white-space: normal; }
 .records-table .table-sort:hover { text-decoration: underline; }
 .records-table .table-sort span { color: var(--muted); margin-inline-start: .25em; }
 .records-table th[aria-sort] .table-sort span { color: var(--ink); }
-.records-table .progress-cell { flex-wrap: wrap; gap: .2rem .4rem; }
-.records-table .progress-cell progress { flex: 1 1 1.5rem; min-width: 0; }
+.records-table .progress-cell { flex-wrap: wrap; gap: .2rem .4rem; justify-content: flex-end; }
+.records-table .progress-cell progress {
+  --record-fill: #70869b;
+  flex: 1 1 1.5rem;
+  min-width: 0;
+  height: 4px;
+  /* Keep the original .45rem footprint if the full-width table wraps a percentage. */
+  margin-block: calc(.225rem - 2px);
+  color: var(--record-fill);
+}
+.records-table progress[value="100"] { --record-fill: var(--sage); }
+.records-table [data-status="Blocked"] progress { --record-fill: #a64338; }
+.records-table progress::-webkit-progress-value { background: var(--record-fill); }
+.records-table progress::-moz-progress-bar { background: var(--record-fill); }
 .records-table .progress-cell span { white-space: nowrap; }
+/* Leave room for the 5rem control inside the 8% status column. */
+.records-table td:has(.record-status) { padding-inline: clamp(.2rem, 4% - 2.5rem, .75rem); }
 .records-table .record-status {
+  --status-dot: #89847b;
+  --status-marker: radial-gradient(circle, var(--status-dot) 2.6px, transparent 3.2px);
   max-width: 100%;
-  width: auto;
-  border-radius: 999px;
-  padding: .2rem .35rem;
-  cursor: pointer;
+  padding: .2rem .35rem .2rem .95rem;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border-color: transparent;
+  color: var(--ink-secondary);
+  background: var(--status-marker) no-repeat left .22rem center / .55rem .55rem;
   text-overflow: ellipsis;
+}
+.records-table .record-status[data-tone="info"] { --status-dot: #597a9d; }
+.records-table .record-status[data-tone="good"] { --status-dot: var(--sage); }
+.records-table [data-status="Cancelled"] .record-status {
+  --status-marker: none;
+  color: var(--muted);
+}
+.records-table .record-status[data-tone="risk"] {
+  --status-dot: var(--terracotta);
+  background-color: var(--terracotta-soft);
+  color: #922d23;
+  font-weight: 600;
+}
+.records-table select.record-status {
+  appearance: none;
+  width: 5rem;
+  padding-inline-end: .95rem;
+  cursor: pointer;
+  background-image: var(--status-marker),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%236C675F' stroke-width='1.4'/%3E%3C/svg%3E");
+  background-position: left .22rem center, right .18rem center;
+  background-size: .55rem .55rem, .67rem auto;
+}
+.records-table select.record-status:is(:hover, :focus-visible) { border-color: var(--border-strong); }
+@media (forced-colors: active) {
+  .records-table select.record-status { appearance: auto; padding-inline: 0; background: none; }
 }
 .records-table .record-latest { display: flex; align-items: center; gap: .35rem; min-width: 0; }
 .records-table .record-latest .task-summary { flex: 1; min-width: 0; }
-.record-freshness {
+.records-table .record-freshness {
   flex: none;
   border-radius: .3rem;
   padding: .15rem .35rem;
-  background: var(--paper-2, var(--paper));
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
-.record-freshness[data-freshness=recent] { background: var(--sage-soft); color: var(--green); }
-.record-freshness[data-freshness=stale] { background: var(--terracotta-soft); color: #922d23; }
+.records-table .record-freshness[data-freshness=stale] { background: var(--terracotta-soft); color: #922d23; }
 .record-add {
   flex: none;
   padding: .2rem .45rem;
@@ -747,8 +799,7 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 }
 .task-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 50rem) {
-  .records-table .progress-cell progress { display: none; }
-  .records-table .badge { padding-inline: .15rem; }
+  .records-table .badge:not(.record-status) { padding-inline: .15rem; }
 }
 @container workspace (max-width: 57rem) {
   #overview .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1639,6 +1690,9 @@ dialog.mail-modal {
     min-width: 56rem;
   }
   .records-split-open .records-table-view .records-table tr { height: var(--records-row-height, auto); }
+  /* A wrapped percentage must fit within the row measured before opening the drawer. */
+  .records-split-open .records-table .progress-cell { row-gap: 0; }
+  .records-split-open .records-table .progress-cell progress { margin-block: 0; }
   .records-split-open .records-table-view .records-table :is(th, td) {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1658,6 +1712,21 @@ dialog.mail-modal {
   .records-split-open .records-table-view .records-table th:nth-child(7) { width: 7%; }
   .records-split-open .records-table-view .records-table th:nth-child(8) { width: 8.5rem; }
   .records-split-open .records-table-view .records-table td:nth-child(8) .badge { padding-inline: .25rem; }
+
+  /* Use the cell's vertical padding for the action when the last column is narrow. */
+  @container workspace (max-width: 72rem) {
+    .records-split-open .records-table .record-latest:has(.record-row-end) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0 .25rem;
+      margin-block: -.6rem;
+    }
+    .records-split-open .record-freshness { padding: 0; line-height: 18px; }
+    .records-split-open .record-latest .task-summary { line-height: 18px; }
+    .records-split-open .record-row-end { grid-column: 1 / -1; justify-self: end; }
+    .records-split-open .record-add { padding-block: 1px; }
+    .records-split-open .record-add:focus-visible { outline-offset: -2px; }
+  }
 
   .records-split-open .records-table-view .records-filters {
     position: relative;

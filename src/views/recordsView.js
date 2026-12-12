@@ -10,7 +10,11 @@ export function taskStatus(task) {
 }
 
 function statusSelect(task, ctx) {
-  if (ctx.readOnly) return taskStatus(task);
+  if (ctx.readOnly) {
+    const label = taskStatus(task);
+    label.classList.add('record-status');
+    return label;
+  }
   const control = el('select', '', 'badge status-badge record-status');
   control.setAttribute('aria-label', '修改状态：' + task.Task_Name);
   const initial = task.Status || '';
@@ -172,9 +176,12 @@ export function renderRecords(ctx) {
       }
       const ordered = [...groups.values()].flat();
       const taskTitle = task => {
-        const label = task.Task_Name + (task.Image_URL ? ' · IMG' : '');
-        const link = button(label, () => ctx.openTask(task.Task_ID), 'text-button');
-        link.title = label;
+        const link = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'text-button');
+        link.title = task.Task_Name;
+        if (task.Image_URL) {
+          link.classList.add('record-has-image');
+          link.setAttribute('aria-label', task.Task_Name + '，含图片');
+        }
         return link;
       };
       const recordsTable = table(RECORD_COLUMNS, ordered.map(task => [
@@ -187,6 +194,7 @@ export function renderRecords(ctx) {
       const tableRows = [...recordsTable.querySelectorAll('tbody tr')];
       tableRows.forEach((row, index) => {
         row.dataset.recordTask = ordered[index].Task_ID;
+        row.dataset.status = ordered[index].Status || '';
         row.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === ordered[index].Task_ID);
       });
       if (state.grouping) {
