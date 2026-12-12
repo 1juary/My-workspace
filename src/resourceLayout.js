@@ -44,10 +44,50 @@ export function moveVisibleResources(order, visible, source, target) {
 export function resourceUrlKey(row) {
   try {
     const url = new URL(row?.Link);
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
+    if (row.Resource_Type === 'Section') return url.href;
+    const google = url.hostname === 'docs.google.com'
+      ? /^\/(?:presentation|document|spreadsheets)\/d\/([\w-]+)(?:\/|$)/.exec(url.pathname)
+      : url.hostname === 'drive.google.com' ? /^\/file\/d\/([\w-]+)(?:\/|$)/.exec(url.pathname) : null;
+    if (google) return 'google-file:' + google[1];
+    const feishu = /\.(?:feishu\.cn|larksuite\.com)$/.test(url.hostname)
+      && /^\/(sheets|docx|docs|base)\/([\w-]+)\/?$/.exec(url.pathname);
+    if (feishu) return url.hostname + ':' + feishu[1] + ':' + feishu[2];
+    return url.href;
   } catch {
     return '';
   }
+}
+
+export function catalogFolderUrls(data, rows) {
+  const byId = new Map(rows.map(row => [row.Resource_ID, row]));
+  const legacy = new Map();
+  for (const kind of ['Project', 'Task', 'Update']) {
+    const owner = kind + '_ID';
+    const relations = data[kind + '_Resource_Relation'] || [];
+    const byRelation = new Map(relations.map(row => [row.Relation_ID, row]));
+    for (const link of relations) {
+      if (!link.Relation_ID?.endsWith('-file')) continue;
+      const match = byRelation.get(link.Relation_ID.replace(/-file$/, '-folder'));
+      if (!match || match[owner] !== link[owner] || match.Relation_Type !== link.Relation_Type) continue;
+      const file = byId.get(link.Resource_ID);
+      const folder = byId.get(match.Resource_ID);
+      if (!file || file.Resource_Type === 'Folder' || folder?.Resource_Type !== 'Folder' ||
+          file.Scope !== folder.Scope || file.Owner_Project_ID !== folder.Owner_Project_ID) continue;
+      if (!legacy.has(file.Resource_ID)) legacy.set(file.Resource_ID, new Set());
+      legacy.get(file.Resource_ID).add(folder.Link);
+    }
+  }
+  const byUrl = new Map();
+  for (const row of rows) {
+    const key = resourceUrlKey(row);
+    if (!key) continue;
+    const folders = Object.hasOwn(row, 'Parent_Folder_URL')
+      ? [row.Parent_Folder_URL] : legacy.get(row.Resource_ID) || [];
+    if (!byUrl.has(key)) byUrl.set(key, new Set());
+    for (const folder of folders) if (folder) byUrl.get(key).add(folder);
+  }
+  return new Map([...byUrl].filter(([, urls]) => urls.size === 1).map(([key, urls]) => [key, [...urls][0]]));
 }
 
 export function uniqueResourceUrls(rows) {

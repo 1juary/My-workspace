@@ -1,6 +1,6 @@
 import { resourceFolderLink } from '../ui.js';
 import { resourceShareHash } from '../resourceShareLink.js';
-import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources, resourceUrlKey, uniqueResourceUrls } from '../resourceLayout.js';
+import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources, resourceUrlKey, uniqueResourceUrls, catalogFolderUrls } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
 export { resolveResourceIcon } from '../resourceIcons.js';
 import { STATUS, STATUS_LABEL, driLoads, isOverdue, today } from '../model.js';
@@ -332,6 +332,10 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     pattern.test(clean(row.Resource_Name)) && safeLink(row.Link, row.Resource_Name).tagName === 'A')).filter(Boolean);
   const prefs = readOnly ? null : loadResourceLayout(defaults.map(row => row.Resource_ID));
   const byId = new Map(available.map(row => [row.Resource_ID, row]));
+  const folderUrls = catalogFolderUrls(ctx.snapshot.data, available);
+  const folderLinkFor = row => resourceFolderLink({
+    ...row, Parent_Folder_URL: row.Parent_Folder_URL || folderUrls.get(resourceUrlKey(row))
+  });
   const pinned = el('section', '', 'res-pinned-section');
   const reset = readOnly ? null : button('重置顺序', () => {
     prefs.customOrder = [];
@@ -473,7 +477,7 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
       open.setAttribute('aria-label', '打开 ' + row.Resource_Name);
       actions.append(copyAction('复制链接', open.href, ctx), open);
     }
-    const folder = resourceFolderLink(row);
+    const folder = folderLinkFor(row);
     if (folder) actions.append(folder);
     if (!readOnly && row.Resource_ID) {
       const isPinned = prefs.pinnedIds.includes(row.Resource_ID);
@@ -518,7 +522,7 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     card.append(link);
     const controls = el('div', '', 'res-pinned-tools');
     if (link.tagName === 'A') controls.append(copy);
-    const folder = resourceFolderLink(row);
+    const folder = folderLinkFor(row);
     if (folder) controls.append(folder);
     if (!readOnly) {
       const unpin = button('×', () => togglePin(row.Resource_ID), 'res-pinned-remove');

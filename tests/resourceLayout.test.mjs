@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { orderResources, moveVisibleResources, uniqueResourceUrls } from '../src/resourceLayout.js';
+import { orderResources, moveVisibleResources, uniqueResourceUrls, catalogFolderUrls } from '../src/resourceLayout.js';
 
 test('filtered reordering preserves hidden positions and new resources appear at the end', () => {
   const rows = ['A', 'B', 'C', 'D'].map(Resource_ID => ({ Resource_ID }));
@@ -49,4 +49,24 @@ test('deduplication keeps the first matching URL but preserves document sections
   assert.deepEqual(uniqueResourceUrls(rows).map(row => row.Resource_ID),
     ['first', 'section', 'query', 'invalid-one', 'invalid-two']);
   assert.equal(rows.length, 6);
+});
+
+test('catalog groups document and slide links and gets its folder from another task alias', () => {
+  const url = 'https://docs.google.com/presentation/d/example-id/edit';
+  const rows = [
+    { Resource_ID: 'manual', Link: url + '?usp=drive_link', Resource_Type: 'Presentation' },
+    { Resource_ID: 'task', Link: url + '?slide=id.p2#slide=id.p2', Resource_Type: 'Document' },
+    { Resource_ID: 'folder', Link: 'https://drive.google.com/drive/folders/example-folder', Resource_Type: 'Folder' },
+    { Resource_ID: 'section', Link: url + '#slide=id.p3', Resource_Type: 'Section' }
+  ];
+  const data = { Task_Resource_Relation: [
+    { Relation_ID: 'L-test-file', Task_ID: 'T060', Resource_ID: 'task', Relation_Type: 'Input' },
+    { Relation_ID: 'L-test-folder', Task_ID: 'T060', Resource_ID: 'folder', Relation_Type: 'Input' }
+  ] };
+  assert.deepEqual(uniqueResourceUrls(rows).map(row => row.Resource_ID), ['manual', 'folder', 'section']);
+  assert.equal(catalogFolderUrls(data, rows).get('google-file:example-id'), rows[2].Link);
+  rows[1].Parent_Folder_URL = '';
+  assert.equal(catalogFolderUrls(data, rows).has('google-file:example-id'), false);
+  const sheet = 'https://example.feishu.cn/sheets/example';
+  assert.equal(uniqueResourceUrls([{ Link: sheet + '?sheet=one' }, { Link: sheet }]).length, 1);
 });
