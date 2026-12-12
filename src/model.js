@@ -38,9 +38,25 @@ export function dataModel(data, scope = '') {
     (!scope || row.Scope === 'Global' || ids.has(row.Owner_Project_ID)));
   const resourceById = new Map(resources.map(row => [row.Resource_ID, row]));
   function related(type, id) {
-    return data[type + '_Resource_Relation']
+    const linked = data[type + '_Resource_Relation']
       .filter(row => row[type + '_ID'] === id && resourceById.has(row.Resource_ID))
       .map(row => ({ ...resourceById.get(row.Resource_ID), relation: row.Relation_Type, relationId: row.Relation_ID, ownerType: type }));
+    const hidden = new Set();
+    for (const folder of linked) {
+      const suffix = ' · 所在目录';
+      if (folder.Resource_Type !== 'Folder' || !folder.Resource_Name?.endsWith(suffix)) continue;
+      const name = folder.Resource_Name.slice(0, -suffix.length);
+      const peers = linked.filter(row => row.relation === folder.relation && row.Owner_Project_ID === folder.Owner_Project_ID);
+      const pairedId = folder.relationId?.endsWith('-folder') ? folder.relationId.replace(/-folder$/, '-file') : null;
+      const exact = pairedId && peers.find(row => row.Resource_Type !== 'Folder' && row.relationId === pairedId);
+      const matches = exact ? [exact] : peers.filter(row => row.Resource_Type !== 'Folder' && row.Resource_Name === name);
+      if (matches.length !== 1 || peers.some(row => row !== folder && row.Resource_Type === 'Folder' &&
+        row.Resource_Name === folder.Resource_Name)) continue;
+      const [file] = matches;
+      if (!Object.hasOwn(file, 'Parent_Folder_URL')) file.Parent_Folder_URL = folder.Link;
+      hidden.add(folder);
+    }
+    return linked.filter(row => !hidden.has(row));
   }
   return { categories: getActiveCategories(data), allProjects, projects, tasks, updates, people, resources, projectById, taskById, allTasks, related };
 }

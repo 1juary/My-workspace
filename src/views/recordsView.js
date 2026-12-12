@@ -308,13 +308,13 @@ export function renderRecords(ctx) {
   search.wrapper.classList.add('records-task-search');
   header.append(search.wrapper, overdue.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])), more, advanced);
-  const toolbar = heading('项目记录', [switcher, button('新建任务', () => ctx.openCapture('Task'), 'primary')]);
+  const toolbar = heading('项目记录', [switcher, ...(ctx.readOnly ? [] : [button('新建任务', () => ctx.openCapture('Task'), 'primary')])]);
   toolbar.classList.add('records-page-heading');
   content.append(toolbar, header, count, results);
   if (ctx.scope) {
     const project = model.projectById.get(ctx.scope);
     if (project) content.append(panel('项目资源', [
-      linkedResources(ctx, model.related('Project', ctx.scope)), button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))
+      linkedResources(ctx, model.related('Project', ctx.scope)), ...(!ctx.readOnly ? [button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))] : [])
     ]));
   }
   draw();
@@ -322,11 +322,13 @@ export function renderRecords(ctx) {
 }
 
 function linkedResources(ctx, resources) {
-  return resourceList(resources, row => {
+  const list = resourceList(resources, ctx.readOnly ? null : row => {
     const actions = el('div', '', 'actions');
     actions.append(button('编辑资源', () => ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
     return actions;
   });
+  if (resources.length) list.classList.add('records-linked-resources');
+  return list;
 }
 
 function notificationBadge(receipts) {
@@ -403,8 +405,8 @@ export function taskDetails(ctx, task) {
     if (value) info.append(el('dt', label), el('dd', value));
   }
   more.append(el('summary', '更多信息'), info);
-  overview.append(summary, actions, more);
-  body.append(overview, editor);
+  overview.append(summary, ...(!ctx.readOnly ? [actions] : []), more);
+  body.append(overview, ...(!ctx.readOnly ? [editor] : []));
   if (task.Image_URL) {
     const preview = imagePreview(task.Image_URL, '任务示意图', { drawer: true,
       fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) });

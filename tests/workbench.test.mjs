@@ -64,7 +64,7 @@ test('timeline distinguishes done, overdue and milestone and adapts for Calendar
   assert.equal(driLoads(model).find(row => row.DRI_Name === '验证小组').counts.Done, 1);
 });
 
-test('mock update appends history, updates task state and creates report and directory relations', () => {
+test('mock update appends history, updates task state and keeps the parent directory on its report', () => {
   const snapshot = mockSnapshot();
   applyMockWrite(snapshot, 'createUpdate', { Task_ID: 'MOCK-T02', Project_ID: 'MOCK-P02',
     Fact: '已完成', Status_After_Update: 'Done', Publish_Status: 'Published',
@@ -76,7 +76,8 @@ test('mock update appends history, updates task state and creates report and dir
   assert.equal(snapshot.data.Update_Log.length, 3);
   const updateId = snapshot.data.Update_Log.at(-1).Update_ID;
   const resources = dataModel(snapshot.data, 'MOCK-P02').related('Update', updateId);
-  assert.deepEqual(resources.map(row => row.Resource_Type), ['Document', 'Folder']);
+  assert.deepEqual(resources.map(row => row.Resource_Type), ['Document']);
+  assert.equal(resources[0].Parent_Folder_URL, 'https://example.com/folder');
 });
 
 test('Markdown and Excel render the same whitelisted cells', () => {

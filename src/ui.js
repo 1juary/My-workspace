@@ -130,7 +130,19 @@ export function resourceList(resources, controls) {
   const list = el('ul', '', 'plain-list');
   for (const resource of resources) {
     const row = el('li');
-    row.append(safeLink(resource.Link, resource.Resource_Name), el('span', resource.relation || resource.Resource_Type, 'muted'));
+    const label = el('div', '', 'linked-resource-name');
+    label.append(safeLink(resource.Link, resource.Resource_Name));
+    if (resource.Parent_Folder_URL && resource.Parent_Folder_URL !== resource.Link) {
+      const folder = safeLink(resource.Parent_Folder_URL, '打开所在目录');
+      if (folder.tagName === 'A') {
+        folder.className = 'linked-resource-folder';
+        folder.title = '打开所在目录';
+        folder.setAttribute('aria-label', '打开所在目录 · ' + resource.Resource_Name);
+        folder.textContent = '📁';
+        label.append(folder);
+      }
+    }
+    row.append(label, el('span', resource.relation || resource.Resource_Type, 'muted'));
     if (controls && resource.relationId) row.append(controls(resource));
     list.append(row);
   }

@@ -340,6 +340,8 @@ export function resourceEditor(ctx, row, save) {
     field('资源名称', 'Resource_Name', { value: row?.Resource_Name, required: true }),
     field('资源类型', 'Resource_Type', { choices: RESOURCE_TYPES, value: row?.Resource_Type || 'Document' }),
     field('链接', 'Link', { type: 'url', value: row?.Link, required: true }),
+    field('所在目录 URL（可选）', 'Parent_Folder_URL', { type: 'url', value: row?.Parent_Folder_URL,
+      placeholder: '留空可移除所在目录链接' }),
     field('分类', 'Category', { value: row?.Category }),
     field('说明', 'Description', { type: 'textarea', value: row?.Description }),
     field('所属项目', 'Owner_Project_ID', { value: row ? (row.Scope === 'Global' ? '' : row.Owner_Project_ID || '') : ctx.scope,
@@ -364,6 +366,12 @@ export function resourceEditor(ctx, row, save) {
   form.append(icon.wrapper, preview);
   submitForm(form, '保存资源', data => {
     const payload = Object.fromEntries(data);
+    payload.Parent_Folder_URL = payload.Parent_Folder_URL.trim();
+    if (payload.Parent_Folder_URL) {
+      const url = new URL(payload.Parent_Folder_URL);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('所在目录需要 HTTP(S) 链接');
+      if (url.href === new URL(payload.Link).href) throw new Error('所在目录链接须与资源链接不同');
+    }
     payload.Scope = payload.Owner_Project_ID ? 'Project' : 'Global';
     if (row) Object.assign(payload, { Resource_ID: row.Resource_ID, expectedVersion: Number(row.Record_Version || 0) });
     return save(payload);

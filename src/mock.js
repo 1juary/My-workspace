@@ -139,14 +139,14 @@ export function applyMockWrite(snapshot, action, payload) {
 
   if (resource) {
     const entries = [];
-    if (resource.Link) entries.push([resource.Link, resource.Resource_Type, resource.Resource_Name]);
-    if (resource.Parent_Folder_URL && resource.Parent_Folder_URL !== resource.Link) {
-      entries.push([resource.Parent_Folder_URL, 'Folder', resource.Resource_Name + ' · 所在目录']);
-    }
+    if (resource.Link) entries.push([resource.Link, resource.Resource_Type || 'Document', resource.Resource_Name]);
+    else if (resource.Parent_Folder_URL) entries.push([resource.Parent_Folder_URL, 'Folder', resource.Resource_Name]);
     for (const [link, type, name] of entries) {
       const id = makeId('R');
       data.Resource_Master.push({ Resource_ID: id, Resource_Name: name, Resource_Type: type,
-        Link: link, Owner_Project_ID: projectId, Scope: 'Project' });
+        Link: link, Owner_Project_ID: projectId, Scope: 'Project',
+        ...(resource.Link && resource.Parent_Folder_URL && resource.Parent_Folder_URL !== link
+          ? { Parent_Folder_URL: resource.Parent_Folder_URL } : {}) });
       data[kind + '_Resource_Relation'].push({ Relation_ID: makeId('L'), [kind + '_ID']: ownerId, Resource_ID: id,
         Relation_Type: resource.Relation_Type });
     }
