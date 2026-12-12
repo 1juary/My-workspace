@@ -125,6 +125,17 @@ export function dialog(title, body, className = '', { modal = true, parent = doc
   return shell;
 }
 
+export function resourceFolderLink(resource) {
+  if (!resource.Parent_Folder_URL || resource.Parent_Folder_URL === resource.Link) return null;
+  const folder = safeLink(resource.Parent_Folder_URL, '打开所在目录');
+  if (folder.tagName !== 'A') return null;
+  folder.className = 'linked-resource-folder';
+  folder.title = '打开所在目录';
+  folder.setAttribute('aria-label', '打开所在目录 · ' + resource.Resource_Name);
+  folder.textContent = '📁';
+  return folder;
+}
+
 export function resourceList(resources, controls) {
   if (!resources.length) return el('p', '暂无关联资源', 'muted');
   const list = el('ul', '', 'plain-list');
@@ -132,16 +143,8 @@ export function resourceList(resources, controls) {
     const row = el('li');
     const label = el('div', '', 'linked-resource-name');
     label.append(safeLink(resource.Link, resource.Resource_Name));
-    if (resource.Parent_Folder_URL && resource.Parent_Folder_URL !== resource.Link) {
-      const folder = safeLink(resource.Parent_Folder_URL, '打开所在目录');
-      if (folder.tagName === 'A') {
-        folder.className = 'linked-resource-folder';
-        folder.title = '打开所在目录';
-        folder.setAttribute('aria-label', '打开所在目录 · ' + resource.Resource_Name);
-        folder.textContent = '📁';
-        label.append(folder);
-      }
-    }
+    const folder = resourceFolderLink(resource);
+    if (folder) label.append(folder);
     row.append(label, el('span', resource.relation || resource.Resource_Type, 'muted'));
     if (controls && resource.relationId) row.append(controls(resource));
     list.append(row);

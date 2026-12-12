@@ -1,3 +1,4 @@
+import { resourceFolderLink } from '../ui.js';
 import { resourceShareHash } from '../resourceShareLink.js';
 import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
@@ -468,6 +469,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
       open.setAttribute('aria-label', '打开 ' + row.Resource_Name);
       actions.append(copyAction('复制链接', open.href, ctx), open);
     }
+    const folder = resourceFolderLink(row);
+    if (folder) actions.append(folder);
     if (!readOnly && row.Resource_ID) {
       const isPinned = prefs.pinnedIds.includes(row.Resource_ID);
       const pin = button(isPinned ? '📌 已置顶' : '📌 置顶', () => togglePin(row.Resource_ID), 'res-pin-action');
@@ -511,6 +514,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     card.append(link);
     const controls = el('div', '', 'res-pinned-tools');
     if (link.tagName === 'A') controls.append(copy);
+    const folder = resourceFolderLink(row);
+    if (folder) controls.append(folder);
     if (!readOnly) {
       const unpin = button('×', () => togglePin(row.Resource_ID), 'res-pinned-remove');
       unpin.title = '取消置顶';
@@ -528,7 +533,7 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     if (catalogIds && ['scope', 'type', 'query', 'includeSections'].every(key => layout[key] === state[key])) {
       return rows.filter(row => catalogIds.has(row.Resource_ID));
     }
-    return rows.filter(row => resourceMatches(row, state));
+    return rows.filter(row => !row.Is_Resource_Companion && resourceMatches(row, state));
   };
 
   function draw() {

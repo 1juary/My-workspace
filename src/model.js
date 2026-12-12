@@ -43,9 +43,7 @@ export function dataModel(data, scope = '') {
       .map(row => ({ ...resourceById.get(row.Resource_ID), relation: row.Relation_Type, relationId: row.Relation_ID, ownerType: type }));
     const hidden = new Set();
     for (const folder of linked) {
-      const suffix = ' · 所在目录';
-      if (folder.Resource_Type !== 'Folder' || !folder.Resource_Name?.endsWith(suffix)) continue;
-      const name = folder.Resource_Name.slice(0, -suffix.length);
+      if (folder.Resource_Type !== 'Folder') continue;
       const peers = linked.filter(row => row.relation === folder.relation && row.Owner_Project_ID === folder.Owner_Project_ID);
       const pairedId = folder.relationId?.endsWith('-folder') ? folder.relationId.replace(/-folder$/, '-file') : null;
       const exact = pairedId && peers.find(row => row.Resource_Type !== 'Folder' && row.relationId === pairedId);
