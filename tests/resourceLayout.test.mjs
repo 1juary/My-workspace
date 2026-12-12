@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { orderResources, moveVisibleResources } from '../src/resourceLayout.js';
+import { orderResources, moveVisibleResources, uniqueResourceUrls } from '../src/resourceLayout.js';
 
 test('filtered reordering preserves hidden positions and new resources appear at the end', () => {
   const rows = ['A', 'B', 'C', 'D'].map(Resource_ID => ({ Resource_ID }));
@@ -35,4 +35,18 @@ test('default pins migrate once, explicit empty pins persist, and denied storage
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test('deduplication keeps the first matching URL but preserves document sections and query routes', () => {
+  const rows = [
+    ['first', 'https://EXAMPLE.com:443/report'],
+    ['duplicate', 'https://example.com/report'],
+    ['section', 'https://example.com/report#section-2'],
+    ['query', 'https://example.com/report?tab=2'],
+    ['invalid-one', ''],
+    ['invalid-two', '']
+  ].map(([Resource_ID, Link]) => ({ Resource_ID, Link }));
+  assert.deepEqual(uniqueResourceUrls(rows).map(row => row.Resource_ID),
+    ['first', 'section', 'query', 'invalid-one', 'invalid-two']);
+  assert.equal(rows.length, 6);
 });

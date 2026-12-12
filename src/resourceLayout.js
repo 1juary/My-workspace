@@ -40,3 +40,23 @@ export function moveVisibleResources(order, visible, source, target) {
   let index = 0;
   return order.map(id => visibleSet.has(id) ? moved[index++] : id);
 }
+
+export function resourceUrlKey(row) {
+  try {
+    const url = new URL(row?.Link);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+export function uniqueResourceUrls(rows) {
+  const keys = new Set();
+  return rows.filter(row => {
+    const key = resourceUrlKey(row);
+    if (!key) return true;
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+}

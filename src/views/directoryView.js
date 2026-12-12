@@ -1,6 +1,6 @@
 import { resourceFolderLink } from '../ui.js';
 import { resourceShareHash } from '../resourceShareLink.js';
-import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources } from '../resourceLayout.js';
+import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources, resourceUrlKey, uniqueResourceUrls } from '../resourceLayout.js';
 import { RESOURCE_ICONS, isFeishuHost, appendResourceSvg, fileMark } from '../resourceIcons.js';
 export { resolveResourceIcon } from '../resourceIcons.js';
 import { STATUS, STATUS_LABEL, driLoads, isOverdue, today } from '../model.js';
@@ -343,13 +343,17 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
 
   const pinnedRows = () => {
     const ids = prefs?.pinnedIds ?? layout?.pinnedIds;
-    return ids ? ids.map(id => byId.get(id)).filter(Boolean) : defaults;
+    return uniqueResourceUrls(ids ? ids.map(id => byId.get(id)).filter(Boolean) : defaults);
   };
 
   function togglePin(id) {
     const index = prefs.pinnedIds.indexOf(id);
     if (index < 0) prefs.pinnedIds.push(id);
-    else prefs.pinnedIds.splice(index, 1);
+    else {
+      const key = resourceUrlKey(byId.get(id));
+      prefs.pinnedIds = prefs.pinnedIds.filter(pinnedId => pinnedId !== id &&
+        (!key || resourceUrlKey(byId.get(pinnedId)) !== key));
+    }
     saveResourceLayout(prefs);
     drawShelf();
     draw();
@@ -531,17 +535,19 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
   const filteredRows = () => {
     const rows = orderResources(ctx.model.resources, prefs?.customOrder || []);
     if (catalogIds && ['scope', 'type', 'query', 'includeSections'].every(key => layout[key] === state[key])) {
-      return rows.filter(row => catalogIds.has(row.Resource_ID));
+      return uniqueResourceUrls(rows.filter(row => catalogIds.has(row.Resource_ID)));
     }
-    return rows.filter(row => !row.Is_Resource_Companion && resourceMatches(row, state));
+    return uniqueResourceUrls(rows.filter(row => !row.Is_Resource_Companion && resourceMatches(row, state)));
   };
 
   function draw() {
     if (reset) reset.hidden = !prefs.customOrder.length;
-    const rows = filteredRows();
-    counts.textContent = rows.length + ' 项资料';
+    const matches = filteredRows();
+    const pinnedUrls = new Set(pinnedRows().map(resourceUrlKey).filter(Boolean));
+    const rows = matches.filter(row => !pinnedUrls.has(resourceUrlKey(row)));
+    counts.textContent = matches.length + ' 项资料';
     if (!rows.length) {
-      results.replaceChildren(el('p', '暂无符合条件的资源', 'empty'));
+      results.replaceChildren(el('p', matches.length ? '匹配的资料均在置顶资料架中' : '暂无符合条件的资源', 'empty'));
       return;
     }
     if (state.view === 'cards') {
@@ -587,8 +593,13 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     value => { state.view = value; draw(); }));
   if (!readOnly) right.append(reset, button('＋ 新增资源', () => ctx.openResource(), 'primary'));
   if (!readOnly && ctx.mode === 'gas' && ctx.resourceShare) {
-    right.prepend(button('分享当前筛选', () => openResourceSharing(ctx,
-      filteredRows().filter(row => safeLink(row.Link).tagName === 'A'), pinnedRows().filter(row => safeLink(row.Link).tagName === 'A'), state)));
+    right.prepend(button('分享当前筛选', () => {
+      const catalog = filteredRows().filter(row => resourceUrlKey(row));
+      const byUrl = new Map(catalog.map(row => [resourceUrlKey(row), row]));
+      const shelfRows = pinnedRows().filter(row => resourceUrlKey(row))
+        .map(row => byUrl.get(resourceUrlKey(row)) ?? row);
+      return openResourceSharing(ctx, catalog, shelfRows, state);
+    }));
   }
   secondary.append(section.wrapper, right);
   controls.append(left, secondary);
