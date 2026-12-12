@@ -648,17 +648,41 @@ input[type=range] { accent-color: var(--sage); }
 @media (forced-colors: active) {
   .records-table select.record-status { appearance: auto; padding-inline: 0; background: none; }
 }
+/* Let the reminder wrap within the existing row rather than truncate the date. */
+.records-table td:nth-child(8) { padding: 0 clamp(0px, 4.5% - 4.2rem, .75rem); }
+.records-table .record-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 3px;
+  width: fit-content;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  line-height: 1.25;
+  color: #45423c;
+  font-variant-numeric: tabular-nums;
+}
+.records-table .record-due time { font-family: Arial, sans-serif; }
+.records-table .record-due-label { font-size: 12px; }
+.records-table [data-due="today"] { color: #82520f; }
+.records-table [data-due="overdue"],
+.records-table [data-due="overdue-stale"] { color: #922d23; }
+.records-table [data-due="overdue-stale"] { background: var(--terracotta-soft); }
 .records-table .record-latest { display: flex; align-items: center; gap: .35rem; min-width: 0; }
 .records-table .record-latest .task-summary { flex: 1; min-width: 0; }
 .records-table .record-freshness {
-  flex: none;
-  border-radius: .3rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: .15rem .35rem;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
-.records-table .record-freshness[data-freshness=stale] { background: var(--terracotta-soft); color: #922d23; }
+.records-table .record-freshness[data-freshness="stale"] { padding-inline: 0; }
+.records-table tr:not([data-status="Blocked"]) [data-freshness="stale"] { color: #82520f; }
+.records-table [data-due="closed"],
+.records-table tr:is([data-status="Done"], [data-status="Cancelled"]) .record-freshness { color: #6a665e; }
 .record-add {
   flex: none;
   padding: .2rem .45rem;
@@ -1711,7 +1735,6 @@ dialog.mail-modal {
   .records-split-open .records-table-view .records-table th:nth-child(6) { width: 7.5rem; }
   .records-split-open .records-table-view .records-table th:nth-child(7) { width: 7%; }
   .records-split-open .records-table-view .records-table th:nth-child(8) { width: 8.5rem; }
-  .records-split-open .records-table-view .records-table td:nth-child(8) .badge { padding-inline: .25rem; }
 
   /* Use the cell's vertical padding for the action when the last column is narrow. */
   @container workspace (max-width: 72rem) {

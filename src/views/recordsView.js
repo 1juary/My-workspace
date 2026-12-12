@@ -1,4 +1,4 @@
-import { STATUS, STATUS_LABEL, TASK_TYPES, isOverdue, percent, today } from '../model.js';
+import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today } from '../model.js';
 import { imagePreview } from '../attachments.js';
 import { tabs } from '../forms.js';
 import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
@@ -47,13 +47,29 @@ function statusSelect(task, ctx) {
   return control;
 }
 
-export function freshness(date, day = today()) {
+export function freshness(date, day = today(), closed = false) {
   const days = (Date.parse(day) - Date.parse(date)) / 86400000;
   if (!Number.isFinite(days)) return { label: '暂无动态', tone: 'empty' };
   if (days < 0) return { label: '计划 ' + date, tone: 'empty' };
   if (days < 2) return { label: days === 0 ? '今日' : '昨日', tone: 'recent' };
-  if (days >= 7) return { label: '⚠ ' + days + '天未更', tone: 'stale' };
+  if (!closed && days >= 7) return { label: days + '天未更', tone: 'stale' };
   return { label: days + '天前', tone: 'week' };
+}
+
+export function recordTiming(task, updateDate, day = today()) {
+  const closed = isClosed(task);
+  const age = freshness(updateDate, day, closed);
+  const late = isOverdue(task, day);
+  const dueToday = !closed && task.Due_Date === day;
+  const label = late ? '逾期' : dueToday ? '今日' : '';
+  // Keep the date and its label, but let the blocked status carry the warning.
+  let tone = 'normal';
+  if (closed) tone = 'closed';
+  else if (task.Status !== 'Blocked') {
+    if (late) tone = age.tone === 'stale' ? 'overdue-stale' : 'overdue';
+    else if (dueToday) tone = 'today';
+  }
+  return { age, label, tone };
 }
 
 function progressCell(task) {
@@ -67,8 +83,15 @@ function progressCell(task) {
   return cell;
 }
 
-function dateCell(task) {
-  return isOverdue(task) ? badge(task.Due_Date, 'risk') : task.Due_Date;
+function dateCell(date, timing) {
+  if (!date) return '—';
+  const cell = el('span', '', 'record-due');
+  cell.dataset.due = timing.tone;
+  const time = el('time', date);
+  time.dateTime = date;
+  cell.append(time);
+  if (timing.label) cell.append(el('span', timing.label, 'record-due-label'));
+  return cell;
 }
 
 const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
@@ -149,11 +172,12 @@ export function renderRecords(ctx) {
     else renderResults();
   }
   function renderResults() {
+    const day = today();
     const query = state.query.trim().toLowerCase();
     const rows = model.tasks.filter(task =>
       (!state.status || state.status === task.Status) &&
       (!state.type || state.type === task.Task_Type) &&
-      (!state.category || state.category === task.Category) && (!state.overdue || isOverdue(task)) &&
+      (!state.category || state.category === task.Category) && (!state.overdue || isOverdue(task, day)) &&
       (!state.dri || state.dri === task.DRI) &&
       (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
@@ -184,12 +208,15 @@ export function renderRecords(ctx) {
         }
         return link;
       };
-      const recordsTable = table(RECORD_COLUMNS, ordered.map(task => [
-        el('span', task.Task_ID, 'mono'),
-        taskTitle(task),
-        projectCode(task), taskCategory(task),
-        task.DRI, statusSelect(task, ctx), progressCell(task), dateCell(task), latestCell(task)
-      ]));
+      const recordsTable = table(RECORD_COLUMNS, ordered.map(task => {
+        const update = latest.get(task.Task_ID);
+        const timing = recordTiming(task, update?.Update_Date, day);
+        return [
+          el('span', task.Task_ID, 'mono'), taskTitle(task), projectCode(task), taskCategory(task),
+          task.DRI, statusSelect(task, ctx), progressCell(task),
+          dateCell(task.Due_Date, timing), latestCell(task, update, timing.age)
+        ];
+      }));
       recordsTable.classList.add('records-table');
       const tableRows = [...recordsTable.querySelectorAll('tbody tr')];
       tableRows.forEach((row, index) => {
@@ -245,7 +272,7 @@ export function renderRecords(ctx) {
         card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
         card.append(el('span', [model.projectById.get(task.Project_ID)?.Project_Code, task.DRI,
           percent(task.Progress) + '%', task.Due_Date].filter(Boolean).join(' · '), 'muted'));
-        if (isOverdue(task)) card.dataset.overdue = 'true';
+        if (isOverdue(task, day)) card.dataset.overdue = 'true';
         lane.append(card);
       }
       if (['In Progress', 'Blocked', 'Done'].includes(status)) board.append(lane);
@@ -253,12 +280,11 @@ export function renderRecords(ctx) {
     }
     results.replaceChildren(board, other);
   }
-  function latestCell(task) {
-    const update = latest.get(task.Task_ID);
-    const info = freshness(update?.Update_Date);
+  function latestCell(task, update, info) {
     const line = el('div', '', 'record-latest');
     const tag = el('span', info.label, 'record-freshness');
     tag.dataset.freshness = info.tone;
+    if (update?.Update_Date) tag.title = update.Update_Date;
     const summary = el('span', update?.Fact || '—', 'task-summary');
     if (update?.Fact) summary.title = update.Fact;
     line.append(tag, summary);
