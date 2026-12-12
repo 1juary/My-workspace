@@ -1527,3 +1527,68 @@ dialog.mail-modal {
     box-shadow: 0 8px 20px #1e191324;
   }
 }
+
+/* Keep the interactive briefing aligned with the overview KPI hierarchy. */
+.boss-brief {
+  --boss-gap: 16px;
+  --boss-card-padding: 16px;
+  gap: var(--boss-gap);
+}
+.boss-brief .boss-hero {
+  gap: var(--boss-gap);
+  padding: clamp(16px, 2vw, 24px);
+}
+.boss-brief .boss-hero h2 { line-height: 1.25; }
+.boss-brief :is(.boss-eyebrow, .boss-strip-legend, .boss-hero p, .boss-readings span) {
+  color: var(--ink-inverse);
+  opacity: .82;
+}
+.boss-brief .boss-hero-stats {
+  padding: var(--boss-card-padding);
+  border: 0;
+}
+.boss-brief .boss-readings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.boss-brief .boss-readings > div {
+  grid-template-rows: minmax(2.5em, auto) auto;
+  align-items: start;
+}
+.boss-brief .boss-readings span,
+.boss-brief .boss-strip-legend { font-size: 12px; }
+.boss-brief .boss-readings strong {
+  color: var(--ink-inverse);
+  font-size: clamp(14px, 1.4vw, 20px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.boss-brief .boss-readings > div:first-child strong { color: var(--signal); }
+.boss-brief :is(.boss-hero, .boss-scorecards, .chart-grid, .boss-disclosure) {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.boss-brief .boss-status-strip { height: 4px; }
+.boss-brief .boss-status-strip .other { background: var(--ink-inverse-muted); }
+.boss-brief :is(.boss-decisions, .boss-scorecards, .chart-grid) { gap: var(--boss-gap); }
+.boss-brief :is(.boss-decision, .boss-scorecard) {
+  padding: var(--boss-card-padding);
+  gap: 8px;
+  border-color: var(--border-hairline);
+}
+.boss-brief .boss-decision { border-inline-start-color: var(--terracotta); }
+.boss-brief .boss-scorecard[aria-pressed="true"] { border-color: var(--signal-yellow-border); }
+.boss-brief .boss-score-note { color: var(--ink-secondary); font-size: 12px; }
+.boss-brief :is(button, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@container workspace (max-width: 38rem) {
+  .boss-brief .boss-hero,
+  .boss-brief .chart-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container workspace (max-width: 24rem) {
+  .boss-brief { --boss-card-padding: 12px; }
+  .boss-brief .boss-readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
