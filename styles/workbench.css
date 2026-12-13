@@ -146,14 +146,29 @@ progress { width: 5.5rem; accent-color: var(--green); }
 }
 .task-updates .history-heading { margin: 1.4rem 0 .3rem; color: var(--ink-secondary); font-size: 1rem; }
 .task-updates .past-update {
+  --history-inset: .85rem;
+  margin-inline-start: 4px;
   border: 0;
   border-radius: 0;
   border-top: 1px solid var(--border-hairline);
+  border-inline-start: 2px solid #cdd5cc;
   padding: .7rem 0;
+  padding-inline-start: var(--history-inset);
   background: transparent;
 }
-.task-updates .update-entry + .update-entry { margin: 0; }
+.task-updates .update-entry + .update-entry { margin-block: 0; }
 .task-updates .update-entry::before { content: none; }
+.past-update .update-entry-header p { position: relative; }
+.past-update .update-entry-header p::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--history-inset) - 5px);
+  top: calc(.5lh - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sage);
+}
 .task-updates .update-entry-header { justify-content: flex-start; align-items: center; gap: .75rem; }
 .task-updates .update-entry-header h2 { flex: none; }
 .task-updates .update-entry-header p { min-width: 0; font-variant-numeric: tabular-nums; }
@@ -172,8 +187,12 @@ progress { width: 5.5rem; accent-color: var(--green); }
   border-color: var(--border-strong);
   background: var(--bg-elevated);
 }
-.update-details { display: grid; gap: .8rem; margin-block: .6rem; }
-.past-update .update-details { gap: .55rem; margin-block: .35rem; }
+.update-details { --section-gap: .8rem; display: grid; gap: var(--section-gap); margin-block: .6rem; }
+.past-update .update-details { --section-gap: .55rem; margin-block: .35rem; }
+.update-detail + .update-detail {
+  border-top: 1px dashed #e2ddd4;
+  padding-top: var(--section-gap);
+}
 .past-update .update-detail {
   display: grid;
   grid-template-columns: 5.8rem minmax(0, 1fr);
