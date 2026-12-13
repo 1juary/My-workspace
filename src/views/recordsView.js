@@ -99,6 +99,19 @@ const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
 const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'];
 const recordCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
+const taskCategory = task => [task.Task_Type, task.Category].filter(Boolean).join(' / ');
+
+function categoryCell(task) {
+  const label = taskCategory(task);
+  if (!label) return '';
+  const cell = el('span', '', 'record-category');
+  cell.title = label;
+  if (task.Task_Type) cell.append(el('span', task.Task_Type, 'record-type'));
+  if (task.Task_Type && task.Category) cell.append(el('span', ' / ', 'record-divider'));
+  if (task.Category) cell.append(el('span', task.Category, 'record-category-name'));
+  return cell;
+}
+
 function compareRecords(a, b, descending) {
   if (a == null || a === '') return b == null || b === '' ? 0 : 1;
   if (b == null || b === '') return -1;
@@ -150,7 +163,7 @@ export function renderRecords(ctx) {
     selects.push(wrapper.querySelector('select'));
     return wrapper;
   }
-  const search = field('搜索任务', '', { type: 'search', value: state.query });
+  const search = field('搜索任务', '', { type: 'search', value: state.query, placeholder: '名称、编号、DRI' });
   search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
   const switcher = el('div');
   const latest = new Map();
@@ -158,7 +171,6 @@ export function renderRecords(ctx) {
     if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update);
   }
   const projectCode = task => model.projectById.get(task.Project_ID)?.Project_Code;
-  const taskCategory = task => [task.Task_Type, task.Category].filter(Boolean).join(' / ');
   const groupOf = task => state.grouping === 'project' ? projectCode(task) || '未指定项目' : task.Category || '未分类';
   const sortValues = [
     task => task.Task_ID, task => task.Task_Name, projectCode, taskCategory,
@@ -168,7 +180,7 @@ export function renderRecords(ctx) {
     task => latest.get(task.Task_ID)?.Update_Date
   ];
   function draw(keepTaskAnchor = true) {
-    if (content.isConnected) ctx.preserveRecordsLayout(renderResults, keepTaskAnchor);
+    if (content.isConnected && ctx.preserveRecordsLayout) ctx.preserveRecordsLayout(renderResults, keepTaskAnchor);
     else renderResults();
   }
   function renderResults() {
@@ -183,8 +195,16 @@ export function renderRecords(ctx) {
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
     content.classList.toggle('records-table-view', state.mode === 'table');
-    const active = ['type', 'category', 'dri', 'grouping'].filter(key => state[key]).length;
-    more.textContent = '更多筛选' + (active ? ' · 已选 ' + active + ' 项' : '');
+    const active = [...advanced.querySelectorAll('select')].filter(control => control.value);
+    const applied = active.map(control => control.selectedOptions[0].text).join(' · ');
+    more.textContent = '更多筛选' + (active.length ? ' · 已选 ' + active.length + ' 项' : '');
+    more.title = applied;
+    more.classList.toggle('has-filters', Boolean(active.length));
+    if (applied) {
+      const summary = el('span', applied, 'records-applied');
+      summary.title = applied;
+      count.append(summary);
+    }
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
     if (state.mode === 'table') {
       const sortIndex = RECORD_COLUMNS.indexOf(state.sortColumn);
@@ -211,8 +231,10 @@ export function renderRecords(ctx) {
       const recordsTable = table(RECORD_COLUMNS, ordered.map(task => {
         const update = latest.get(task.Task_ID);
         const timing = recordTiming(task, update?.Update_Date, day);
+        const id = el('span', task.Task_ID, 'mono record-id');
+        id.title = task.Task_ID;
         return [
-          el('span', task.Task_ID, 'mono'), taskTitle(task), projectCode(task), taskCategory(task),
+          id, taskTitle(task), projectCode(task), categoryCell(task),
           task.DRI, statusSelect(task, ctx), progressCell(task),
           dateCell(task.Due_Date, timing), latestCell(task, update, timing.age)
         ];
@@ -338,7 +360,7 @@ export function renderRecords(ctx) {
       for (const select of selects) select.value = '';
       save();
       draw();
-    }));
+    }, 'records-reset'));
   search.wrapper.classList.add('records-task-search');
   header.append(search.wrapper, overdue.wrapper,
     selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])), more, advanced);
@@ -403,9 +425,14 @@ function notificationBadge(receipts) {
   return wrap;
 }
 
+const UPDATE_LABELS = {
+  Progress: '进展', Risk: '风险', Blocker: '阻塞', Decision: '决策', Milestone: '里程碑', General: '一般',
+  Draft: '草稿', Published: '已发布'
+};
+
 export function taskDetails(ctx, task) {
   const { model } = ctx;
-  const body = el('div', '', 'view-stack');
+  const body = el('div', '', 'view-stack task-details');
   const overview = el('div', '', 'drawer-task-overview');
   const actions = el('div', '', 'actions drawer-task-actions');
   const editor = el('div', '', 'inline-update');
@@ -463,11 +490,15 @@ export function taskDetails(ctx, task) {
       receiptsByUpdate.get(receipt.updateId).push(receipt);
     }
   }
-  const list = el('div', '', 'view-stack history-rail');
-  for (const update of history) {
-    const entry = el('article', '', 'update-entry');
+  const list = el('section', '', 'task-updates');
+  if (!history.length) list.append(el('h2', '动态记录'), el('p', '暂无动态', 'muted'));
+  for (const [index, update] of history.entries()) {
+    if (index === 1) list.append(el('h2', '历史动态 · ' + (history.length - 1), 'history-heading'));
+    const entry = el('article', '', index === 0 ? 'update-entry latest-update' : 'update-entry past-update');
     const header = el('div', '', 'update-entry-header');
-    header.append(el('p', [update.Update_Date, update.Update_Type, update.Publish_Status].filter(Boolean).join(' · '), 'muted'));
+    if (index === 0) header.append(el('h2', '最新动态'));
+    const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
+    header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
     if (!ctx.readOnly && ctx.openUpdateEditor) {
       const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');
       edit.title = '编辑动态';
@@ -477,14 +508,16 @@ export function taskDetails(ctx, task) {
     entry.append(header);
     const details = el('div', '', 'update-details');
     for (const [kind, label, value] of [
-      ['fact', '客观事实（FACT）', update.Fact],
-      ['impact', '影响评估（IMPACT）', update.Impact],
-      ['next', '下一步行动（NEXT）', update.Next_Step]
+      ['fact', '客观事实', update.Fact],
+      ['impact', '影响评估', update.Impact],
+      ['next', '下一步行动', update.Next_Step]
     ]) {
       if (!value?.trim()) continue;
       const section = el('div', '', 'update-detail');
       section.dataset.kind = kind;
-      section.append(el('h3', label, 'update-detail-label'), el('p', value));
+      const heading = el('h3', label, 'update-detail-label');
+      heading.append(el('span', kind.toUpperCase(), 'update-label-en'));
+      section.append(heading, el('p', value));
       details.append(section);
     }
     if (details.childElementCount) entry.append(details);
@@ -506,7 +539,7 @@ export function taskDetails(ctx, task) {
     }
     list.append(entry);
   }
-  body.append(panel('动态记录', history.length ? [list] : [el('p', '暂无动态', 'muted')]));
+  body.append(list);
   return body;
 }
 
