@@ -391,10 +391,21 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
   }
 
+  function taskContext(id) {
+    const ctx = current();
+    const task = ctx.model.allTasks.get(id);
+    if (task && scope && task.Project_ID !== scope) {
+      // The DRI drawer can open a task outside the current project filter.
+      ctx.model = dataModel(snapshot.data, task.Project_ID);
+      ctx.scope = task.Project_ID;
+    }
+    return ctx;
+  }
+
   function refreshDrawer() {
     const { shell, body, id } = drawer;
     if (body.querySelector('.inline-update form')) return;
-    const ctx = current();
+    const ctx = taskContext(id);
     const task = ctx.model.allTasks.get(id);
     if (!task) return shell.close();
     const key = drawerKey(ctx, task);
@@ -420,7 +431,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   }
 
   function openTask(id, compose = false, followSelection = false) {
-    const ctx = current();
+    const ctx = taskContext(id);
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
     const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
@@ -579,7 +590,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       return;
     }
     // A refreshed snapshot replaces the search field even when its query is unchanged.
-    const search = unchanged && active === 'records' && host.querySelector('.records-task-search input:focus');
+    const searchSelector = active === 'dri' ? '.directory-search input' : '.records-task-search input';
+    const search = unchanged && ['records', 'dri'].includes(active) && host.querySelector(searchSelector + ':focus');
+    const matrixLeft = unchanged && active === 'dri' && host.querySelector('.directory-matrix')?.scrollLeft;
     const expanded = unchanged && active === 'records' && host.querySelector('.filters-expanded');
     const lanes = unchanged && active === 'records' && host.querySelector('.other-lanes[open]');
     const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
@@ -591,8 +604,9 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     currentView.fit?.();
     if (expanded) host.querySelector('.records-more-filters')?.click();
     if (lanes) host.querySelector('.other-lanes')?.setAttribute('open', '');
+    if (matrixLeft && host.querySelector('.directory-matrix')) host.querySelector('.directory-matrix').scrollLeft = matrixLeft;
     if (selection) {
-      const nextSearch = host.querySelector('.records-task-search input');
+      const nextSearch = host.querySelector(searchSelector);
       nextSearch.focus({ preventScroll: true });
       nextSearch.setSelectionRange(...selection);
     }

@@ -6,7 +6,7 @@ export { resolveResourceIcon } from '../resourceIcons.js';
 import { STATUS, STATUS_LABEL, driLoads, isOverdue, today } from '../model.js';
 import { tabs } from '../forms.js';
 import { isArchived } from '../schema.js';
-import { badge, button, dialog, el, field, heading, panel, safeLink, table } from '../ui.js';
+import { button, dialog, el, field, heading, panel, safeLink, table } from '../ui.js';
 
 const entityTypes = ['内部个人', '内部团队', '供应商', '客户'];
 function entityType(value) {
@@ -22,8 +22,9 @@ export function loadSummary(tasks, day = today()) {
   const done = tasks.filter(task => task.Status === 'Done').length;
   const overdue = tasks.filter(task => isOverdue(task, day)).length;
   const open = tasks.filter(task => !['Done', 'Cancelled'].includes(task.Status)).length;
-  const warning = tasks.some(task => task.Status === 'Blocked' || isOverdue(task, day));
-  return { done, open, overdue, warning, rate: done + open ? done / (done + open) : null };
+  const blocked = tasks.filter(task => task.Status === 'Blocked').length;
+  const warning = blocked > 0 || overdue > 0;
+  return { done, open, overdue, blocked, warning, rate: done + open ? done / (done + open) : null };
 }
 
 function copyAction(label, value, ctx) {
@@ -43,7 +44,7 @@ const emailOf = row => String(row.Email_or_Contact || '').trim().match(/[^\s,;<>
 function workload(stats) {
   const bar = el('div', '', 'directory-load-bar');
   const counts = [stats.done, stats.open - stats.overdue, stats.overdue];
-  const labels = ['完成', '在办', '逾期'];
+  const labels = ['完成', '未逾期的待办', '逾期'];
   const text = counts.map((count, index) => labels[index] + ' ' + count).join(' · ');
   bar.setAttribute('role', 'img');
   bar.setAttribute('aria-label', text);
@@ -55,99 +56,180 @@ function workload(stats) {
     bar.append(segment);
   });
   const stack = el('div', '', 'directory-load');
-  stack.append(bar, el('small', text, 'muted'));
+  const summary = el('div', '', 'dri-numbers');
+  summary.append(el('span', '待办 ' + stats.open), el('span', '完成 ' + stats.done));
+  if (stats.overdue) summary.append(el('span', '逾期 ' + stats.overdue, 'dri-late'));
+  if (stats.blocked) summary.append(el('span', '阻塞 ' + stats.blocked, 'dri-blocked'));
+  bar.title = text + '（取消任务除外）';
+  stack.append(summary, bar);
   return stack;
 }
 
 function metric(label, value, detail) {
-  const card = panel(label, [el('strong', value, 'directory-metric-value mono'), ...(detail ? [el('small', detail, 'muted')] : [])]);
-  card.classList.add('directory-metric');
+  const card = el('div', '', 'directory-metric');
+  card.append(el('span', label), el('strong', value, 'directory-metric-value mono'));
+  card.title = detail;
+  card.setAttribute('aria-description', detail);
   return card;
 }
 
+const unlisted = row => row.id.startsWith('unlisted:');
+const inactive = row => String(row.Active).toLowerCase() === 'false';
+const entityLabel = row => inactive(row) ? row.entity + ' · 已停用' : row.entity;
+const loadFilters = new Map([
+  ['全部条件', () => true], ['有任务', row => row.tasks.length > 0], ['有待办', row => row.stats.open > 0],
+  ['有逾期', row => row.stats.overdue > 0], ['有阻塞', row => row.stats.blocked > 0],
+  ['无任务', row => !row.tasks.length], ['无邮箱', row => !emailOf(row)], ['已停用', inactive]
+]);
+
+function contactAction(row, ctx) {
+  const email = emailOf(row);
+  if (!email) return el('span', '无邮箱', 'muted');
+  const copy = copyAction('复制邮箱', email, ctx);
+  copy.title = email;
+  copy.setAttribute('aria-label', '复制' + row.DRI_Name + '的邮箱');
+  return copy;
+}
+
 export function renderDri(ctx) {
-  const state = ctx.state.dri ||= { entity: '', view: 'cards', assigned: false };
+  const state = ctx.state.dri ||= { entity: '', view: 'cards', query: '', filter: '全部条件' };
   const content = el('div', '', 'view-stack directory-dri');
-  const toolbar = el('div', '', 'directory-toolbar');
-  const filters = el('div', '', 'directory-controls');
-  const search = field('搜索 DRI', '', { type: 'search', value: state.query || '', placeholder: '搜索姓名、组织或职能' });
-  search.wrapper.classList.add('directory-search');
-  const count = el('p', '', 'directory-result-count muted');
-  count.setAttribute('role', 'status');
-  search.input.addEventListener('input', () => { state.query = search.input.value; drawResults(); });
-  toolbar.append(search.wrapper, filters, count);
-  const results = el('div');
   const day = today();
   const loads = driLoads(ctx.model).map(row => ({ ...row, entity: entityType(row.Entity_Type), stats: loadSummary(row.tasks, day) }));
-  const contacts = loads.filter(row => !row.id.startsWith('unlisted:') && String(row.Active).toLowerCase() !== 'false');
-  const withRate = loads.filter(row => row.stats.rate !== null && !row.id.startsWith('unlisted:'));
+  const registered = loads.filter(row => !unlisted(row));
+  const contacts = registered.filter(row => !inactive(row));
+  const withRate = registered.filter(row => row.stats.rate !== null);
   const average = withRate.length ? Math.round(100 * withRate.reduce((sum, row) => sum + row.stats.rate, 0) / withRate.length) + '%' : '—';
-  const registeredLoad = loads.filter(row => !row.id.startsWith('unlisted:'));
   const overview = el('div', '', 'directory-metrics');
+  const affected = registered.filter(row => row.stats.warning).length;
   overview.append(
-    metric('在册主体分布', contacts.length, entityTypes.map(type => type + ' ' + contacts.filter(row => row.entity === type).length).join(' · ')),
-    metric('有待办任务', registeredLoad.filter(row => row.stats.open).length, '在册主体 · 含未开始、进行中及阻塞'),
-    metric('有逾期或阻塞', registeredLoad.filter(row => row.stats.warning).length, '在册主体'),
-    metric('平均交付率', average, '各有任务主体的完成率均值，取消任务除外')
+    metric('启用中 DRI', contacts.length, '全部已登记并启用的个人、团队和外部联系人'),
+    metric('在册 · 有待办', registered.filter(row => row.stats.open).length, '当前项目范围内有待办的在册 DRI，含阻塞任务'),
+    metric('在册 · 逾期或阻塞', affected, '按在册 DRI 去重，同一任务可同时逾期和阻塞'),
+    metric('平均交付率', average, '有任务的在册 DRI 完成率均值，取消任务除外')
   );
-  overview.children[2].classList.add('directory-metric-risk');
-  let drawer;
+  if (affected) overview.children[2].classList.add('directory-metric-risk');
+
+  const toolbar = el('div', '', 'directory-toolbar');
+  const search = field('搜索 DRI', '', { type: 'search', value: state.query, placeholder: '姓名、组织、职能或邮箱' });
+  search.wrapper.classList.add('directory-search');
+  const entities = [...new Set([...entityTypes, ...loads.map(row => row.entity)])];
+  if (!entities.includes(state.entity)) state.entity = '';
+  const entity = field('主体类型', 'entity', { value: state.entity, choices: [['', '全部类型'], ...entities.map(type =>
+    [type, type + ' · ' + loads.filter(row => row.entity === type).length])] });
+  const filter = field('筛选条件', 'filter', { value: state.filter, choices: [...loadFilters.keys()] });
+  const count = el('span', '', 'directory-result-count muted');
+  count.setAttribute('role', 'status');
+  const switcher = el('div');
+  const reset = button('重置', () => {
+    search.input.value = entity.input.value = '';
+    filter.input.value = '全部条件';
+    state.sort = undefined;
+    drawResults();
+    search.input.focus();
+  }, 'dri-reset');
+  function drawTabs() {
+    switcher.replaceChildren(tabs([['cards', '卡片'], ['table', '任务矩阵']], state.view, value => {
+      if (state.view === value) return;
+      state.view = value;
+      drawTabs();
+      drawResults();
+      switcher.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+    }));
+  }
+  search.input.addEventListener('input', drawResults);
+  entity.input.addEventListener('change', drawResults);
+  filter.input.addEventListener('change', drawResults);
+  toolbar.append(search.wrapper, entity.wrapper, filter.wrapper, reset, count, switcher);
+  const results = el('div', '', 'dri-results');
+
   function viewPerson(person) {
-    const all = driLoads({ ...ctx.model, tasks: [...ctx.model.allTasks.values()]
-      .filter(task => ctx.model.projectById.has(task.Project_ID)) }).find(row => row.id === person.id);
-    const tasks = all?.tasks || person.tasks;
+    const all = ctx.scope ? driLoads({ ...ctx.model, tasks: [...ctx.model.allTasks.values()]
+      .filter(task => ctx.model.projectById.has(task.Project_ID)) }).find(row => row.id === person.id) : person;
     const body = el('div', '', 'view-stack');
     const contact = el('div', '', 'actions');
-    if (person.Email_or_Contact) contact.append(el('span', person.Email_or_Contact));
-    const email = emailOf(person);
-    if (email) contact.append(copyAction('复制邮箱', email, ctx));
-    body.append(panel('联络信息', [el('p', [person.entity, roleOf(person)].filter(Boolean).join(' · ')), contact]));
-    const list = tasks.length ? table(['任务', '项目', '状态', '截止日期'], tasks.map(task => [
-      button(task.Task_Name, () => {
-        drawer.close();
-        ctx.openTask(task.Task_ID);
-      }, 'text-button'),
-      ctx.model.projectById.get(task.Project_ID)?.Project_Code,
-      STATUS_LABEL[task.Status] || task.Status,
-      isOverdue(task, day) ? badge(task.Due_Date, 'risk') : task.Due_Date
-    ])) : el('p', '暂无任务', 'muted');
-    body.append(panel('全部项目任务 · ' + tasks.length, [list]));
-    drawer = dialog(person.DRI_Name, body, 'task-drawer directory-drawer');
+    contact.append(el('span', person.Email_or_Contact || '未填写联系方式'));
+    if (person.Email_or_Contact) contact.append(contactAction(person, ctx));
+    body.append(panel('联络信息', [el('p', [entityLabel(person), roleOf(person)].filter(Boolean).join(' · ')), contact]));
+    const list = el('div', '', 'dri-tasks');
+    const controls = el('div', '', 'actions');
+    body.append(controls, list);
+    const drawer = dialog(person.DRI_Name || '未命名', body, 'task-drawer directory-drawer');
+    function showTasks(allProjects) {
+      const tasks = allProjects ? all?.tasks || [] : person.tasks;
+      const rank = task => task.Status === 'Blocked' ? 0 : isOverdue(task, day) ? 1 :
+        ['Done', 'Cancelled'].includes(task.Status) ? 3 : 2;
+      const sorted = [...tasks].sort((a, b) => rank(a) - rank(b) ||
+        String(a.Due_Date || '9999').localeCompare(String(b.Due_Date || '9999')));
+      controls.replaceChildren();
+      if (ctx.scope) {
+        const code = ctx.model.projectById.get(ctx.scope)?.Project_Code || '当前项目';
+        controls.append(tabs([['scope', code + ' · ' + person.tasks.length], ['all', '全部项目 · ' + (all?.tasks.length || 0)]],
+          allProjects ? 'all' : 'scope', key => showTasks(key === 'all')));
+      } else controls.append(el('h2', '全部项目任务 · ' + tasks.length));
+      list.replaceChildren(workload(loadSummary(tasks, day)));
+      if (!tasks.length) list.append(el('p', '当前范围暂无任务', 'muted'));
+      for (const task of sorted) {
+        const item = button('', () => { drawer.close(); ctx.openTask(task.Task_ID); }, 'dri-task');
+        const meta = el('span', '', 'dri-task-meta');
+        const late = isOverdue(task, day);
+        meta.append(el('span', ctx.model.projectById.get(task.Project_ID)?.Project_Code || '—'),
+          el('span', STATUS_LABEL[task.Status] || task.Status, task.Status === 'Blocked' ? 'dri-blocked' : ''),
+          el('span', task.Due_Date ? (late ? '逾期 · ' : '截止 ') + task.Due_Date : '未设截止日', late ? 'dri-late' : ''));
+        item.append(el('span', task.Task_Name), meta);
+        list.append(item);
+      }
+    }
+    showTasks(false);
     drawer.addEventListener('pointerdown', event => {
-      if (event.target !== drawer) return;
-      const bounds = drawer.getBoundingClientRect();
-      if (event.clientX < bounds.left) drawer.close();
+      if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close();
     });
   }
 
-  function draw() {
-    const assigned = field('仅看有任务', '', { type: 'checkbox', value: state.assigned });
-    assigned.input.addEventListener('change', () => { state.assigned = assigned.input.checked; draw(); });
-    const view = tabs([['cards', '卡片'], ['table', '任务矩阵']], state.view,
-      value => { state.view = value; draw(); });
-    const entities = [...new Set([...entityTypes, ...loads.map(row => row.entity)])];
-    filters.replaceChildren(view, assigned.wrapper,
-      tabs([['', '全部主体'], ...entities.map(type => [type, type])], state.entity, value => { state.entity = value; draw(); }));
-    drawResults();
-  }
-
   function drawResults() {
-    const query = (state.query || '').trim().toLowerCase();
-    const rows = loads.filter(row => (!state.entity || row.entity === state.entity) &&
-      (!state.assigned || row.tasks.length) &&
-      (!query || [row.DRI_Name, row.Organization, row.Department_Role].some(value =>
+    state.query = search.input.value;
+    state.entity = entity.input.value;
+    state.filter = filter.input.value;
+    const query = state.query.trim().toLowerCase();
+    const matches = loadFilters.get(state.filter);
+    const rows = loads.filter(row => (!state.entity || row.entity === state.entity) && matches(row) &&
+      (!query || [row.DRI_Name, row.Organization, row.Department_Role, row.Email_or_Contact, row.DRI_ID].some(value =>
         String(value || '').toLowerCase().includes(query))));
-    count.textContent = rows.length + ' 个主体';
+    count.textContent = rows.length + ' / ' + loads.length + ' 个 DRI';
+    reset.disabled = !state.query && !state.entity && state.filter === '全部条件' && state.sort == null;
     if (!rows.length) {
-      results.replaceChildren(el('p', '暂无符合条件的 DRI', 'muted'));
+      results.replaceChildren(el('p', '没有匹配的 DRI，请调整条件或重置筛选。', 'empty'));
       return;
     }
     if (state.view === 'table') {
-      const matrix = table(['DRI', '主体类型', '组织 / 职能', '负荷', ...STATUS.map(key => STATUS_LABEL[key]), '联络'],
-        rows.map(row => [button(row.DRI_Name, () => viewPerson(row), 'text-button'), row.entity,
-          roleOf(row), workload(row.stats), ...STATUS.map(key => row.counts[key] || 0),
-          emailOf(row) ? copyAction('复制邮箱', emailOf(row), ctx) : '—']));
+      const values = [row => row.DRI_Name, entityLabel, roleOf, row => row.stats.open, row => row.stats.overdue,
+        ...STATUS.map(key => row => row.counts[key] || 0)];
+      const value = values[state.sort];
+      if (value) rows.sort((a, b) => (state.desc ? -1 : 1) * (state.sort >= 3 ?
+        value(a) - value(b) : String(value(a) || '').localeCompare(String(value(b) || ''), 'zh-CN', { numeric: true })));
+      const matrix = table(['DRI', '主体类型', '组织 / 职能', '待办', '逾期', ...STATUS.map(key => STATUS_LABEL[key]), '联络'],
+        rows.map(row => [button(row.DRI_Name || '未命名', () => viewPerson(row), 'text-button'), entityLabel(row),
+          roleOf(row), row.stats.open, el('span', row.stats.overdue, row.stats.overdue ? 'dri-late' : ''),
+          ...STATUS.map(key => el('span', row.counts[key] || 0, key === 'Blocked' && row.stats.blocked ? 'dri-blocked' : '')),
+          contactAction(row, ctx)]));
       matrix.classList.add('directory-matrix');
+      matrix.querySelectorAll('th').forEach((cell, i) => {
+        if (!values[i]) return;
+        const selected = state.sort === i;
+        if (selected) cell.setAttribute('aria-sort', state.desc ? 'descending' : 'ascending');
+        const sort = button(cell.textContent, () => {
+          const left = matrix.scrollLeft;
+          state.desc = selected ? !state.desc : i >= 3;
+          state.sort = i;
+          drawResults();
+          results.querySelector('.directory-matrix').scrollLeft = left;
+          results.querySelectorAll('th button')[i].focus({ preventScroll: true });
+        }, 'table-sort');
+        const arrow = el('span', selected ? (state.desc ? '↓' : '↑') : '↕');
+        arrow.setAttribute('aria-hidden', 'true');
+        sort.append(arrow);
+        cell.replaceChildren(sort);
+      });
       results.replaceChildren(matrix);
       return;
     }
@@ -159,27 +241,24 @@ export function renderDri(ctx) {
       });
       const title = el('div', '', 'directory-card-title');
       const name = row.DRI_Name || '未命名';
-      const avatar = el('span', Array.from(name).slice(0, /[\\u3000-\\u9fff]/.test(name[0]) ? 1 : 2).join(''), 'directory-avatar');
-      avatar.setAttribute('aria-hidden', 'true');
-      const identity = el('div', '', 'directory-identity');
       const open = button(name, () => viewPerson(row), 'text-button');
       open.title = name;
-      identity.append(open, el('span', row.entity, 'directory-entity'));
-      title.append(avatar, identity);
-      const role = el('p', roleOf(row), 'directory-role muted');
+      title.append(open, el('span', entityLabel(row), 'directory-entity'));
+      const role = el('p', roleOf(row) || '未填写组织或职能', 'directory-role muted');
       role.title = role.textContent;
-      card.append(title, role, workload(row.stats));
       const actions = el('div', '', 'directory-card-footer');
-      if (row.stats.warning) actions.append(badge('逾期 / 阻塞', 'risk'));
-      const email = emailOf(row);
-      if (email) actions.append(copyAction('复制邮箱', email, ctx));
-      card.append(actions);
+      const contact = el('span', row.Email_or_Contact || '未填写联系方式', 'muted');
+      contact.title = contact.textContent;
+      actions.append(contact);
+      if (row.Email_or_Contact) actions.append(contactAction(row, ctx));
+      card.append(title, role, workload(row.stats), actions);
       grid.append(card);
     }
     results.replaceChildren(grid);
   }
 
-  draw();
+  drawTabs();
+  drawResults();
   content.append(heading('DRI 负荷'), overview, toolbar, results);
   return { content };
 }
