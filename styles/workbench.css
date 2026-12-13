@@ -172,7 +172,38 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .task-updates .update-entry-header { justify-content: flex-start; align-items: center; gap: .75rem; }
 .task-updates .update-entry-header h2 { flex: none; }
 .task-updates .update-entry-header p { min-width: 0; font-variant-numeric: tabular-nums; }
-.task-updates .update-pencil { margin-inline-start: auto; min-width: 30px; min-height: 30px; }
+.task-updates .update-tools { display: flex; flex: none; margin-inline-start: auto; gap: .12rem; }
+.task-updates .update-pencil { min-width: 30px; min-height: 30px; }
+.task-details button.attention-star {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+}
+.task-details .attention-star svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  fill: none;
+}
+.task-details button.attention-star[aria-pressed=true] { color: #936510; }
+.attention-star[aria-pressed=true] svg { fill: #f6c84e; }
+.task-details button.attention-star:is(:hover, :focus-visible):enabled {
+  color: #80540a;
+  background: #fff2ce;
+  border-color: #e7d8b6;
+}
+.task-details button.attention-star[aria-busy=true] { cursor: progress; opacity: .65; }
+@media (pointer: coarse) {
+  .task-details button.attention-star, .task-updates .update-pencil { min-width: 38px; min-height: 38px; }
+}
 .task-updates .past-update .update-actions { margin-top: .45rem; padding: 0; border: 0; }
 .task-updates .past-update .update-actions > button,
 .task-updates .update-pencil {

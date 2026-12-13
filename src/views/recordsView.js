@@ -544,6 +544,63 @@ const UPDATE_LABELS = {
   Draft: '草稿', Published: '已发布'
 };
 
+function attentionButton(ctx, row, isTask) {
+  const action = isTask ? 'updateTask' : 'editUpdate';
+  const key = isTask ? 'Task_ID' : 'Update_ID';
+  const id = row[key];
+  const label = isTask ? 'BOSS 持续关注此任务' : 'BOSS 关注此条动态';
+  const star = button('', toggle, 'attention-star');
+  star.dataset.attention = action + ':' + id;
+  star.setAttribute('aria-label', label);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', 'M12 2.5 15 8.7 22 9.7 17 14.6 18.2 21.5 12 18.2 5.8 21.5 7 14.6 2 9.7 9 8.7Z');
+  svg.append(path);
+  star.append(svg);
+  let saving = false;
+  let active;
+  function paint() {
+    const pending = ctx.pendingAttention?.(action, key, id);
+    const blocked = pending && (pending.state === 'blocked' || pending.error);
+    const unsupported = isTask && ctx.mode === 'gas' && !ctx.snapshot.taskBossAttention;
+    active = yes(row.Boss_Attention);
+    const pressed = saving ? !active : pending && !blocked ? pending.payload.Boss_Attention : active;
+    star.disabled = Boolean(unsupported || saving || pending);
+    star.setAttribute('aria-pressed', String(pressed));
+    star.setAttribute('aria-busy', String(Boolean(saving || (pending && !blocked))));
+    star.title = unsupported ? '请先更新 GAS 并刷新数据' : blocked ? '关注未同步，请查看同步队列' :
+      saving || pending ? '关注设置待同步' : (pressed ? '取消' : '设置') + label +
+        (!isTask && row.Publish_Status === 'Draft' ? '（草稿不会自动发布）' : '');
+  }
+  async function toggle() {
+    if (star.disabled) return;
+    const base = { Boss_Attention: row.Boss_Attention ?? '' };
+    const payload = isTask ? {
+      Task_ID: id, expectedVersion: Number(row.Record_Version || 0),
+      expectedRevision: ctx.snapshot.taskRevisions[id], baseTask: { Project_ID: row.Project_ID, ...base }
+    } : { Task_ID: row.Task_ID, Update_ID: id, baseUpdate: base };
+    payload.Boss_Attention = !active;
+    saving = true;
+    paint();
+    try {
+      await ctx.submit(action, payload);
+    } catch (error) {
+      ctx.notify(error.message || '关注设置保存失败');
+    } finally {
+      saving = false;
+      paint();
+    }
+  }
+  star.refreshAttention = updated => {
+    if (updated) row = updated;
+    paint();
+  };
+  paint();
+  return star;
+}
+
 export function taskDetails(ctx, task) {
   const { model } = ctx;
   const body = el('div', '', 'view-stack task-details');
@@ -562,7 +619,6 @@ export function taskDetails(ctx, task) {
     summary.append(projectLabel);
   }
   summary.append(taskStatus(task));
-  if (yes(task.Boss_Attention)) summary.append(badge('BOSS 持续关注', 'info'));
   for (const [label, value] of [
     ['负责人', task.DRI], ['进度', percent(task.Progress) + '%'], ['截止', task.Due_Date]
   ]) {
@@ -591,6 +647,7 @@ export function taskDetails(ctx, task) {
   }
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
+  if (!ctx.readOnly) actions.append(attentionButton(ctx, task, true));
   const resources = model.related('Task', task.Task_ID);
   const resourcePanel = panel('关联资源', [linkedResources(ctx, resources)]);
   resourcePanel.classList.add('drawer-task-resources');
@@ -614,13 +671,14 @@ export function taskDetails(ctx, task) {
     const header = el('div', '', 'update-entry-header');
     if (index === 0) header.append(el('h2', '最新动态'));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
-    if (yes(update.Boss_Attention)) meta.push('BOSS 关注');
     header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
     if (!ctx.readOnly && ctx.openUpdateEditor) {
       const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');
       edit.title = '编辑动态';
       edit.setAttribute('aria-label', '编辑动态');
-      header.append(edit);
+      const tools = el('div', '', 'update-tools');
+      tools.append(attentionButton(ctx, update, false), edit);
+      header.append(tools);
     }
     entry.append(header);
     const details = el('div', '', 'update-details');

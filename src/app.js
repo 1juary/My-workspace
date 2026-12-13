@@ -78,6 +78,7 @@ function isConflict(record) {
 }
 
 function renderSync(current) {
+  if (current.config) workspace.refreshAttention();
   const mode = byId('mode');
   const pending = current.records;
   const problems = [];

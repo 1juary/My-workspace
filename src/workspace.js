@@ -74,6 +74,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   function current() {
     return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
+      pendingAttention: (action, key, id) => source.records?.findLast(record =>
+        record.action === action && record.payload[key] === id && Object.hasOwn(record.payload, 'Boss_Attention')),
       getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '', preserveRecordsLayout,
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
@@ -404,10 +406,16 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
 
   function refreshDrawer() {
     const { shell, body, id } = drawer;
-    if (body.querySelector('.inline-update form')) return;
     const ctx = taskContext(id);
     const task = ctx.model.allTasks.get(id);
     if (!task) return shell.close();
+    if (body.querySelector('.inline-update form')) {
+      // Keep unsaved input mounted while refreshing the independent stars.
+      const rows = new Map(ctx.model.updates.filter(u => u.Task_ID === id).map(u => ['editUpdate:' + u.Update_ID, u]));
+      rows.set('updateTask:' + id, task);
+      for (const star of body.querySelectorAll('.attention-star')) star.refreshAttention(rows.get(star.dataset.attention));
+      return;
+    }
     const key = drawerKey(ctx, task);
     if (key === drawer.key) return;
     const top = shell.scrollTop;
@@ -415,10 +423,13 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const clip = shell.querySelector('.dialog-heading').getBoundingClientRect().bottom;
     const anchor = [...body.querySelectorAll('[data-update-id]')].find(e => e.getBoundingClientRect().bottom > clip);
     const offset = anchor?.getBoundingClientRect().top;
+    const focusKey = document.activeElement?.dataset.attention;
     const next = taskDetails(ctx, task);
     next.querySelector('.drawer-task-more').open = body.querySelector('.drawer-task-more').open;
     shell.querySelector('.dialog-heading h2').textContent = task.Task_Name;
     body.replaceWith(next);
+    if (focusKey) [...next.querySelectorAll('.attention-star')].find(star =>
+      star.dataset.attention === focusKey)?.focus({ preventScroll: true });
     drawer.body = next;
     drawer.key = key;
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
@@ -665,6 +676,10 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   document.getElementById('commands').addEventListener('click', openCommands);
   return {
     openTask,
+    refreshAttention() {
+      if (!drawer?.shell.open || source.reconciling) return;
+      for (const star of drawer.body.querySelectorAll('.attention-star')) star.refreshAttention();
+    },
     openProjectRecords(projectId) {
       scope = projectId;
       if (route() === 'records') render(true);
