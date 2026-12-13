@@ -4,10 +4,10 @@ import { mentionRecipients, mentionPeople } from '../mentionComposer.js';
 export function renderNotificationRules(ctx) {
   const { model, notificationRules: call } = ctx;
   const root = el('div', '', 'view-stack notification-rules');
-  const status = el('p', '', 'muted');
+  const status = el('p', '', 'rule-status muted');
   status.setAttribute('role', 'status');
   const editor = el('div');
-  root.append(heading('通知规则'), status, editor);
+  root.append(heading('通知规则'), el('p', '设置 @ 同事时预填的收件人。保存规则不会发送邮件。', 'muted'), status, editor);
   if (ctx.mode !== 'gas' || !call || !model.allProjects.length) {
     status.textContent = ctx.mode !== 'gas' ? '连接 GAS 后可管理通知规则。' : '请先创建项目。';
     return { content: root };
@@ -21,6 +21,13 @@ export function renderNotificationRules(ctx) {
   const content = el('div');
   let rules = [];
   let pending;
+  let dirty = false;
+  let selectedProject = project.input.value;
+  let selectedTask = '';
+  function feedback(text, kind = '') {
+    status.textContent = text;
+    status.dataset.kind = kind;
+  }
   editor.append(panel('', [selectors, content]));
 
   function fillTasks() {
@@ -40,24 +47,75 @@ export function renderNotificationRules(ctx) {
     const active = field(taskId ? '启用任务专用名单' : '启用项目默认名单', 'active',
       { type: 'checkbox', value: own?.active ?? !taskId });
     const notes = field('备注（可选）', 'notes', { value: own?.notes ?? '', maxLength: 1000 });
-    const roster = mentionRecipients(mentionPeople(model.people), model.allTasks.get(taskId));
-    const missing = roster.prefill(initial);
+    const people = mentionPeople(model.people);
+    function markChanged() {
+      dirty = true;
+      feedback('有未保存的修改', 'pending');
+    }
+    const roster = mentionRecipients(people, model.allTasks.get(taskId), { onChange: markChanged, showReply: false });
+    let draft = initial;
+    let missing = roster.prefill(initial);
     const form = el('form', '', 'view-stack notification-editor');
-    const detail = el('p', own?.active ? '当前使用独立配置。' : inherited ?
-      '当前继承项目名单。启用任务专用名单后，可以单独调整。' : '当前范围没有启用的名单。', 'muted');
-    const actions = el('div', '', 'actions');
+    const detail = el('p', '', 'rule-source');
+    const source = el('div', '', 'rule-heading');
+    source.append(active.wrapper, detail);
+    const actions = el('div', '', 'actions rule-actions');
     const submit = el('button', '保存规则', 'primary');
     submit.type = 'submit';
     actions.append(submit);
-    if (taskId && own?.active) actions.append(button('恢复继承项目', () => void save(false)));
-    form.append(detail, active.wrapper, roster.envelope, roster.quick, notes.wrapper, actions);
-    if (missing) detail.textContent += ' 有联系人已停用、邮箱无效或重复，请核对。';
+    const restore = button('恢复继承项目', () => void save(false));
+    if (taskId && own?.active && fallback) actions.prepend(restore);
+    const warning = el('p', '', 'rule-warning');
+    const summary = el('div', '', 'rule-summary');
+    summary.append(el('h2', '收件人'), roster.counts);
+    form.append(source, summary, roster.envelope, warning, roster.quick, notes.wrapper, actions);
+    actions.prepend(status);
+    function syncEditor() {
+      const enabled = active.input.checked;
+      detail.textContent = enabled ? (own?.active ? (taskId ? '使用任务专用名单' : '适用于未单独配置的任务') : '保存后启用名单') :
+        taskId && fallback ? '继承项目默认名单 · 只读' : '未启用默认收件人';
+      if (!enabled && own?.active) detail.textContent = taskId && fallback ?
+        '保存后恢复项目默认名单' : '保存后停用此名单';
+      roster.setDisabled(!enabled);
+      roster.quick.hidden = !enabled || !people.length;
+      restore.hidden = !enabled;
+      submit.disabled = !enabled && !own?.active;
+      notes.input.disabled = submit.disabled;
+      warning.textContent = missing ? '部分联系人已停用、邮箱无效或重复，请核对名单。' :
+        enabled && !people.length ? '暂无可用邮箱，请先在 DRI 中补充联系人邮箱。' : '';
+    }
+    active.input.addEventListener('change', () => {
+      if (!active.input.checked) draft = { toIds: roster.ids('to'), ccIds: roster.ids('cc') };
+      missing = roster.prefill(active.input.checked ? draft : taskId ? fallback : null);
+      syncEditor();
+      if (!active.input.checked && !own?.active) {
+        dirty = false;
+        feedback('');
+      } else markChanged();
+    });
+    if (!active.input.checked) missing = roster.prefill(taskId ? fallback : null);
+    roster.envelope.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.target.matches('input') && !event.isComposing) event.preventDefault();
+    });
+    notes.input.addEventListener('input', markChanged);
+    syncEditor();
     content.replaceChildren(form);
 
     async function save(enabled) {
       if (submit.disabled) return;
+      const query = [...roster.envelope.querySelectorAll('input')].find(input => input.value.trim());
+      if (enabled && query) {
+        feedback('请从候选名单选择联系人，或清空搜索文字。', 'error');
+        query.focus();
+        return;
+      }
       if (enabled && !roster.ids('to').length) {
-        status.textContent = '请至少选择一位主送联系人。';
+        feedback('请至少选择一位主送联系人。', 'error');
+        roster.envelope.querySelector('input').focus();
+        return;
+      }
+      if (enabled && roster.ids('to').length + roster.ids('cc').length > 50) {
+        feedback('主送和抄送合计最多 50 人。', 'error');
         return;
       }
       const payload = { projectId, taskId, active: enabled, notes: notes.input.value };
@@ -66,27 +124,44 @@ export function renderNotificationRules(ctx) {
       if (pending?.key !== key) pending = { key, id: crypto.randomUUID() };
       submit.disabled = project.input.disabled = task.input.disabled = active.input.disabled = notes.input.disabled = true;
       roster.setDisabled(true);
-      status.textContent = '正在保存…';
+      restore.disabled = true;
+      feedback('正在保存…');
       try {
         const result = await call('saveNotificationRule', payload, pending.id);
         pending = undefined;
         rules = [...rules.filter(rule => rule.projectId !== projectId || rule.taskId !== taskId), result.rule];
         if (root.isConnected) {
-          status.textContent = enabled ? '规则已保存。' : taskId ? '已恢复继承。' : '项目默认规则已停用。';
+          dirty = false;
+          feedback(enabled ? '规则已保存' : taskId && fallback ? '已恢复继承' : '规则已停用', 'success');
           draw();
         }
       } catch (error) {
-        status.textContent = error.message || '保存失败，请重试。';
+        feedback(error.message || '保存失败，请重试。', 'error');
       } finally {
         submit.disabled = project.input.disabled = task.input.disabled = active.input.disabled = notes.input.disabled = false;
-        roster.setDisabled(false);
+        restore.disabled = false;
+        if (form.isConnected) syncEditor();
       }
     }
     form.addEventListener('submit', event => { event.preventDefault(); void save(active.input.checked); });
   }
 
-  project.input.addEventListener('change', () => { fillTasks(); draw(); });
-  task.input.addEventListener('change', draw);
+  function switchScope(event) {
+    if (dirty && !window.confirm('切换范围会放弃未保存的名单和备注，继续吗？')) {
+      project.input.value = selectedProject;
+      task.input.value = selectedTask;
+      return;
+    }
+    if (event.target === project.input) fillTasks();
+    selectedProject = project.input.value;
+    selectedTask = task.input.value;
+    dirty = false;
+    pending = undefined;
+    feedback('');
+    draw();
+  }
+  project.input.addEventListener('change', switchScope);
+  task.input.addEventListener('change', switchScope);
   fillTasks();
   async function load() {
     status.textContent = '正在读取规则…';
@@ -100,7 +175,7 @@ export function renderNotificationRules(ctx) {
       draw();
     } catch (error) {
       if (root.isConnected) {
-        status.textContent = error.message || '读取通知规则失败。';
+        feedback(error.message || '读取通知规则失败。', 'error');
         content.replaceChildren(button('重试', () => void load()));
       }
     }

@@ -1278,7 +1278,7 @@ progress::-moz-progress-bar { background: var(--sage); }
 .recipient-list:has(.mention-recipient-options) .field { display: grid; }
 .mention-recipient-options .field { grid-template-columns: minmax(0, 1fr) auto; }
 
-@scope (.mail-modal) {
+@scope (.mail-modal, .notification-editor) {
     .mail-header {
       background: var(--bg-carbon);
       color: var(--ink-inverse);
@@ -2044,4 +2044,112 @@ dialog.mail-modal {
 @media print {
   .boss-copy.is-short :is(h3, p) { display: block; overflow: visible; }
   .boss-expand { display: none; }
+}
+
+/* Rule configuration and quick entry only; keep drawer and mail composer density unchanged. */
+.notification-rules, .capture-focus {
+  width: min(100%, 68rem);
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+  container: entry / inline-size;
+  gap: .8rem;
+  overflow-wrap: anywhere;
+}
+.notification-rules > .page-heading:not(:has(.actions)),
+.capture-focus > .page-heading:not(:has(.actions)),
+.rule-status:empty, .rule-warning:empty, .capture-focus .error:empty { display: none; }
+.notification-rules .panel, .capture-focus .panel { padding: clamp(.9rem, 2cqi, 1.45rem); }
+.notification-rules .field, .capture-focus .field { color: var(--ink-secondary); font-weight: 500; letter-spacing: 0; }
+:is(.notification-rules, .capture-focus) .field :is(input, select, textarea) {
+  color: var(--ink);
+  font-weight: 400;
+  max-width: 100%;
+  font-size: 1rem;
+}
+:is(.notification-rules, .capture-focus) .field :is(select, input:not([type=range],[type=checkbox])) { min-height: 2.65rem; }
+.notification-selectors { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.notification-editor { grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: .65rem; }
+.rule-heading, .rule-summary { display: flex; align-items: center; justify-content: space-between; gap: .45rem 1rem; flex-wrap: wrap; }
+.rule-heading { border-block: 1px solid var(--line); padding-block: .5rem; }
+.rule-heading .field, .capture-focus .field:has([name=Boss_Attention]) {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  color: var(--ink);
+  gap: .5rem;
+}
+.rule-summary h2 { margin: 0; font-size: 1rem; }
+.rule-source, .notification-editor .footer-summary { color: var(--ink-secondary); font: 400 12px/1.5 var(--font-sans); }
+.rule-status[data-kind=error], .rule-warning { color: var(--terracotta); }
+.rule-status[data-kind=success] { color: var(--sage); }
+.rule-status[data-kind=pending] { color: var(--amber); }
+.notification-editor .env-row { padding: .75rem 1rem; }
+.notification-editor .env-row.focused-row { background: transparent; box-shadow: none; }
+.notification-editor .env-row:focus-within { box-shadow: inset 3px 0 var(--cobalt); }
+.notification-editor .env-role-tag { display: none; }
+.notification-editor .env-label { width: 3rem; }
+.notification-editor .chip-input { min-width: min(10rem, 100%); }
+.notification-editor .recipient-chip, .notification-editor .qp-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 2rem; }
+.notification-editor .recipient-chip.is-to { color: #284d7a; border-color: #b6c6db; }
+.notification-editor .chip-input:disabled, .notification-editor .chip-act:disabled { display: none; }
+.notification-editor .chip-field:not(:has(.recipient-chip)):has(input:disabled)::before {
+  content: '未设置';
+  color: var(--ink-secondary);
+}
+.notification-editor .chip-act { font-size: 13px; flex: none; min-width: 22px; min-height: 22px; }
+.notification-editor .ac-dropdown { left: 4.5rem; right: .5rem; }
+.notification-editor .ac-item { text-align: left; width: 100%; overflow-wrap: anywhere; }
+.notification-editor .ac-item.active { color: #284d7a; background: var(--cobalt-soft); }
+.notification-editor .quick-pick-bar { background: transparent; padding: .35rem 0 .85rem; align-items: start; }
+.notification-editor .qp-label { padding-block: .4rem; font-size: 12px; color: var(--ink-secondary); }
+.notification-editor .qp-chip.relevant { background: var(--cobalt-soft); border-color: #b6c6db; }
+.notification-editor .qp-chip.picked:not(:disabled) { opacity: 1; }
+.notification-editor .qp-list { max-height: 9rem; overflow-y: auto; padding: 4px; }
+.rule-actions, .capture-focus .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .65rem;
+  margin-top: .3rem;
+  border-top: 1px solid var(--line);
+  padding-top: .95rem;
+}
+.rule-status, .capture-hint { margin-inline-end: auto; }
+.capture-focus .tabs { max-width: 100%; }
+.capture-switch { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.capture-switch > button { font-weight: 500; color: var(--ink-secondary); }
+.capture-focus .tabs button[aria-pressed=true] { border-color: #b6c6db; color: #284d7a; }
+.capture-focus .capture-form { display: grid; gap: .8rem; grid-template-columns: minmax(0,1fr); }
+.capture-focus .form-grid { gap: .55rem 1rem; }
+.capture-focus .field { margin: 0; }
+.capture-focus .field:has([name=Fact]) { grid-column: 1 / -1; }
+.capture-focus .capture-required > span::after { content: ' *'; color: var(--terracotta); }
+.capture-focus textarea { min-height: 5rem; line-height: 1.6; resize: vertical; }
+.capture-focus textarea[name=Fact] { min-height: 7rem; }
+.capture-focus .field:has([name=Boss_Attention]) { align-self: end; min-height: 2.65rem; }
+.capture-focus .field:has(input[type=range]) { grid-template-columns: minmax(5rem, 1fr) 6rem; align-items: center; }
+.capture-focus input[type=range] { grid-column: 1 / -1; margin: 0; }
+.capture-focus .drop-zone { margin: 0; padding: .8rem; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.capture-focus .drop-zone > :is(p,div,details) { flex-basis: 100%; min-width: 0; }
+.capture-focus .drop-zone > div:empty { display: none; }
+.capture-focus .drop-zone > label { margin: 0; color: var(--ink-secondary); font-weight: 500; }
+.capture-focus .drop-zone > .muted:first-child { font-size: 12px; margin-bottom: .45rem; }
+.capture-focus .drop-zone > button { margin-left: .5rem; }
+.capture-focus .optional-fields { background: transparent; min-width: 0; }
+.capture-focus .drop-zone .optional-fields { border: 0; padding: .5rem 0 0; }
+.capture-focus .optional-fields summary { font-weight: 500; color: var(--ink-secondary); }
+.capture-focus .optional-fields[open] summary { margin-bottom: .6rem; }
+.capture-focus .resource-fields { margin-top: 0; }
+.capture-focus .dialog-actions { position: sticky; bottom: 0; background: var(--bg-paper); padding-block: .75rem; z-index: 1; }
+.capture-focus .capture-form :is(input,select,textarea,summary) { scroll-margin-block: 6rem; }
+@container entry (max-width: 42rem) {
+  .notification-selectors, .capture-focus .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .notification-selectors { gap: .3rem; }
+  .notification-editor .env-row { padding-inline: .6rem; gap: .3rem; }
+  .notification-editor .ac-dropdown { left: .5rem; }
+  .rule-status { flex-basis: 100%; }
+  .capture-focus .tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; }
+  .capture-focus .tabs button { padding-inline: .15rem; }
+  .capture-hint { flex: 1 1 8rem; }
 }

@@ -522,7 +522,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     host.closest('main').classList.toggle('records-main', isPage && active !== 'capture');
     overview.hidden = isPage;
     host.hidden = !isPage;
-    filters.hidden = !isPage;
+    // These editors select the project inside the form. A second selector can discard edits.
+    filters.hidden = !isPage || active === 'notifications' || active === 'capture';
     document.querySelectorAll('[data-route]').forEach(link => {
       if (link.dataset.route === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');

@@ -20,7 +20,7 @@ export function mentionPeople(people) {
     /^[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(String(person.Email_or_Contact || '').trim()));
 }
 
-export function mentionRecipients(people, task) {
+export function mentionRecipients(people, task, { onChange, showReply = true } = {}) {
   const recentKey = 'pm-mention-recent';
   let recent = [];
   try { const saved = JSON.parse(localStorage.getItem(recentKey)); if (Array.isArray(saved)) recent = saved; } catch {}
@@ -58,6 +58,7 @@ export function mentionRecipients(people, task) {
     selected.set(person.DRI_ID, role);
     rows[role].input.value = '';
     draw();
+    onChange?.();
     rows[role].input.focus();
   }
   for (const [role, label] of [['to', '主送'], ['cc', '抄送']]) {
@@ -81,7 +82,7 @@ export function mentionRecipients(people, task) {
       const { matches } = entry;
       if (event.key === 'Backspace' && !input.value) {
         edited = true;
-        selected.delete(ids(role).at(-1));
+        if (selected.delete(ids(role).at(-1))) onChange?.();
         draw();
       } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && matches.length) {
         event.preventDefault();
@@ -121,7 +122,7 @@ export function mentionRecipients(people, task) {
         const chip = el('span', person.DRI_Name || person.Email_or_Contact, 'recipient-chip is-' + role);
         chip.title = person.Email_or_Contact;
         const move = button('⇄', () => add(person, other), 'chip-act');
-        const remove = button('×', () => { edited = true; selected.delete(person.DRI_ID); draw(); entry.input.focus(); }, 'chip-act chip-remove');
+        const remove = button('×', () => { edited = true; selected.delete(person.DRI_ID); onChange?.(); draw(); entry.input.focus(); }, 'chip-act chip-remove');
         move.setAttribute('aria-label', '将 ' + person.DRI_Name + ' 移至' + (other === 'to' ? '主送' : '抄送'));
         remove.setAttribute('aria-label', '移除 ' + person.DRI_Name);
         move.disabled = remove.disabled = disabled;
@@ -140,7 +141,7 @@ export function mentionRecipients(people, task) {
       picks.append(pick);
     }
     quick.replaceChildren(el('span', '快捷加入' + (active === 'to' ? '主送' : '抄送'), 'qp-label'), picks);
-    counts.textContent = summary() + ' · 支持全部回复';
+    counts.textContent = summary() + (showReply ? ' · 支持全部回复' : '');
   }
   draw();
   return { envelope, quick, counts, ids, summary,
