@@ -7,7 +7,7 @@ import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } fro
 import { mockSnapshot, applyMockWrite } from './mock.js';
 import { isArchived } from './schema.js';
 import { byQueueOrder, createQueue, enqueue, openStore } from './store.js';
-import { createWorkspace } from './workspace.js';
+import { createWorkspace } from './workspace.js?v=18e2795';
 
 const toolbarToggle = document.getElementById('toolbar-toggle');
 if (toolbarToggle) {

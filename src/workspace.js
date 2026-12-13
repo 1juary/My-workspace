@@ -5,7 +5,7 @@ import { dataModel, today } from './model.js';
 import { button, dialog, el, field, panel, table } from './ui.js';
 import { renderBoss } from './views/bossView.js';
 import { renderCapture } from './views/captureView.js';
-import { renderRecords, taskDetails } from './views/recordsView.js';
+import { renderRecords, taskDetails } from './views/recordsView.js?v=18e2795';
 import { renderRisk } from './views/riskView.js';
 import { renderTimeline } from './views/timelineView.js';
 import { renderDri, renderResources } from './views/directoryView.js';
