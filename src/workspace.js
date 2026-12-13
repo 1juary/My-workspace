@@ -37,6 +37,29 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   let mode;
   const nav = document.getElementById('show-nav');
   const sidebar = document.getElementById('sidebar');
+  const rail = button('收起', () => {
+    const position = recordsScroll();
+    const compact = document.body.classList.toggle('sidebar-compact');
+    rail.textContent = compact ? '展开' : '收起';
+    rail.title = compact ? '展开侧边栏' : '收起侧边栏';
+    rail.setAttribute('aria-label', rail.title);
+    rail.setAttribute('aria-expanded', String(!compact));
+    if (document.body.classList.contains('records-split-open')) measureRecordsLayout();
+    currentView?.fit?.();
+    if (route() === 'records') restoreRecordsScroll(position);
+  });
+  rail.id = 'toggle-sidebar';
+  rail.title = '收起侧边栏';
+  rail.setAttribute('aria-label', rail.title);
+  rail.setAttribute('aria-expanded', 'true');
+  rail.setAttribute('aria-controls', 'sidebar');
+  sidebar.querySelector('.brand').append(rail);
+  for (const link of sidebar.querySelectorAll('[data-route]')) {
+    const label = [...link.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (!label) continue;
+    link.title = label.textContent.trim();
+    label.replaceWith(el('span', link.title, 'nav-label'));
+  }
   function showNav(open) {
     nav.setAttribute('aria-expanded', String(open));
     sidebar.dataset.open = String(open);
@@ -441,6 +464,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     }, pointerOptions);
     drawer = { id, shell, body, key: drawerKey(ctx, task) };
     document.body.classList.toggle('records-split-open', split);
+    currentView?.fit?.();
     markSelectedTask(!records);
     if (scrollBeforeOpen) restoreRecordsScroll(scrollBeforeOpen);
     if (records && followSelection) {
@@ -462,6 +486,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
         workspace.style.removeProperty(property);
       }
       for (const row of host.querySelectorAll('.records-table tr')) row.style.removeProperty('--records-row-height');
+      currentView?.fit?.();
       const more = host.querySelector('.records-more-filters[aria-expanded="true"]');
       more?.click();
       markSelectedTask();
@@ -562,6 +587,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     signature = { active, snapshot, scope, source, projectsKey, day };
     preserveRecordsLayout(() => host.replaceChildren(currentView.content));
     markSelectedTask();
+    currentView.fit?.();
     if (expanded) host.querySelector('.records-more-filters')?.click();
     if (lanes) host.querySelector('.other-lanes')?.setAttribute('open', '');
     if (selection) {

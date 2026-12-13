@@ -144,7 +144,7 @@ export function renderRecords(ctx) {
     try { localStorage.setItem(RECORD_PREFERENCES + '.' + ctx.mode, JSON.stringify(preferences)); }
     catch { /* Continue using the current page state. */ }
   }
-  const content = el('div', '', 'view-stack');
+  const content = el('div', '', 'view-stack records-layout');
   const results = el('div');
   const header = el('div', '', 'filters records-filters');
   const count = el('p', '', 'muted records-count');
@@ -159,7 +159,12 @@ export function renderRecords(ctx) {
     if (state[key] && !options.some(option => valueOf(option) === state[key])) {
       options = [...options, validOptions.find(option => valueOf(option) === state[key])];
     }
-    const wrapper = dropdown(label, [['', '全部'], ...options], value => { state[key] = value; save(); draw(); }, state[key]);
+    const wrapper = dropdown(label, [['', '全部'], ...options], value => {
+      state[key] = value;
+      save();
+      draw();
+    }, state[key]);
+    wrapper.dataset.filter = key;
     selects.push(wrapper.querySelector('select'));
     return wrapper;
   }
@@ -202,16 +207,7 @@ export function renderRecords(ctx) {
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
     content.classList.toggle('records-table-view', state.mode === 'table');
-    const active = [...advanced.querySelectorAll('select')].filter(control => control.value);
-    const applied = active.map(control => control.selectedOptions[0].text).join(' · ');
-    more.textContent = '更多筛选' + (active.length ? ' · 已选 ' + active.length + ' 项' : '');
-    more.title = applied;
-    more.classList.toggle('has-filters', Boolean(active.length));
-    if (applied) {
-      const summary = el('span', applied, 'records-applied');
-      summary.title = applied;
-      count.append(summary);
-    }
+    updateSummary();
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
     if (state.mode === 'table') {
       const sortIndex = RECORD_COLUMNS.indexOf(state.sortColumn);
@@ -371,7 +367,41 @@ export function renderRecords(ctx) {
   selects.push(grouping.querySelector('select'));
   const advanced = el('div', '', 'records-advanced-filters');
   advanced.id = 'records-advanced-filters';
-  const more = button('更多筛选', () => setMore(!header.classList.contains('filters-expanded')), 'records-more-filters');
+  const dri = selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI)));
+  const more = button('更多筛选', () => {
+    fit();
+    const open = !header.classList.contains('filters-expanded');
+    setMore(open);
+    if (open) advanced.querySelector('select').focus({ preventScroll: true });
+  }, 'records-more-filters');
+  function updateSummary() {
+    const active = [...advanced.querySelectorAll('select')].filter(control => control.value);
+    const applied = active.map(control => control.closest('label').firstChild.textContent +
+      ' · ' + control.selectedOptions[0].text).join('　');
+    more.textContent = '更多筛选' + (active.length ? ' (' + active.length + ')' : '');
+    more.title = applied || '更多筛选';
+    more.classList.toggle('has-filters', Boolean(active.length));
+    count.querySelector('.records-applied')?.remove();
+    if (applied) {
+      const summary = el('span', applied, 'records-applied');
+      summary.title = applied;
+      count.append(summary);
+    }
+  }
+  function fit() {
+    if (!header.isConnected || !header.clientWidth) return;
+    const compact = getComputedStyle(header).getPropertyValue('--compact-dri').trim() === '1';
+    if (compact === advanced.contains(dri)) return;
+    const focused = dri.contains(document.activeElement);
+    const expanded = header.classList.contains('filters-expanded');
+    if (compact) advanced.prepend(dri);
+    else overdue.wrapper.before(dri);
+    updateSummary();
+    if (focused) {
+      setMore(expanded);
+      (expanded ? advanced.querySelector('select') : compact ? more : dri.querySelector('select')).focus({ preventScroll: true });
+    }
+  }
   more.setAttribute('aria-controls', advanced.id);
   function setMore(open) {
     header.classList.toggle('filters-expanded', open);
@@ -391,18 +421,20 @@ export function renderRecords(ctx) {
   advanced.append(
     selector('类型', 'type', TASK_TYPES),
     selector('分类', 'category', categories(model.tasks), categories(allTasks)),
-    selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI))), grouping,
+    grouping,
     button('重置筛选', () => {
       Object.assign(state, RECORD_FILTERS, { query: '' });
       search.input.value = '';
       overdue.input.checked = false;
       for (const select of selects) select.value = '';
+      setMore(false);
+      more.focus({ preventScroll: true });
       save();
       draw();
     }, 'records-reset'));
   search.wrapper.classList.add('records-task-search');
-  header.append(search.wrapper, overdue.wrapper,
-    selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])), more, advanced);
+  header.append(search.wrapper,
+    selector('状态', 'status', STATUS.map(status => [status, STATUS_LABEL[status]])), dri, overdue.wrapper, more, advanced);
   const toolbar = heading('项目记录', [switcher, ...(ctx.readOnly ? [] : [button('新建任务', () => ctx.openCapture('Task'), 'primary')])]);
   toolbar.classList.add('records-page-heading');
   content.append(toolbar, header, count, results);
@@ -446,7 +478,12 @@ export function renderRecords(ctx) {
     return true;
   }
   draw();
-  return { content, refresh };
+  const observer = new ResizeObserver(() => {
+    if (header.isConnected) fit();
+    else observer.disconnect();
+  });
+  observer.observe(header);
+  return { content, refresh, fit, cleanup: () => observer.disconnect() };
 }
 
 function linkedResources(ctx, resources) {
