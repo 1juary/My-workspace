@@ -1,16 +1,16 @@
 :root {
   /* Surface & Canvas */
-  --bg-canvas: #E6E1D9;
-  --bg-paper: #F4F1EB;
-  --bg-elevated: #FAF8F4;
+  --bg-canvas: #EAE7E1;
+  --bg-paper: #F7F5F1;
+  --bg-elevated: #FDFCF9;
   --bg-carbon: #181714;
   --bg-carbon-elevated: #24221E;
 
   /* Typography Ink */
-  --ink-primary: #181714;
-  --ink-secondary: #5B564E;
-  --ink-muted: #8A8378;
-  --ink-inverse: #F4F1EB;
+  --ink-primary: #272622;
+  --ink-secondary: #66635D;
+  --ink-muted: #69665f;
+  --ink-inverse: #F7F5F1;
   --ink-inverse-muted: rgba(244, 241, 235, 0.56);
 
   /* Hairline Borders */
@@ -22,14 +22,14 @@
   --signal-yellow: #F2CF4D;
   --signal-yellow-hover: #E6C139;
   --signal-yellow-border: #C9A626;
-  --cobalt: #1E5BFF;
-  --cobalt-soft: rgba(30, 91, 255, 0.09);
-  --sage: #256D4B;
-  --sage-soft: rgba(37, 109, 75, 0.10);
-  --amber: #C2781A;
+  --cobalt: #345DA8;
+  --cobalt-soft: rgba(52, 93, 168, 0.09);
+  --sage: #39694F;
+  --sage-soft: rgba(57, 105, 79, 0.10);
+  --amber: #885410;
   --amber-soft: rgba(194, 120, 26, 0.11);
-  --terracotta: #C44536;
-  --terracotta-soft: rgba(196, 69, 54, 0.10);
+  --terracotta: #A34036;
+  --terracotta-soft: rgba(163, 64, 54, 0.10);
 
   /* Radii & Typography */
   --radius-sm: 4px;
@@ -79,7 +79,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 button, input, select, textarea, dialog { border-radius: var(--radius-sm); }
 button, input, select, textarea { background-color: var(--bg-elevated); }
 button.primary { background: var(--signal-yellow); border-color: var(--signal-yellow-border); }
-button.primary:hover { background: var(--signal-yellow-hover); }
+button.primary:hover:not(:disabled) { background: var(--signal-yellow-hover); }
 
 /* Shared interaction and typography */
 :root {

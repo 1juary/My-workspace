@@ -1,7 +1,7 @@
 import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
-import { dataModel } from './model.js';
+import { dataModel, today } from './model.js';
 import { button, dialog, el, field, panel, table } from './ui.js';
 import { renderBoss } from './views/bossView.js';
 import { renderCapture } from './views/captureView.js';
@@ -266,7 +266,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       editor.dirty = false;
       host.replaceChildren();
       editor.shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
-      render(true);
+      render();
     } });
     form.addEventListener('keydown', event => {
       if (event.isComposing || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
@@ -342,9 +342,11 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   }
   function preserveRecordsLayout(change, keepTaskAnchor = true) {
     if (!drawer?.shell.open || !document.body.classList.contains('records-split-open')) {
+      const position = keepTaskAnchor && host.querySelector('.records-table-view') && recordsScroll();
       const left = host.querySelector('.records-table')?.scrollLeft;
       change();
-      if (left) {
+      if (position) restoreRecordsScroll(position);
+      else if (left) {
         const table = host.querySelector('.records-table');
         if (table) table.scrollLeft = left;
       }
@@ -357,6 +359,43 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       restoreRecordsScroll(position);
     }
   }
+  function drawerKey(ctx, task) {
+    const { model } = ctx;
+    const id = task.Task_ID;
+    const history = model.updates.filter(u => u.Task_ID === id);
+    return JSON.stringify([task, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
+      model.related('Task', id), history.map(u => [u, model.related('Update', u.Update_ID)]),
+      ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
+  }
+
+  function refreshDrawer() {
+    const { shell, body, id } = drawer;
+    if (body.querySelector('.inline-update form')) return;
+    const ctx = current();
+    const task = ctx.model.allTasks.get(id);
+    if (!task) return shell.close();
+    const key = drawerKey(ctx, task);
+    if (key === drawer.key) return;
+    const top = shell.scrollTop;
+    const left = shell.scrollLeft;
+    const clip = shell.querySelector('.dialog-heading').getBoundingClientRect().bottom;
+    const anchor = [...body.querySelectorAll('[data-update-id]')].find(e => e.getBoundingClientRect().bottom > clip);
+    const offset = anchor?.getBoundingClientRect().top;
+    const next = taskDetails(ctx, task);
+    next.querySelector('.drawer-task-more').open = body.querySelector('.drawer-task-more').open;
+    shell.querySelector('.dialog-heading h2').textContent = task.Task_Name;
+    body.replaceWith(next);
+    drawer.body = next;
+    drawer.key = key;
+    shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
+    shell.scrollLeft = left;
+    shell.scrollTop = top;
+    if (top && anchor && offset < shell.getBoundingClientRect().bottom) {
+      const match = [...next.querySelectorAll('[data-update-id]')].find(e => e.dataset.updateId === anchor.dataset.updateId);
+      if (match) shell.scrollTop += match.getBoundingClientRect().top - offset;
+    }
+  }
+
   function openTask(id, compose = false, followSelection = false) {
     const ctx = current();
     const task = ctx.model.allTasks.get(id);
@@ -400,7 +439,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
           (!split || !window.getSelection()?.toString()) && canClose()) shell.close();
       startedOnBackdrop = false;
     }, pointerOptions);
-    drawer = { id, shell, body };
+    drawer = { id, shell, body, key: drawerKey(ctx, task) };
     document.body.classList.toggle('records-split-open', split);
     markSelectedTask(!records);
     if (scrollBeforeOpen) restoreRecordsScroll(scrollBeforeOpen);
@@ -463,17 +502,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       if (link.dataset.route === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    if (drawer?.shell.open && snapshot && drawer.snapshot !== snapshot && !drawer.body.querySelector('.inline-update form')) {
-      const ctx = current();
-      const task = ctx.model.allTasks.get(drawer.id);
-      if (task) {
-        const body = taskDetails(ctx, task);
-        body.querySelector('.drawer-task-more').open = Boolean(drawer.body.querySelector('.drawer-task-more')?.open);
-        drawer.body.replaceWith(body);
-        drawer.body = body;
-        drawer.snapshot = snapshot;
-      } else drawer.shell.close();
-    }
+    if (drawer?.shell.open && snapshot) refreshDrawer();
     if (!isPage) {
       currentView?.cleanup?.();
       currentView = undefined;
@@ -492,7 +521,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const options = [new Option('全部项目', ''), ...model.allProjects.map(row =>
       new Option(row.Project_Code + ' · ' + row.Project_Name, row.Project_ID))];
     if (!options.some(option => option.value === scope)) scope = '';
-    if (signature.snapshot !== snapshot || signature.active !== active || force) {
+    const projectsKey = JSON.stringify(options.map(option => [option.value, option.text]));
+    if (signature.projectsKey !== projectsKey || signature.active !== active || force) {
       project.replaceChildren(...options);
       project.value = scope;
       const pills = el('div', '', 'scope-pills');
@@ -509,21 +539,31 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       filters.dataset.segmented = String(options.length <= 6);
       if (options.length <= 6) filters.append(pills);
     }
+    const day = today();
     const unchanged = signature.active === active && signature.scope === scope && signature.source === source;
     // Preserve the mounted rule editor while background sync replaces the snapshot.
     if (!force && unchanged &&
-        (signature.snapshot === snapshot || active === 'capture' || active === 'notifications')) {
+        ((signature.snapshot === snapshot && signature.day === day) || active === 'capture' || active === 'notifications')) {
       signature.snapshot = snapshot;
+      signature.projectsKey = projectsKey;
+      return;
+    }
+    if (!force && unchanged && active === 'records' && currentView.refresh(current())) {
+      signature = { active, snapshot, scope, source, projectsKey, day };
       return;
     }
     // A refreshed snapshot replaces the search field even when its query is unchanged.
     const search = unchanged && active === 'records' && host.querySelector('.records-task-search input:focus');
+    const expanded = unchanged && active === 'records' && host.querySelector('.filters-expanded');
+    const lanes = unchanged && active === 'records' && host.querySelector('.other-lanes[open]');
     const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
     currentView?.cleanup?.();
     currentView = pages[active][1](current());
-    signature = { active, snapshot, scope, source };
+    signature = { active, snapshot, scope, source, projectsKey, day };
     preserveRecordsLayout(() => host.replaceChildren(currentView.content));
     markSelectedTask();
+    if (expanded) host.querySelector('.records-more-filters')?.click();
+    if (lanes) host.querySelector('.other-lanes')?.setAttribute('open', '');
     if (selection) {
       const nextSearch = host.querySelector('.records-task-search input');
       nextSearch.focus({ preventScroll: true });

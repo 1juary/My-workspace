@@ -31,7 +31,7 @@ textarea {
 .drop-zone label { margin-block: 0 0.3rem; }
 .drop-zone input { margin-top: 0.4rem; }
 .drop-zone p:empty { display: none; }
-button[aria-pressed=true] { border-color: var(--ink); background: var(--signal); }
+button[aria-pressed=true] { border-color: var(--cobalt); background: var(--cobalt-soft); }
 .chart-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 1rem; }
 .chart-area { min-width: 0; position: relative; height: 14rem; margin-bottom: 0.5rem; }
 .health { display: flex; gap: 0.45rem; align-items: center; white-space: nowrap; }
@@ -478,7 +478,7 @@ input[type=range] { accent-color: var(--sage); }
 .toolbar > .actions > * { white-space: nowrap; }
 .toolbar .connection-state { min-width: 0; overflow-wrap: anywhere; }
 .sidebar a[data-route] { border-inline-start-width: 3px; }
-.nav-count { margin-inline-start: auto; border-radius: 999px; padding: .05rem .4rem; background: var(--bg-carbon-elevated); color: var(--ink-inverse); font: .8rem var(--mono); }
+.nav-count { margin-inline-start: auto; border-radius: 999px; padding: .05rem .4rem; background: transparent; color: #aaa69c; font: .8rem var(--mono); }
 .overview-toolbar { margin-block-end: .75rem; }
 .overview-toolbar #snapshot-info { margin: 0; min-height: 0; }
 #overview .overview-metric {
@@ -551,7 +551,7 @@ input[type=range] { accent-color: var(--sage); }
 .flight-mark.milestone { border-radius: 0; transform: rotate(45deg); }
 .flight-mark.target { border: 1px solid var(--ink); box-shadow: inset 0 0 0 2px var(--bg-paper); }
 .overview-focus { padding: .15rem .35rem; background: transparent; border-color: transparent; font-weight: 700; }
-.overview-focus[aria-pressed="true"] { background: var(--signal); }
+.overview-focus[aria-pressed="true"] { background: var(--cobalt-soft); }
 .overview-health { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .3rem; }
 .overview-health > span { height: .55rem; border-radius: 2px; background: var(--border-hairline); }
 .overview-health .done { background: var(--sage); }
@@ -1206,7 +1206,52 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 .toolbar .business-toolbar { margin: 0; min-width: 0; }
 .toolbar-start, .toolbar .actions, .toolbar .badge { flex: none; white-space: nowrap; }
 .toolbar .connection-state { flex-wrap: nowrap; }
-#sync-state { min-width: 0; max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mode {
+  padding: .35rem .25rem;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+#mode:hover, #mode:focus-visible { background: var(--bg-elevated); border-color: var(--border-strong); }
+#mode[data-kind=live]::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: .4rem;
+  background: var(--sage);
+}
+#mode[data-kind=error] { color: var(--terracotta); font-weight: 700; }
+#mode[data-kind=pending] { color: var(--amber); font-weight: 700; }
+#sync-state {
+  margin: 0 auto;
+  inset: 4.5rem 0 auto;
+  width: min(24rem, 94vw);
+  max-height: 65dvh;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  font-size: 1rem;
+  line-height: 1.8;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: 0 4px 14px #18171418;
+}
+@container workspace (max-width: 36rem) {
+  .workspace .toolbar:has(#mode:is([data-kind=error], [data-kind=pending])) { flex-wrap: wrap; }
+  .workspace .toolbar:has(#mode:is([data-kind=error], [data-kind=pending])) .connection-state { order: 1; flex: 1 0 100%; }
+}
+body:has(dialog[open]) .records-page-heading button.primary,
+.task-details:has(.inline-update form) .drawer-task-actions button.primary {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink-secondary);
+}
 #toolbar-toggle { display: none; white-space: nowrap; }
 .workspace .toolbar .scope-pills { flex-wrap: nowrap; min-width: 0; }
 .scope-pills button { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1224,7 +1269,6 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
   .workspace .toolbar { padding-inline: .5rem; gap: .35rem; }
   .toolbar .business-toolbar select { width: clamp(4rem, 19cqi, 7rem); }
   .toolbar .connection-state { flex: 1 1 0; overflow: hidden; }
-  .toolbar .connection-state .badge { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
   #sync-state:empty { display: none; }
 }
 .panel, .metric, .res-card, .directory-card, .overview-project { box-shadow: var(--surface-highlight); }

@@ -38,15 +38,15 @@
         <select id="project-scope"></select>
       </div>
       <div class="connection-state" role="status">
-        <span id="mode" class="badge">正在加载</span>
-        <span id="sync-state"></span>
+        <button id="mode" type="button" popovertarget="sync-state" title="查看连接和同步详情">正在加载</button>
+        <div id="sync-state" popover></div>
       </div>
       <button id="toolbar-toggle" type="button" aria-controls="toolbar-actions" aria-expanded="false">操作</button>
       <div class="actions" id="toolbar-actions">
 
         <button id="refresh" type="button">刷新</button>
         <button id="open-settings" type="button">连接配置</button>
-        <a class="primary quick-link" href="#capture">＋ 快速记录</a>
+        <a class="quick-link" href="#capture">＋ 快速记录</a>
       </div>
     </header>
     <main>

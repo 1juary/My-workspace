@@ -137,7 +137,7 @@ function loadRecordPreferences(mode) {
 }
 
 export function renderRecords(ctx) {
-  const { model } = ctx;
+  let { model } = ctx;
   const state = ctx.state.records ||= { ...loadRecordPreferences(ctx.mode), query: '' };
   function save() {
     const { query, ...preferences } = state;
@@ -167,9 +167,16 @@ export function renderRecords(ctx) {
   search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
   const switcher = el('div');
   const latest = new Map();
-  for (const update of model.updates) {
-    if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update);
+  function indexUpdates() {
+    latest.clear();
+    for (const update of model.updates) {
+      if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update);
+    }
   }
+  indexUpdates();
+  let rowKeys = new Map();
+  let orderKey;
+  let refreshing = false;
   const projectCode = task => model.projectById.get(task.Project_ID)?.Project_Code;
   const groupOf = task => state.grouping === 'project' ? projectCode(task) || '未指定项目' : task.Category || '未分类';
   const sortValues = [
@@ -228,7 +235,7 @@ export function renderRecords(ctx) {
         }
         return link;
       };
-      const recordsTable = table(RECORD_COLUMNS, ordered.map(task => {
+      const values = task => {
         const update = latest.get(task.Task_ID);
         const timing = recordTiming(task, update?.Update_Date, day);
         const id = el('span', task.Task_ID, 'mono record-id');
@@ -238,7 +245,28 @@ export function renderRecords(ctx) {
           task.DRI, statusSelect(task, ctx), progressCell(task),
           dateCell(task.Due_Date, timing), latestCell(task, update, timing.age)
         ];
-      }));
+      };
+      const nextOrder = JSON.stringify([...groups].map(([label, tasks]) => [label, tasks.map(t => t.Task_ID)]));
+      const keys = new Map(ordered.map(t => [t.Task_ID, JSON.stringify([t, projectCode(t),
+        latest.get(t.Task_ID), ctx.snapshot?.taskRevisions?.[t.Task_ID], day])]));
+      if (refreshing && orderKey === nextOrder && results.querySelector('.records-table')) {
+        const existing = results.querySelectorAll('tr[data-record-task]');
+        ordered.forEach((task, i) => {
+          if (rowKeys.get(task.Task_ID) === keys.get(task.Task_ID)) return;
+          const row = existing[i];
+          const focus = row.contains(document.activeElement) && document.activeElement.classList[0];
+          row.dataset.status = task.Status || '';
+          values(task).forEach((value, column) => {
+            row.cells[column].replaceChildren(value === '' || value == null ? '—' : value);
+          });
+          if (focus) row.getElementsByClassName(focus)[0]?.focus({ preventScroll: true });
+        });
+        rowKeys = keys;
+        return;
+      }
+      orderKey = nextOrder;
+      rowKeys = keys;
+      const recordsTable = table(RECORD_COLUMNS, ordered.map(values));
       recordsTable.classList.add('records-table');
       const tableRows = [...recordsTable.querySelectorAll('tbody tr')];
       tableRows.forEach((row, index) => {
@@ -280,6 +308,10 @@ export function renderRecords(ctx) {
       return;
     }
     const board = el('div', '', 'kanban');
+    const cards = new Map();
+    if (refreshing) {
+      for (const card of results.querySelectorAll('.kanban-card')) cards.set(card.dataset.recordTask, card);
+    }
     const statuses = unique([...STATUS, ...rows.map(row => row.Status)]);
     const other = el('details', '', 'other-lanes');
     other.append(el('summary', '未开始、已取消及其他状态'));
@@ -289,11 +321,18 @@ export function renderRecords(ctx) {
       const lane = panel((STATUS_LABEL[status] || status) + ' · ' + tasks.length);
       lane.classList.add('lane');
       for (const task of tasks) {
+        const summary = [projectCode(task), task.DRI, percent(task.Progress) + '%', task.Due_Date]
+          .filter(Boolean).join(' · ');
+        const old = cards.get(task.Task_ID);
+        if (old && old.firstChild?.textContent === task.Task_Name &&
+            old.querySelector('.muted').textContent === summary && Boolean(old.dataset.overdue) === isOverdue(task, day)) {
+          lane.append(old);
+          continue;
+        }
         const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'kanban-card');
         card.dataset.recordTask = task.Task_ID;
         card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
-        card.append(el('span', [model.projectById.get(task.Project_ID)?.Project_Code, task.DRI,
-          percent(task.Progress) + '%', task.Due_Date].filter(Boolean).join(' · '), 'muted'));
+        card.append(el('span', summary, 'muted'));
         if (isOverdue(task, day)) card.dataset.overdue = 'true';
         lane.append(card);
       }
@@ -373,8 +412,41 @@ export function renderRecords(ctx) {
       linkedResources(ctx, model.related('Project', ctx.scope)), ...(!ctx.readOnly ? [button('挂接项目报告', () => ctx.openAttach('Project', ctx.scope))] : [])
     ]));
   }
+  function controlsKey(view) {
+    const m = view.model;
+    return JSON.stringify([m.categories, ...[m.tasks, [...m.allTasks.values()]].map(tasks =>
+      [unique(tasks.map(t => t.DRI)), unique(tasks.map(t => t.Category))]),
+      view.scope && m.related('Project', view.scope)]);
+  }
+  function listKey(view) {
+    const m = view.model;
+    const seen = new Set();
+    const recent = [];
+    for (const update of m.updates) {
+      if (!update.Task_ID || seen.has(update.Task_ID)) continue;
+      seen.add(update.Task_ID);
+      recent.push([update.Task_ID, update.Fact, update.Update_Date, update.Created_At]);
+    }
+    return JSON.stringify([today(), m.tasks.map(t => [t, m.projectById.get(t.Project_ID)?.Project_Code,
+      view.snapshot?.taskRevisions?.[t.Task_ID]]), recent]);
+  }
+  let lastList = listKey(ctx);
+  function refresh(next) {
+    if (controlsKey(ctx) !== controlsKey(next)) return false;
+    const nextList = listKey(next);
+    if (lastList === nextList) return true;
+    lastList = nextList;
+    const open = results.querySelector('.other-lanes')?.open;
+    ctx = next;
+    model = next.model;
+    indexUpdates();
+    refreshing = true;
+    try { draw(); } finally { refreshing = false; }
+    if (open !== undefined) results.querySelector('.other-lanes').open = open;
+    return true;
+  }
   draw();
-  return { content };
+  return { content, refresh };
 }
 
 function linkedResources(ctx, resources) {
@@ -495,6 +567,7 @@ export function taskDetails(ctx, task) {
   for (const [index, update] of history.entries()) {
     if (index === 1) list.append(el('h2', '历史动态 · ' + (history.length - 1), 'history-heading'));
     const entry = el('article', '', index === 0 ? 'update-entry latest-update' : 'update-entry past-update');
+    entry.dataset.updateId = update.Update_ID;
     const header = el('div', '', 'update-entry-header');
     if (index === 0) header.append(el('h2', '最新动态'));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);

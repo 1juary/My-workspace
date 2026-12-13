@@ -1,3 +1,4 @@
+import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
 import { createApi } from './api.js';
@@ -71,49 +72,79 @@ function localTime(timestamp) {
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp));
 }
 
+function isConflict(record) {
+  return record.errorCode === 'VERSION_CONFLICT' ||
+    (!record.errorCode && record.error === '记录有改动，请刷新并核对后再试');
+}
+
+function renderSync(current) {
+  const mode = byId('mode');
+  const pending = current.records;
+  const problems = [];
+  if (!navigator.onLine) problems.push('离线');
+  else if (current.error) problems.push(current.live ? '缓存失败' : '同步失败');
+  if (current.queueError || (current.queueChecked && !current.queue)) problems.push('队列不可用');
+  if (pending.some(isConflict)) problems.push('版本冲突');
+  if (pending.some(r => !isConflict(r) && (r.state === 'blocked' || r.error))) problems.push('提交失败');
+  const waiting = pending.length ? pending.length + ' 笔待提交' : '';
+  const detail = [current.live && navigator.onLine ? '已连接 GAS' : 'GAS 连接待确认',
+    current.savedAt && '数据时间 ' + localTime(current.savedAt),
+    current.error, ...new Set(pending.map(r => r.error).filter(Boolean)),
+    waiting && '请查看同步队列'].filter(Boolean);
+  let kind, label;
+  if (!current.config) {
+    kind = 'mock';
+    label = '本地演示模式';
+  } else if (problems.length || waiting) {
+    kind = problems.length ? 'error' : 'pending';
+    label = [...problems, waiting].filter(Boolean).join(' · ');
+  } else if (current.refreshing || !current.live || !current.queue || current.reconciling || current.saving) {
+    kind = 'busy';
+    label = '同步中';
+  } else {
+    kind = 'live';
+    label = '已同步';
+  }
+  mode.dataset.kind = kind;
+  if (mode.textContent !== label) mode.textContent = label;
+  byId('sync-state').textContent = current.config ? [label, ...detail].join('\n') : '演示数据仅保留在当前页面。';
+}
+
 function render() {
   const current = session;
   const mock = !current.config;
-  const mode = byId('mode');
   byId('startup-help').hidden = true;
   byId('commands').disabled = false;
   byId('open-settings').hidden = standalonePreview;
   byId('open-settings').disabled = standalonePreview;
-  mode.textContent = mock ? '本地演示模式' : current.live ? '已连接 GAS 模式' : 'GAS 模式 · 连接待确认';
-  mode.dataset.kind = mock ? 'mock' : current.live ? 'live' : 'offline';
-  byId('sync-state').title = current.error || '';
-  byId('sync-state').textContent = mock ? '' : current.error || (current.refreshing ? '正在刷新' : '自动同步');
+  renderSync(current);
   byId('refresh').disabled = mock || Boolean(current.refreshing) || !current.api;
   byId('open-project').disabled = !mock && !current.queue;
   byId('sync-now').disabled = !current.queue || !current.records.length;
 
-  const data = current.snapshot?.data;
-  const overview = renderOverview(data, {
-    openProject: projectId => workspace.openProjectRecords(projectId),
-    openTask: taskId => workspace.openTask(taskId),
-    state: current.overviewState ||= {}
-  });
-  byId('overview-flight-deck').replaceChildren(...(overview.deck ? [overview.deck] : []));
-  byId('metrics').replaceChildren(...overview.metrics);
-  byId('projects').replaceChildren(...overview.projects);
-  byId('projects').dataset.count = overview.projects.length;
-  const phases = byId('overview-phases');
-  phases.replaceChildren(...Object.entries(overview.phases || {}).map(([phase, count]) =>
-    node('span', phase + ' · ' + count + ' 个', 'badge')));
-  phases.hidden = !phases.childElementCount;
-  const activeTaskCount = byId('nav-active-tasks');
-  activeTaskCount.textContent = overview.active;
-  activeTaskCount.hidden = !data;
-  showMessage('projects-empty', overview.projects.length ? '' : data ? '暂无在册项目。' : '等待读取项目数据。');
+  const day = today();
+  const changed = lastSession !== current || lastSnapshot !== current.snapshot || lastDay !== day;
+  if (changed) {
+    if (lastSession !== current || lastSnapshot?.data !== current.snapshot?.data || lastDay !== day) {
+      renderDashboard(current);
+    }
+    workspace.render(current.snapshot, current, mock ? 'mock' : 'gas');
+    lastSession = current;
+    lastSnapshot = current.snapshot;
+    lastDay = day;
+  }
+  showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :
+    current.savedAt ? '数据更新时间 ' + localTime(current.savedAt) : '等待首次读取数据。');
   const backlog = current.records.length;
+  const queueKey = JSON.stringify([Boolean(current.store), current.records.map(r =>
+    [r.id, r.state, r.attempts, r.errorCode, r.error, r.retryAt > Date.now()])]);
+  if (current.queueKey === queueKey) return;
+  current.queueKey = queueKey;
   const blocked = current.records.filter(record => record.state === 'blocked').length;
   byId('queue').hidden = !backlog;
   byId('queue').dataset.alert = String(Boolean(blocked));
   if (!backlog) byId('queue').open = false;
   byId('queue-title').textContent = '同步队列 · ' + backlog + ' 笔待处理' + (blocked ? ' · ' + blocked + ' 笔需核对' : '');
-  showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :
-    current.savedAt ? '数据更新时间 ' + localTime(current.savedAt) : '等待首次读取数据。');
-
   showMessage('queue-info', mock ? '连接 GAS 后可使用离线写入队列。' :
     !current.store ? '浏览器本地存储不可用，当前仅支持读取。' :
     current.records.length ? '待处理 ' + current.records.length + ' 笔' : '没有待处理的写入。');
@@ -143,13 +174,33 @@ function render() {
     }
     return item;
   }));
-  workspace.render(current.snapshot, current, mock ? 'mock' : 'gas');
+}
+
+let lastSession, lastSnapshot, lastDay;
+function renderDashboard(current) {
+  const data = current.snapshot?.data;
+  const overview = renderOverview(data, {
+    openProject: projectId => workspace.openProjectRecords(projectId),
+    openTask: taskId => workspace.openTask(taskId),
+    state: current.overviewState ||= {}
+  });
+  byId('overview-flight-deck').replaceChildren(...(overview.deck ? [overview.deck] : []));
+  byId('metrics').replaceChildren(...overview.metrics);
+  byId('projects').replaceChildren(...overview.projects);
+  byId('projects').dataset.count = overview.projects.length;
+  const phases = byId('overview-phases');
+  phases.replaceChildren(...Object.entries(overview.phases || {}).map(([phase, count]) =>
+    node('span', phase + ' · ' + count + ' 个', 'badge')));
+  phases.hidden = !phases.childElementCount;
+  const activeTaskCount = byId('nav-active-tasks');
+  activeTaskCount.textContent = overview.active;
+  activeTaskCount.hidden = !data;
+  showMessage('projects-empty', overview.projects.length ? '' : data ? '暂无在册项目。' : '等待读取项目数据。');
 }
 
 async function reviewQueueRecord(current, record) {
   const { payload, action } = record;
-  const conflict = record.errorCode === 'VERSION_CONFLICT' ||
-    (!record.errorCode && record.error === '记录有改动，请刷新并核对后再试');
+  const conflict = isConflict(record);
   const eligible = record.state === 'blocked' && conflict && payload.Task_ID &&
     ['updateTask', 'createUpdate'].includes(action);
   const dialog = node('dialog', '');
@@ -260,22 +311,39 @@ async function submitAction(action, payload) {
     return;
   }
   if (!current.queue) throw new Error('本地写入队列尚不可用');
-  await enqueue(current.store, current.key, action, payload);
-  if (session !== current) return;
-  notify('已加入同步队列');
-  try { await readQueue(current); }
-  catch { notify('已保存本地请求，暂时无法刷新队列'); }
-  finally { void flush(current); }
+  current.saving = (current.saving || 0) + 1;
+  renderSync(current);
+  try {
+    await enqueue(current.store, current.key, action, payload);
+    if (session !== current) return;
+    notify('已加入同步队列');
+    try { await readQueue(current); }
+    catch { notify('已保存本地请求，暂时无法刷新队列'); }
+    finally { void flush(current); }
+  } finally {
+    current.saving--;
+    if (session === current) renderSync(current);
+  }
 }
 
 async function readQueue(current) {
   if (!current.store || !current.key) return;
-  const records = (await current.store.requests(current.key)).sort(byQueueOrder);
+  let records;
+  try {
+    records = (await current.store.requests(current.key)).sort(byQueueOrder);
+  } catch (error) {
+    current.queueError = true;
+    if (session === current) renderSync(current);
+    throw error;
+  }
+  const recovered = current.queueError;
+  current.queueError = false;
   const changed = records.length !== current.records.length ||
     records.some((record, index) => record.id !== current.records[index].id ||
       record.attempts !== current.records[index].attempts || record.state !== current.records[index].state);
   current.records = records;
   if (changed && session === current) render();
+  else if (recovered && session === current) renderSync(current);
 }
 
 async function refresh(current = session) {
@@ -283,7 +351,17 @@ async function refresh(current = session) {
   current.refreshing = (async () => {
     try {
       const snapshot = await current.api.bootstrap();
-      current.snapshot = snapshot;
+      // Bootstrap contains business tables, optimistic concurrency tokens and mail receipts.
+      // Reuse unchanged tables even when a mail receipt or revision has changed.
+      const previous = current.snapshot;
+      if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
+        snapshot.data = previous.data;
+      }
+      if (!previous || previous.data !== snapshot.data ||
+          JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
+          JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
+        current.snapshot = snapshot;
+      }
       current.savedAt = new Date().toISOString();
       current.live = true;
       current.error = '';
@@ -305,15 +383,24 @@ async function refresh(current = session) {
 
 async function flush(current = session) {
   if (!current.queue || session !== current) return;
+  let completed;
   try {
-    const completed = await current.queue.flush();
+    completed = await current.queue.flush();
+    if (completed) current.reconciling = (current.reconciling || 0) + 1;
     await readQueue(current);
     if (completed && session === current) {
       await current.refreshing;
       await refresh(current);
     }
   } catch {
+    current.queueError = true;
+    if (session === current) renderSync(current);
     if (session === current) notify('同步队列暂时不可用，已保存的本地记录可在刷新后重试');
+  } finally {
+    if (completed) {
+      current.reconciling--;
+      if (session === current) renderSync(current);
+    }
   }
 }
 
@@ -345,6 +432,7 @@ async function activate(config) {
     current.store = null;
   } finally {
     clearTimeout(refreshWhileOpening);
+    current.queueChecked = true;
   }
   if (session !== current) return;
   render();
