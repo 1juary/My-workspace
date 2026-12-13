@@ -1,7 +1,9 @@
-import { COLORS, STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, yes } from '../model.js';
+import { STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, yes } from '../model.js';
 import { METRICS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
 import { shareUrl } from '../share.js';
 import { badge, button, dialog, el, heading, panel, projectHealthCard, table } from '../ui.js';
+
+const chartColors = ['#837a6e', '#345da8', '#a34036', '#39694f', '#b8ae9f'];
 
 export function reportCards(report) {
   const grid = el('div', '', 'metrics');
@@ -42,55 +44,68 @@ function executiveHero(report, completion, done) {
   const [, total, blocked, overdue] = report.metrics;
   const target = report.projects.map(row => row[4]).filter(day => day && day >= report.day).sort()[0];
   const hero = el('section', '', 'boss-hero');
-  const summary = el('div');
-  summary.append(el('span', 'EXECUTIVE VERDICT · ' + report.day, 'boss-eyebrow'),
-    el('h2', total ? '整体完成 ' + completion + '%，' + overdue + ' 项任务逾期' : '当前范围暂无任务'),
-    el('p', blocked + ' 项任务阻塞 · ' + report.risks.length + ' 条已发布关注事项'));
-  const stats = el('div', '', 'boss-hero-stats');
-  const readings = el('div', '', 'boss-readings');
-  for (const [label, value] of [['任务完成率', completion + '%'], ['最近目标日', target || '待定'], ['已发布关注', String(report.risks.length)]]) {
-    const reading = el('div');
-    reading.append(el('span', label), el('strong', value, 'mono'));
-    readings.append(reading);
+  hero.setAttribute('aria-label', '任务概况');
+  const fields = [
+    ['任务完成率', total ? completion + '%' : '—', total ? '完成 ' + done + ' / ' + total : '暂无任务'],
+    ['逾期任务', overdue, '', overdue > 0],
+    ['阻塞任务', blocked, '', blocked > 0],
+    ['已发布关注', report.risks.length],
+    ['最近目标日', target || '待定']
+  ];
+  for (const [label, value, note, alert] of fields) {
+    const metric = el('div', '', alert ? 'boss-stat is-alert' : 'boss-stat');
+    metric.append(el('span', label), el('strong', String(value), 'mono'));
+    if (note) metric.append(el('small', note));
+    hero.append(metric);
   }
-  const stack = el('div', '', 'boss-status-strip');
-  const legend = el('div', '', 'actions boss-strip-legend');
-  for (const [label, value, color] of [['已完成', done, 'done'], ['其他', total - done - overdue, 'other'], ['逾期', overdue, 'overdue']]) {
-    const segment = el('span', '', color);
-    segment.style.flexGrow = String(value);
-    stack.append(segment);
-    legend.append(el('span', label + ' ' + value));
-  }
-  stack.setAttribute('aria-hidden', 'true');
-  stats.append(readings, stack, legend);
-  hero.append(summary, stats);
   return hero;
 }
 
+const types = new Map([['Blocker', '阻塞'], ['Risk', '风险'], ['Decision', '决策'],
+  ['Progress', '进展'], ['Milestone', '里程碑'], ['General', '一般']]);
+
 function executiveRisks(report, draftCount) {
   const grid = el('div', '', 'boss-decisions');
-  for (const [date, project, type, fact, impact, next] of report.risks) {
-    const card = el('article', '', 'boss-decision');
-    const meta = el('div', '', 'heading');
-    const tags = el('div', '', 'actions');
-    tags.append(badge(project || '项目'), badge(type || '关注', type === 'Blocker' ? 'risk' : 'warn'));
-    meta.append(tags, el('span', date, 'mono muted'));
-    card.append(meta, el('h3', fact || '关注事项'));
-    if (next) {
-      const ask = el('div', '', 'boss-ask');
-      ask.append(el('strong', '下一步'), el('p', next));
-      card.append(ask);
+  // Keep the published order within each priority and leave the export snapshot intact.
+  const priority = row => ['Blocker', 'Risk', 'Decision'].includes(row[2]) ? 0 : 1;
+  const rows = [...report.risks].sort((a, b) => priority(a) - priority(b));
+  const rest = el('details', '', 'boss-rest');
+  rest.append(el('summary', '其余关注事项 · ' + Math.max(0, rows.length - 5) + ' 条'));
+  rows.forEach(([date, project, type, fact, impact, next], index) => {
+    const item = el('article', '', 'boss-decision');
+    const meta = el('div', '', 'boss-meta');
+    meta.append(el('strong', project || '项目'), el('span', types.get(type) || type || '关注',
+      type === 'Blocker' || type === 'Risk' ? 'is-alert' : 'muted'), el('time', date, 'mono muted'));
+    const body = el('div', '', 'boss-copy');
+    const text = String(fact || '关注事项');
+    body.append(el('h3', text));
+    for (const [label, value] of [['影响评估', impact], ['下一步行动', next]]) {
+      if (!value) continue;
+      const line = el('div', '', 'boss-detail');
+      if (label === '下一步行动') line.classList.add('boss-next');
+      line.append(el('strong', label), el('p', value));
+      body.append(line);
     }
-    if (impact) {
-      const context = el('details', '', 'boss-background');
-      context.append(el('summary', '展开影响'), el('p', impact));
-      card.append(context);
+    if ([text, impact, next].some(v => v && (v.length > 100 || String(v).split('\n').length > 3))) {
+      body.classList.add('is-short');
+      const toggle = button('展开全文', () => {
+        const short = body.classList.toggle('is-short');
+        toggle.textContent = short ? '展开全文' : '收起全文';
+        toggle.setAttribute('aria-expanded', String(!short));
+      }, 'boss-expand');
+      toggle.setAttribute('aria-expanded', 'false');
+      body.append(toggle);
     }
-    grid.append(card);
+    item.append(meta, body);
+    (index < 5 ? grid : rest).append(item);
+  });
+  if (rows.length > 5) grid.append(rest);
+  if (!rows.length) grid.append(el('p', '暂无已发布关注事项', 'muted'));
+  const section = panel('管理层关注 · ' + rows.length + ' 条', [grid]);
+  if (rows.some(row => priority(row) === 0)) {
+    section.querySelector('h2').append(el('span', '阻塞、风险和决策优先', 'boss-order muted'));
   }
-  if (!report.risks.length) grid.append(el('p', '暂无已发布关注事项', 'muted'));
-  const section = panel('管理层关注与协调事项 · ' + report.risks.length + ' 条', [grid]);
-  if (draftCount) section.append(el('p', '另有 ' + draftCount + ' 条未发布记录', 'muted'));
+  if (draftCount) section.append(el('p', '另有 ' + draftCount + ' 条关注事项未发布', 'muted'));
   return section;
 }
 
@@ -127,7 +142,7 @@ function drawLoadChart(Chart, canvas, rows) {
       datasets: STATUS.map((status, index) => ({
         label: STATUS_LABEL[status],
         data: rows.map(row => row[index + 1]),
-        backgroundColor: COLORS[index]
+        backgroundColor: chartColors[index]
       }))
     },
     options: {
@@ -174,8 +189,8 @@ export function bossBriefSections(report) {
     }).catch(() => chartArea.remove());
   }
   grid.append(milestonesPanel(milestones), loadPanel);
-  return [executiveHero(report, completion, done), executiveRisks(report, 0),
-    executiveProjects(report, scores), grid];
+  return [el('p', '汇报日期 ' + report.day, 'muted'), executiveHero(report, completion, done),
+    executiveProjects(report, scores), executiveRisks(report, 0), grid];
 }
 
 function executiveProjects(report, projectSummaries, ctx) {
@@ -184,27 +199,33 @@ function executiveProjects(report, projectSummaries, ctx) {
     const [average, fact] = projectSummaries[i];
     const days = target ? Math.round((Date.parse(target) - Date.parse(report.day)) / 86400000) : NaN;
     const project = ctx?.model.projects[i];
-    const card = project ? button('', () => ctx.selectProject(project.Project_ID), 'boss-scorecard') :
+    const selected = project && ctx.scope === project.Project_ID;
+    const card = project ? button('', () => ctx.selectProject(selected ? '' : project.Project_ID), 'boss-scorecard') :
       el('article', '', 'boss-scorecard');
-    if (project) card.setAttribute('aria-pressed', String(ctx.scope === project.Project_ID));
+    if (project) {
+      card.setAttribute('aria-pressed', String(selected));
+      card.title = selected ? '返回全部项目' : '仅看此项目';
+    }
     const top = el('span', '', 'boss-score-top');
     top.append(el('strong', [code, name !== code ? name : ''].filter(Boolean).join(' · ')),
-      badge(Number.isFinite(days) ? days < 0 ? '目标日已过' : 'T−' + days + ' 天' : '目标待定', days <= 10 ? 'warn' : ''));
-    const middle = el('span', '', 'boss-score-main');
-    const ring = el('span', '', 'boss-ring mono');
-    ring.style.setProperty('--boss-progress', average + '%');
-    ring.setAttribute('aria-label', '平均进度 ' + average + '%');
-    ring.append(el('strong', average + '%'));
+      el('span', [phase, status].filter(Boolean).join(' · '), 'muted'));
+    const progress = el('span', '', 'boss-progress');
+    const track = el('span', '', 'boss-track');
+    const fill = el('span');
+    fill.style.width = average + '%';
+    track.append(fill);
+    progress.append(el('span', '平均进度'), track, el('strong', total ? average + '%' : '—', 'mono'));
     const details = el('span', '', 'boss-score-details');
-    details.append(el('span', [phase, status].filter(Boolean).join(' · '), 'muted'),
-      el('span', '已完成 ' + done + '/' + total + ' · 逾期 ' + overdue),
-      el('span', '目标日 ' + (target || '待定'), 'mono muted'));
-    middle.append(ring, details);
-    card.append(top, middle, el('span', fact || '暂无已发布动态', 'boss-score-note'));
+    details.append(el('span', '完成 ' + done + '/' + total),
+      el('span', '逾期 ' + overdue, overdue ? 'is-alert' : ''),
+      el('span', target ? '目标 ' + target + (days < 0 ? ' · 已过' : days === 0 ? ' · 今天' : ' · 剩 ' + days + ' 天') : '目标待定', 'muted'));
+    const note = el('span', fact || '暂无已发布动态', 'boss-score-note');
+    if (fact) note.title = fact;
+    card.append(top, progress, details, note);
     scores.append(card);
   });
   if (!report.projects.length) scores.append(el('p', '暂无项目', 'muted'));
-  return panel('各项目战报速览', [scores]);
+  return panel('项目进展', [scores]);
 }
 
 export function renderBoss(ctx) {
@@ -238,6 +259,7 @@ export function renderBoss(ctx) {
     } catch (error) { notify(error.message); }
   });
 
+  share.classList.add('primary');
   const draftCount = model.updates.filter(update =>
     yes(update.Boss_Attention) && update.Publish_Status !== 'Published').length;
   const chartGrid = el('div', '', 'chart-grid');
@@ -252,18 +274,28 @@ export function renderBoss(ctx) {
   const completion = model.tasks.length ? Math.round((counts[STATUS.indexOf('Done')] || 0) / model.tasks.length * 100) : 0;
   statusBody.append(doughnut);
   loadBody.append(stacked);
+  loadBody.hidden = !load.length;
+  statusBody.hidden = !counts.some(Boolean);
   chartGrid.append(milestonesPanel(recentMilestones(report)),
-    panel('DRI 任务负荷', [loadBody, el('p', load.length ? load.map(row => row.DRI_Name + ' ' + activeLoad(row)).join(' · ') : '暂无数据', 'muted')]));
+    panel('DRI 任务负荷', [loadBody, el('p', load.length ? '活跃任务 · ' + load.map(row => row.DRI_Name + ' ' + activeLoad(row)).join(' · ') : '暂无数据', 'muted')]));
   const statusPanel = el('details', '', 'panel boss-disclosure');
   statusPanel.append(el('summary', '查看任务状态分布'), statusBody,
     el('p', STATUS.map((status, i) => STATUS_LABEL[status] + ' ' + counts[i]).join(' · '), 'muted'));
   const updates = el('details', '', 'panel boss-disclosure');
   const feed = table(UPDATE_HEADERS, report.updates, '暂无已发布动态');
   feed.classList.add('report-updates-table');
-  updates.append(el('summary', '展开完整已发布动态 · ' + report.updates.length + ' 条'), feed);
-  content.append(heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]),
-    executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveRisks(report, draftCount),
-    executiveProjects(report, projectScores(model), ctx), chartGrid, statusPanel, updates);
+  updates.append(el('summary', '完整已发布动态 · ' + report.updates.length + ' 条'), feed);
+  const actions = heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]);
+  actions.querySelector('.actions').prepend(el('span', '汇报日期 ' + report.day, 'boss-date muted'));
+  content.append(actions,
+    executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveProjects(report, projectScores(model), ctx),
+    executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
+  const expanded = ctx.state.bossExpanded ||= {};
+  for (const [key, section] of [['status', statusPanel], ['updates', updates], ['rest', content.querySelector('.boss-rest')]]) {
+    if (!section) continue;
+    section.open = Boolean(expanded[key]);
+    section.addEventListener('toggle', () => { if (alive) expanded[key] = section.open; });
+  }
   loadLibrary('Chart').then(Chart => {
     if (!alive || !content.isConnected) return;
     const options = { responsive: true, maintainAspectRatio: false, animation: false };
@@ -280,9 +312,9 @@ export function renderBoss(ctx) {
       ctx.restore();
     } };
     if (counts.some(Boolean)) charts.push(new Chart(doughnut, { type: 'doughnut', plugins: [centerLabel],
-      data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: COLORS }] }, options: { ...options, cutout: "69%", plugins: { legend: { position: "right" } } } }));
+      data: { labels: Object.values(STATUS_LABEL), datasets: [{ data: counts, backgroundColor: chartColors }] }, options: { ...options, cutout: "69%", plugins: { legend: { position: "right" } } } }));
     if (load.length) charts.push(drawLoadChart(Chart, stacked, loadValues(load)));
-  }).catch(() => { chartGrid.querySelectorAll('.chart-area').forEach(node => { node.hidden = true; }); });
+  }).catch(() => { loadBody.hidden = statusBody.hidden = true; });
   return { content, cleanup() { alive = false; charts.forEach(chart => chart.destroy()); } };
 }
 
