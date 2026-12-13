@@ -1,4 +1,4 @@
-import { STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, yes } from '../model.js';
+import { STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, watchedTasks, yes } from '../model.js';
 import { METRICS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
 import { shareUrl } from '../share.js';
 import { badge, button, dialog, el, heading, panel, projectHealthCard, table } from '../ui.js';
@@ -35,6 +35,7 @@ export function reportSections(report) {
   return [
     reportCards(report),
     panel('项目健康度', [projects]),
+    ...watchPanels(report),
     panel('管理层风险雷达', [radar]),
     panel('已发布动态', [updates])
   ];
@@ -49,7 +50,7 @@ function executiveHero(report, completion, done) {
     ['任务完成率', total ? completion + '%' : '—', total ? '完成 ' + done + ' / ' + total : '暂无任务'],
     ['逾期任务', overdue, '', overdue > 0],
     ['阻塞任务', blocked, '', blocked > 0],
-    ['已发布关注', report.risks.length],
+    ['持续关注任务', report.watched?.length || 0, '重点动态 ' + report.risks.length + ' 条'],
     ['最近目标日', target || '待定']
   ];
   for (const [label, value, note, alert] of fields) {
@@ -63,6 +64,26 @@ function executiveHero(report, completion, done) {
 
 const types = new Map([['Blocker', '阻塞'], ['Risk', '风险'], ['Decision', '决策'],
   ['Progress', '进展'], ['Milestone', '里程碑'], ['General', '一般']]);
+
+function watchPanels(report, ctx) {
+  if (!report.watched?.length) return [];
+  const tasks = ctx && watchedTasks(ctx.model, report.day);
+  const rows = report.watched.map(([project, title, dri, status, progress, due, date, fact], i) => {
+    const name = el('div', '', 'boss-watch-name');
+    name.append(el('small', project, 'muted'),
+      ctx ? button(title, () => ctx.openTask(tasks[i].Task_ID), 'text-button') : el('strong', title));
+    const late = due && due < report.day && ![STATUS_LABEL.Done, STATUS_LABEL.Cancelled].includes(status);
+    const state = el('span', [status, progress].filter(Boolean).join(' · '), status === STATUS_LABEL.Blocked ? 'is-alert' : '');
+    const deadline = el('span', due ? due + (late ? ' · 逾期' : '') : '待定', late ? 'is-alert' : '');
+    const summary = el('div', '', 'boss-watch-summary');
+    if (date) summary.append(el('small', date, 'mono muted'));
+    summary.append(el('span', fact || '暂无已发布动态', fact ? '' : 'muted'));
+    return [name, dri, state, deadline, summary];
+  });
+  const list = table(['项目 / 任务', '负责人', '状态与进度', '截止日期', '最新已发布摘要'], rows);
+  list.classList.add('boss-watch');
+  return [panel('持续关注任务 · ' + rows.length + ' 项', [list])];
+}
 
 function executiveRisks(report, draftCount) {
   const grid = el('div', '', 'boss-decisions');
@@ -100,12 +121,12 @@ function executiveRisks(report, draftCount) {
     (index < 5 ? grid : rest).append(item);
   });
   if (rows.length > 5) grid.append(rest);
-  if (!rows.length) grid.append(el('p', '暂无已发布关注事项', 'muted'));
-  const section = panel('管理层关注 · ' + rows.length + ' 条', [grid]);
+  if (!rows.length) grid.append(el('p', '暂无已发布重点动态', 'muted'));
+  const section = panel('重点动态 · ' + rows.length + ' 条', [grid]);
   if (rows.some(row => priority(row) === 0)) {
     section.querySelector('h2').append(el('span', '阻塞、风险和决策优先', 'boss-order muted'));
   }
-  if (draftCount) section.append(el('p', '另有 ' + draftCount + ' 条关注事项未发布', 'muted'));
+  if (draftCount) section.append(el('p', '另有 ' + draftCount + ' 条重点动态未发布', 'muted'));
   return section;
 }
 
@@ -190,7 +211,7 @@ export function bossBriefSections(report) {
   }
   grid.append(milestonesPanel(milestones), loadPanel);
   return [el('p', '汇报日期 ' + report.day, 'muted'), executiveHero(report, completion, done),
-    executiveProjects(report, scores), executiveRisks(report, 0), grid];
+    executiveProjects(report, scores), ...watchPanels(report), executiveRisks(report, 0), grid];
 }
 
 function executiveProjects(report, projectSummaries, ctx) {
@@ -251,7 +272,7 @@ export function renderBoss(ctx) {
         try { await navigator.clipboard.writeText(url); notify('已复制汇报链接'); }
         catch { field.select(); notify('请复制选中的链接'); }
       }, 'primary');
-      body.append(el('p', '链接包含当前筛选范围的 BOSS 汇报摘要。持有链接的人可查看此只读快照。', 'muted'), field, copy);
+      body.append(el('p', '链接包含当前筛选范围的汇报摘要，包括持续关注任务及其负责人。持有链接的人可查看此只读快照。', 'muted'), field, copy);
       if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
         body.append(el('p', '当前为本机预览。云端部署后，从正式地址生成可转发的链接。', 'muted'));
       }
@@ -289,7 +310,7 @@ export function renderBoss(ctx) {
   actions.querySelector('.actions').prepend(el('span', '汇报日期 ' + report.day, 'boss-date muted'));
   content.append(actions,
     executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveProjects(report, projectScores(model), ctx),
-    executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
+    ...watchPanels(report, ctx), executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
   const expanded = ctx.state.bossExpanded ||= {};
   for (const [key, section] of [['status', statusPanel], ['updates', updates], ['rest', content.querySelector('.boss-rest')]]) {
     if (!section) continue;

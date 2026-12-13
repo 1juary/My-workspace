@@ -42,7 +42,7 @@ const actionNames = {
 const taskReviewFields = {
   Task_Name: '任务名称', Category: '分类', DRI: '负责人', Collaborators: '协作者',
   Start_Date: '开始日期', Due_Date: '截止日期', Task_Type: '类型', Priority: '优先级',
-  Status: '状态', Progress: '进度', Sort_Order: '排序',
+  Status: '状态', Progress: '进度', Sort_Order: '排序', Boss_Attention: 'BOSS 持续关注',
   Status_After_Update: '更新后状态', Progress_After_Update: '更新后进度'
 };
 let session;
@@ -275,6 +275,7 @@ async function reviewQueueRecord(current, record) {
         expectedRevision: fresh.taskRevisions[task.Task_ID] };
       delete next.baseTask;
       for (const key of Object.keys(taskReviewFields)) {
+        if (action === 'createUpdate' && key === 'Boss_Attention') continue;
         if (!selected.includes(key)) delete next[key];
       }
       if (action === 'updateTask' && !media.checked) mediaKeys.forEach(key => delete next[key]);
@@ -357,7 +358,7 @@ async function refresh(current = session) {
       if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
         snapshot.data = previous.data;
       }
-      if (!previous || previous.data !== snapshot.data ||
+      if (!previous || previous.data !== snapshot.data || previous.taskBossAttention !== snapshot.taskBossAttention ||
           JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
           JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
         current.snapshot = snapshot;

@@ -658,6 +658,13 @@ input[type=range] { accent-color: var(--sage); }
 .records-table .record-selected .text-button,
 .records-table .text-button:is(:hover, :focus-visible) { color: #1946bf; }
 .records-table .text-button:is(:hover, :focus-visible) { text-decoration: underline; }
+.records-table .record-watched::before {
+  content: "BOSS";
+  margin-right: .45rem;
+  font-size: .72rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
 .records-table .record-has-image {
   padding-inline-end: 1.45em;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236C675F' stroke-width='1.4' stroke-linejoin='round'%3E%3Crect x='1.5' y='2' width='13' height='12' rx='2'/%3E%3Ccircle cx='5.5' cy='6' r='1.2'/%3E%3Cpath d='m2 12 3-3 2 2 4-4 3.5 3.5'/%3E%3C/svg%3E") no-repeat right top .22em / 1.05em 1.05em;
@@ -1994,6 +2001,14 @@ dialog.mail-modal {
 .boss-track span { display: block; height: 100%; background: var(--sage); }
 .boss-score-note { border-top: 1px dashed #ded8ce; padding-top: .6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-page .boss-score-note { white-space: pre-wrap; }
+.boss-watch table { min-width: 48rem; table-layout: fixed; width: 100%; }
+.boss-watch th:nth-child(1) { width: 22%; }
+.boss-watch th:nth-child(2) { width: 12%; }
+.boss-watch th:nth-child(3) { width: 15%; }
+.boss-watch th:nth-child(4) { width: 17%; }
+.boss-watch td, .boss-watch .text-button { white-space: normal; overflow-wrap: anywhere; text-align: start; line-height: 1.6; }
+.boss-watch-name, .boss-watch-summary { display: grid; justify-items: start; gap: .15rem; }
+.boss-watch .text-button { min-width: 0; padding: 0; }
 .boss-decision { display: grid; grid-template-columns: 14rem minmax(0,1fr); gap: .5rem 1.25rem; padding-block: .85rem; border-top: 1px solid var(--line); }
 .boss-order { margin-left: .9rem; font-weight: 400; font-size: 12px; }
 .boss-brief .report-updates-table table { min-width: 54rem; }
@@ -2072,7 +2087,16 @@ dialog.mail-modal {
 .notification-editor { grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: .65rem; }
 .rule-heading, .rule-summary { display: flex; align-items: center; justify-content: space-between; gap: .45rem 1rem; flex-wrap: wrap; }
 .rule-heading { border-block: 1px solid var(--line); padding-block: .5rem; }
-.rule-heading .field, .capture-focus .field:has([name=Boss_Attention]) {
+.rule-heading .field, .capture-form .field:has([name=Boss_Attention]):has(small) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .25rem .6rem;
+}
+.capture-form .field:has(small) [name=Boss_Attention] { grid-area: 1 / 1; margin: 0; }
+.capture-form .field:has([name=Boss_Attention]) small { grid-column: 2; }
+.capture-focus .field:has([name=Boss_Attention]) {
   display: flex;
   flex-direction: row-reverse;
   justify-content: flex-end;

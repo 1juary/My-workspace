@@ -16,7 +16,7 @@ function prepareForm(form, kind) {
     send.textContent = draft ? '保存草稿' : captions[kind];
     hint.textContent = kind !== 'Update' ? '星号为必填项' : draft ?
       '草稿不进入 BOSS 汇报' : fields.Boss_Attention.checked ?
-        '发布后列入管理层关注' : '发布后列入汇报动态';
+        '发布后列入重点动态' : '发布后列入汇报动态';
   }
   const labels = { Fact: '客观事实', Impact: '影响评估', Next_Step: '下一步行动' };
   for (const control of form.querySelectorAll('.form-grid > .field > [name]')) {

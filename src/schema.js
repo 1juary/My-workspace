@@ -14,6 +14,7 @@ export function validateBootstrap(result) {
     throw new Error('服务端未返回完整的 Schema V1.2 数据');
   }
   return { data: result.data, taskRevisions: result.taskRevisions,
+    ...(result.taskBossAttention === true ? { taskBossAttention: true } : {}),
     notificationReceipts: Array.isArray(result.notificationReceipts) ? result.notificationReceipts : [] };
 }
 

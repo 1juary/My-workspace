@@ -1,4 +1,4 @@
-import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today } from '../model.js';
+import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview } from '../attachments.js';
 import { tabs } from '../forms.js';
 import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
@@ -229,6 +229,11 @@ export function renderRecords(ctx) {
           link.classList.add('record-has-image');
           link.setAttribute('aria-label', task.Task_Name + '，含图片');
         }
+        if (yes(task.Boss_Attention)) {
+          link.classList.add('record-watched');
+          link.title += ' · BOSS 持续关注';
+          link.setAttribute('aria-label', (link.getAttribute('aria-label') || task.Task_Name) + '，BOSS 持续关注');
+        }
         return link;
       };
       const values = task => {
@@ -317,7 +322,7 @@ export function renderRecords(ctx) {
       const lane = panel((STATUS_LABEL[status] || status) + ' · ' + tasks.length);
       lane.classList.add('lane');
       for (const task of tasks) {
-        const summary = [projectCode(task), task.DRI, percent(task.Progress) + '%', task.Due_Date]
+        const summary = [projectCode(task), task.DRI, percent(task.Progress) + '%', task.Due_Date, yes(task.Boss_Attention) ? 'BOSS 关注' : '']
           .filter(Boolean).join(' · ');
         const old = cards.get(task.Task_ID);
         if (old && old.firstChild?.textContent === task.Task_Name &&
@@ -557,6 +562,7 @@ export function taskDetails(ctx, task) {
     summary.append(projectLabel);
   }
   summary.append(taskStatus(task));
+  if (yes(task.Boss_Attention)) summary.append(badge('BOSS 持续关注', 'info'));
   for (const [label, value] of [
     ['负责人', task.DRI], ['进度', percent(task.Progress) + '%'], ['截止', task.Due_Date]
   ]) {
@@ -608,6 +614,7 @@ export function taskDetails(ctx, task) {
     const header = el('div', '', 'update-entry-header');
     if (index === 0) header.append(el('h2', '最新动态'));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
+    if (yes(update.Boss_Attention)) meta.push('BOSS 关注');
     header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
     if (!ctx.readOnly && ctx.openUpdateEditor) {
       const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');

@@ -39,7 +39,7 @@ export function renderRisk(ctx) {
   for (const [label, value] of [
     ['阻塞', active.filter(row => row.type === 'Blocker').length],
     ['风险', active.filter(row => row.type === 'Risk').length],
-    ['BOSS 关注', active.filter(row => yes(row.update?.Boss_Attention)).length],
+    ['BOSS 关注', active.filter(row => yes(row.task?.Boss_Attention) || yes(row.update?.Boss_Attention)).length],
     ['逾期任务', ctx.model.tasks.filter(task => isOverdue(task)).length]
   ]) {
     const metric = el('div', '', 'metric');

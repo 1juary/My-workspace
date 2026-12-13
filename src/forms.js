@@ -75,7 +75,7 @@ export function updateEditor(update, submit) {
     field('事实', 'Fact', { type: 'textarea', value: update.Fact || '', required: true, maxLength: 10000 }),
     field('影响', 'Impact', { type: 'textarea', value: update.Impact || '', maxLength: 10000 }),
     field('下一步', 'Next_Step', { type: 'textarea', value: update.Next_Step || '', maxLength: 10000 }),
-    field('老板关注', 'Boss_Attention', { type: 'checkbox', value: yes(update.Boss_Attention) })
+    field('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox', value: yes(update.Boss_Attention) })
   ];
   form.append(...controls.map(({ wrapper }) => wrapper));
   function read(data, name) {
@@ -160,6 +160,10 @@ export function captureForm(ctx, kind, options = {}) {
     add('截止日期', 'Due_Date', { type: 'date', value: task?.Due_Date || '' });
     status = add('状态', 'Status', { choices: selectStatus, value: originalStatus || 'Not Started' });
     progress = add('进度（%）', 'Progress', { type: 'number', min: 0, max: 100, step: 'any', value: percent(task?.Progress) });
+    const watch = add('BOSS 关注 · 持续跟踪任务', 'Boss_Attention', { type: 'checkbox', value: yes(task?.Boss_Attention) });
+    watch.disabled = ctx.mode === 'gas' && !snapshot.taskBossAttention;
+    watch.parentElement.append(el('small', watch.disabled ? '请先更新 GAS 并刷新数据' :
+      '汇报和分享链接将展示任务、负责人、进度及最新已发布摘要。', 'muted'));
   } else {
     taskSelect = add('关联任务', 'Task_ID', { choices: [none('项目级动态')] });
     if (task || risk?.flow) taskSelect.disabled = true;
@@ -173,7 +177,7 @@ export function captureForm(ctx, kind, options = {}) {
     status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
     progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
     add('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: 'Draft' });
-    add('管理层关注', 'Boss_Attention', { type: 'checkbox' });
+    add('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox' });
   }
   function setTaskChoices() {
     const control = taskSelect || parentSelect;
@@ -279,6 +283,7 @@ export function captureForm(ctx, kind, options = {}) {
       if (risk?.flow && !payload.Status_After_Update) throw new Error('请选择流转后的状态');
     }
     if (kind === 'Task') {
+      if (!form.elements.Boss_Attention.disabled) payload.Boss_Attention = data.has('Boss_Attention');
       if (!model.categories.includes(payload.Category)) throw new Error('请从分类下拉框选择有效分类');
       if (!payload.Task_Name) throw new Error('请填写任务名称');
       if (payload.Start_Date && payload.Due_Date && payload.Start_Date > payload.Due_Date) throw new Error('截止日期不得早于开始日期');
@@ -295,7 +300,8 @@ export function captureForm(ctx, kind, options = {}) {
       for (const name of values) {
         if (name === 'Project_ID' || !Object.hasOwn(payload, name)) continue;
         const before = initialValues.get(name);
-        const normalized = name === 'Progress' ? Number(before) / 100 : before?.trim();
+        const normalized = name === 'Boss_Attention' ? initialValues.has(name) :
+          name === 'Progress' ? Number(before) / 100 : before?.trim();
         if (payload[name] === normalized) delete payload[name];
       }
     }
@@ -305,7 +311,7 @@ export function captureForm(ctx, kind, options = {}) {
       payload.expectedRevision = snapshot.taskRevisions[linked.Task_ID];
       payload.baseTask = Object.fromEntries([
         'Project_ID', 'Task_Name', 'Category', 'DRI', 'Collaborators', 'Start_Date', 'Due_Date',
-        'Task_Type', 'Priority', 'Status', 'Progress', 'Sort_Order', 'Completion_Date'
+        'Task_Type', 'Priority', 'Status', 'Progress', 'Sort_Order', 'Completion_Date', 'Boss_Attention'
       ].map(key => [key, linked[key] ?? '']));
     }
     Object.assign(payload, image?.read());

@@ -23,6 +23,10 @@ export function parseReport(hash) {
       !validRows([report.metrics], 4) || !validRows(report.projects, 8) ||
       !validRows(report.risks, 6) || !validRows(report.updates, 6)) throw new Error('汇报链接无效');
   const parsed = { day: report.day, metrics: report.metrics, projects: report.projects, risks: report.risks, updates: report.updates };
+  if (report.watched !== undefined) {
+    if (!validRows(report.watched, 8)) throw new Error('汇报链接无效');
+    parsed.watched = report.watched;
+  }
   if (briefVersion) {
     const { brief } = report;
     if (!brief || parsed.updates.length || !validRows(brief.scores, 2) ||

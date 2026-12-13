@@ -22,6 +22,7 @@ export function loadLibrary(name) {
 
 export const METRICS = ['项目数', '任务数', '阻塞任务', '逾期任务'];
 export const PROJECT_HEADERS = ['项目代号', '项目名称', '阶段', '健康度', '目标日期', '任务数', '已完成', '已逾期'];
+export const WATCH_HEADERS = ['项目', '任务', '负责人', '状态', '进度', '截止日期', '动态日期', '最新已发布摘要'];
 export const UPDATE_HEADERS = ['日期', '项目', '类型', '事实', '影响', '下一步'];
 
 export function createMarkdown(report) {
@@ -32,7 +33,8 @@ export function createMarkdown(report) {
   }
   return ['# 项目汇报 · ' + report.day, grid(METRICS, [report.metrics]),
     '## 项目概览', grid(PROJECT_HEADERS, report.projects),
-    '## 管理层关注', grid(UPDATE_HEADERS, report.risks),
+    ...(report.watched?.length ? ['## 持续关注任务', grid(WATCH_HEADERS, report.watched)] : []),
+    '## 重点动态', grid(UPDATE_HEADERS, report.risks),
     '## 已发布动态', grid(UPDATE_HEADERS, report.updates)].join('\n\n') + '\n';
 }
 
@@ -50,10 +52,11 @@ export function createWorkbook(xlsx, report) {
   const book = xlsx.utils.book_new();
   for (const [name, headers, rows] of [
     ['汇报概览', METRICS, [report.metrics]], ['项目', PROJECT_HEADERS, report.projects],
-    ['管理层关注', UPDATE_HEADERS, report.risks], ['已发布动态', UPDATE_HEADERS, report.updates]
+    ['重点动态', UPDATE_HEADERS, report.risks], ['已发布动态', UPDATE_HEADERS, report.updates],
+    ...(report.watched?.length ? [['持续关注任务', WATCH_HEADERS, report.watched]] : [])
   ]) {
     const sheet = xlsx.utils.aoa_to_sheet([headers, ...rows]);
-    sheet['!cols'] = headers.map(label => ({ wch: ['事实', '影响', '下一步'].includes(label) ? 42 : 16 }));
+    sheet['!cols'] = headers.map(label => ({ wch: ['事实', '影响', '下一步', '任务', '最新已发布摘要'].includes(label) ? 42 : 16 }));
     xlsx.utils.book_append_sheet(book, sheet, name);
   }
   return book;

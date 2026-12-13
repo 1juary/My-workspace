@@ -107,10 +107,28 @@ export function riskRows(model) {
   return [...linked, ...standalone.values()];
 }
 
+export function watchedTasks(model, day) {
+  const rank = task => isClosed(task) ? 3 : task.Status === 'Blocked' ? 0 : isOverdue(task, day) ? 1 : 2;
+  return model.tasks.filter(task => yes(task.Boss_Attention)).sort((a, b) =>
+    rank(a) - rank(b) || (a.Due_Date || '9999').localeCompare(b.Due_Date || '9999'));
+}
+
 export function reportSnapshot(model, day = today()) {
   const metrics = [model.projects.length, model.tasks.length,
     model.tasks.filter(task => task.Status === 'Blocked').length, model.tasks.filter(task => isOverdue(task, day)).length];
-  return { day, metrics,
+  const latest = new Map();
+  for (const update of model.updates) {
+    if (update.Publish_Status === 'Published' && update.Task_ID && !latest.has(update.Task_ID) &&
+        model.taskById.get(update.Task_ID)?.Project_ID === update.Project_ID) latest.set(update.Task_ID, update);
+  }
+  const watched = watchedTasks(model, day).map(task => {
+    const update = latest.get(task.Task_ID);
+    const fact = Array.from(String(update?.Fact || '').trim());
+    return [model.projectById.get(task.Project_ID)?.Project_Code || '', task.Task_Name || '', task.DRI || '',
+      STATUS_LABEL[task.Status] || task.Status || '', percent(task.Progress) + '%', task.Due_Date || '',
+      update?.Update_Date || '', fact.length > 80 ? fact.slice(0, 80).join('') + '…' : fact.join('')];
+  });
+  return { day, metrics, watched,
     projects: model.projects.map(project => {
       const tasks = model.tasks.filter(task => task.Project_ID === project.Project_ID);
       return [project.Project_Code || '', project.Project_Name || '', project.Project_Phase || '',
