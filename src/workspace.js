@@ -342,7 +342,12 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   }
   function preserveRecordsLayout(change, keepTaskAnchor = true) {
     if (!drawer?.shell.open || !document.body.classList.contains('records-split-open')) {
+      const left = host.querySelector('.records-table')?.scrollLeft;
       change();
+      if (left) {
+        const table = host.querySelector('.records-table');
+        if (table) table.scrollLeft = left;
+      }
       return;
     }
     const position = recordsScroll(keepTaskAnchor);
@@ -359,7 +364,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const split = route() === 'records' && window.matchMedia('(min-width: 1180px)').matches;
     const records = split && host.querySelector('.records-table-view');
     const scrollBeforeOpen = records && recordsScroll();
-    if (drawer?.shell.open) {
+    const switching = drawer?.shell.open;
+    if (switching) {
       if (drawer.dirty && !window.confirm('放弃未保存的动态？')) return;
       drawer.shell.close();
     }
@@ -368,7 +374,8 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       return !drawer?.dirty || window.confirm('放弃尚未保存的动态？');
     }
     if (records && !document.body.classList.contains('records-split-open')) measureRecordsLayout();
-    const shell = dialog(task.Task_Name, body, split ? 'task-drawer records-drawer' : 'task-drawer',
+    const drawerClass = split ? 'task-drawer records-drawer' : 'task-drawer';
+    const shell = dialog(task.Task_Name, body, switching ? drawerClass + ' task-switch' : drawerClass,
       { modal: !split, parent: split ? workspace : document.body });
     const onBackdrop = event => {
       if (split) {
@@ -509,11 +516,19 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       signature.snapshot = snapshot;
       return;
     }
+    // A refreshed snapshot replaces the search field even when its query is unchanged.
+    const search = unchanged && active === 'records' && host.querySelector('.records-task-search input:focus');
+    const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
     currentView?.cleanup?.();
     currentView = pages[active][1](current());
     signature = { active, snapshot, scope, source };
     preserveRecordsLayout(() => host.replaceChildren(currentView.content));
     markSelectedTask();
+    if (selection) {
+      const nextSearch = host.querySelector('.records-task-search input');
+      nextSearch.focus({ preventScroll: true });
+      nextSearch.setSelectionRange(...selection);
+    }
   }
   function openCommands() {
     const commands = Object.entries(pages).map(([key, [label]]) => ({ label, run: () => navTo(key) }));
