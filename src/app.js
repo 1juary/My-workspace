@@ -359,7 +359,7 @@ async function refresh(current = session) {
       if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
         snapshot.data = previous.data;
       }
-      if (!previous || previous.data !== snapshot.data || previous.taskBossAttention !== snapshot.taskBossAttention ||
+      if (!previous || previous.data !== snapshot.data || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
           JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
           JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
         current.snapshot = snapshot;

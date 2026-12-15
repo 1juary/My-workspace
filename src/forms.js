@@ -241,7 +241,7 @@ export function captureForm(ctx, kind, options = {}) {
     function showDestination() {
       const code = model.projectById.get(project.value)?.Project_Code;
       const month = (updateDate?.value || today()).slice(0, 7);
-      destination.textContent = code ? code + '/00_PM_Attachments/' + (kind === 'Task' ? 'Tasks' : 'Updates/' + month) : '选择项目后显示图片保存路径';
+      destination.textContent = code ? (snapshot.workbenchStorage ? 'PM-Workbench/03. Attachments/' + code + '/' : code + '/00_PM_Attachments/') + (kind === 'Task' ? 'Tasks' : 'Updates/' + month) : '选择项目后显示图片保存路径';
     }
     project.addEventListener('change', showDestination);
     updateDate?.addEventListener('change', showDestination);
