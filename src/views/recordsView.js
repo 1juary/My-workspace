@@ -492,7 +492,7 @@ export function renderRecords(ctx) {
 }
 
 function linkedResources(ctx, resources) {
-  const list = resourceList(resources, ctx.readOnly ? null : row => {
+  const list = resourceList(resources, ctx.readOnly || (ctx.member && ctx.member.project !== '*') ? null : row => {
     const actions = el('div', '', 'actions');
     actions.append(button('编辑资源', () => ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
     return actions;
@@ -619,6 +619,7 @@ export function taskDetails(ctx, task) {
     summary.append(projectLabel);
   }
   summary.append(taskStatus(task));
+
   for (const [label, value] of [
     ['负责人', task.DRI], ['进度', percent(task.Progress) + '%'], ['截止', task.Due_Date]
   ]) {
@@ -631,6 +632,7 @@ export function taskDetails(ctx, task) {
   const more = el('details', '', 'drawer-task-more');
   const info = el('dl', '', 'task-meta');
   for (const [label, value] of [
+    ...(!ctx.readOnly && task.Updated_By ? [['最近修改', [task.Updated_By,task.Updated_At].filter(Boolean).join(' · ')]] : []),
     ['项目全称', project?.Project_Name !== project?.Project_Code ? project?.Project_Name : ''],
     ['优先级', task.Priority], ['协作者', task.Collaborators], ['任务 ID', task.Task_ID]
   ]) {
@@ -671,6 +673,7 @@ export function taskDetails(ctx, task) {
     const header = el('div', '', 'update-entry-header');
     if (index === 0) header.append(el('h2', '最新动态'));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
+    if (!ctx.readOnly && update.Created_By && update.Created_By !== 'WebWorkbench') meta.push(update.Created_By);
     header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
     if (!ctx.readOnly && ctx.openUpdateEditor) {
       const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');

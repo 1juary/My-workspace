@@ -9,7 +9,12 @@
   <link rel="stylesheet" href="./styles/base.css">
   <link rel="stylesheet" href="./styles/views.css">
   <link rel="stylesheet" href="./styles/workbench.css?v=18e2795">
-  <script type="module" src="./src/app.js?v=18e2795"></script>
+  <script type="module" src="./src/app.js?v=team201"></script>
+  <style>
+    body[data-team] :is(#open-project,[data-route="notifications"]),
+    body[data-team="Viewer"] :is(.quick-link,#commands,[data-route]:not([data-route="records"])),
+    body[data-scoped] [data-route="resources"] { display:none!important }
+  </style>
 </head>
 <body>
   <aside class="sidebar" id="sidebar">
@@ -82,6 +87,7 @@
         <h2 id="settings-title">连接配置</h2>
         <button type="button" data-close="settings" aria-label="关闭连接配置">关闭</button>
       </div>
+      <div class="actions"><a href="?team#records" target="_blank" rel="noopener">成员登录</a><button type="button" id="team-manage" hidden>团队成员与操作历史</button></div>
       <div id="settings-target">
         <p class="muted">第 1 步，共 2 步 · 选择数据源</p>
         <label for="spreadsheet-id">Google Sheets 链接或 ID</label>

@@ -1,3 +1,4 @@
+import { memberMode, memberLogin, exitMember, teamManager } from './team.js';
 import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
@@ -32,7 +33,18 @@ const settingsForm = byId('settings-form');
 const projectDialog = byId('project-dialog');
 const projectForm = byId('project-form');
 const standalonePreview = globalThis.PM_STANDALONE_PREVIEW === true;
-if (!standalonePreview) enableImageCache();
+let memberConfig;
+if (memberMode) {
+  byId('mode').dataset.kind = 'busy';
+  byId('mode').textContent = '团队登录';
+  try { memberConfig = await memberLogin(); }
+  catch (err) { byId('startup-help').hidden=false; byId('startup-help').textContent=err.message+'，请刷新重试'; throw err; }
+  document.body.dataset.team = memberConfig.profile.role;
+  if (memberConfig.profile.project !== '*') document.body.dataset.scoped = 'true';
+  window.addEventListener('pageshow', e=>{ if(e.persisted) location.reload(); });
+  setTimeout(exitMember, Math.max(1, memberConfig.until-Date.now()));
+}
+if (!standalonePreview && !memberMode) enableImageCache();
 let demoSnapshot = mockSnapshot();
 const storeReady = Promise.resolve().then(() => openStore()).catch(() => null);
 const actionNames = {
@@ -117,6 +129,10 @@ function render() {
   byId('startup-help').hidden = true;
   byId('commands').disabled = false;
   byId('open-settings').hidden = standalonePreview;
+  if (memberConfig) {
+    byId('open-settings').textContent = memberConfig.profile.name + ' · 退出';
+    byId('open-settings').title = memberConfig.profile.email + ' · ' + memberConfig.profile.role;
+  }
   byId('open-settings').disabled = standalonePreview;
   renderSync(current);
   byId('refresh').disabled = mock || Boolean(current.refreshing) || !current.api;
@@ -303,6 +319,8 @@ async function reviewQueueRecord(current, record) {
 
 async function submitAction(action, payload) {
   const current = session;
+  if (memberConfig?.profile.role === 'Viewer') throw Error('当前账号仅可查看');
+  if (action === 'createUpdate' && payload.baseTask) payload.keepTextOnConflict = true;
   if (!current.config) {
     const next = structuredClone(demoSnapshot);
     applyMockWrite(next, action, payload);
@@ -359,7 +377,7 @@ async function refresh(current = session) {
       if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
         snapshot.data = previous.data;
       }
-      if (!previous || previous.data !== snapshot.data || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
+      if (!previous || previous.data !== snapshot.data || previous.teamEnabled !== snapshot.teamEnabled || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
           JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
           JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
         current.snapshot = snapshot;
@@ -367,7 +385,7 @@ async function refresh(current = session) {
       current.savedAt = new Date().toISOString();
       current.live = true;
       current.error = '';
-      if (current.store && current.key) {
+      if (!memberMode && current.store && current.key) {
         try { await current.store.saveSnapshot(current.key, snapshot); }
         catch { current.error = '已读取数据，本地缓存保存失败'; }
       }
@@ -413,17 +431,28 @@ async function activate(config) {
   render();
   if (!config) return;
   current.api = createApi(config);
+  if (memberMode) {
+    const api = current.api;
+    const checked = async (...args)=>{
+      try { return await api.call(...args); }
+      catch(e){ if(e.code==='UNAUTHORIZED') exitMember(); throw e; }
+    };
+    current.api = {member:true,call:checked,bootstrap:async()=>{
+      try{return await api.bootstrap();}
+      catch(e){if(e.code==='UNAUTHORIZED') exitMember();throw e;}
+    }};
+  }
   // Let a slow or blocked browser database coexist with live reads.
   const refreshWhileOpening = setTimeout(() => { void refresh(current); }, 600);
   try {
-    [current.key, current.store] = await Promise.all([connectionKey(config), storeReady]);
+    [current.key, current.store] = await Promise.all([connectionKey(memberMode ? {...config,token:config.profile.id} : config), storeReady]);
     if (session !== current) return;
     if (current.store) {
-      const cached = await current.store.snapshot(current.key);
+      const cached = !memberMode && await current.store.snapshot(current.key);
       if (cached && !current.snapshot) {
         current.snapshot = cached.value;
         current.savedAt = cached.savedAt;
-      } else if (current.live) {
+      } else if (!memberMode && current.live) {
         await current.store.saveSnapshot(current.key, current.snapshot);
       }
       await readQueue(current);
@@ -455,6 +484,13 @@ function setSettingsStep(step) {
 }
 
 byId('open-settings').onclick = () => {
+  if (memberMode) {
+    if (session.records.length && !confirm('仍有待同步记录，请使用同一密钥重新登录继续处理。确认退出？')) return;
+    void session.api.call('teamLogout').catch(()=>{}).finally(exitMember);
+    byId('open-settings').disabled=true;
+    return;
+  }
+  byId('team-manage').hidden = !session.live || !session.snapshot?.teamEnabled;
   settingsForm.reset();
   for (const [field, value] of Object.entries(session.config || {})) settingsForm.elements.namedItem(field).value = value;
   setSettingsStep(1);
@@ -535,7 +571,7 @@ window.addEventListener('offline', () => {
   }
 });
 window.addEventListener('storage', event => {
-  if (event.storageArea === localStorage) {
+  if (!memberMode && event.storageArea === localStorage) {
     const config = loadConfig();
     if (JSON.stringify(config) !== JSON.stringify(session.config)) void activate(config);
   }
@@ -576,5 +612,23 @@ scanDrive: () => {
   if (!session.api) throw new Error('GAS 连接尚未就绪');
   return session.api.call('scanDriveProjects');
 } });
-void activate(standalonePreview ? null : loadConfig());
+byId('team-manage').onclick = ()=>{
+  settings.close();
+  teamManager(session.api, session.config, session.snapshot.data.Project_Master.filter(p=>!isArchived(p)));
+};
+let checking = false;
+window.setInterval(async ()=>{
+  const s = session;
+  if (checking || !s?.api || document.hidden || !navigator.onLine || !s.snapshot?.teamEnabled) return;
+  checking = true;
+  try {
+    const {version} = await s.api.call('teamVersion');
+    if (session === s && version && version !== s.seenVersion) {
+      await refresh(s);
+      if (s.live) s.seenVersion = version;
+    }
+  } catch { /* Full refresh is the fallback. */ }
+  finally { checking = false; }
+}, 15000 + Math.floor(Math.random()*3000));
+void activate(memberConfig || (standalonePreview ? null : loadConfig()));
 

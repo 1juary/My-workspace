@@ -51,7 +51,7 @@ export function renderCapture(ctx) {
   let form;
   function draw(kind, image) {
     ctx.state.capture = kind;
-    const picker = tabs(kinds, kind, next => { if (next !== kind) draw(next); });
+    const picker = tabs(ctx.member ? kinds.filter(([id])=>id !== 'Project') : kinds, kind, next => { if (next !== kind) draw(next); });
     form = drafts.get(kind);
     if (!form) {
       const entry = captureForm(ctx.current(), kind, { onSaved() {
@@ -75,7 +75,7 @@ export function renderCapture(ctx) {
     }
     const controls = el('div', '', 'capture-switch');
     controls.append(picker);
-    if (ctx.mode === 'gas') controls.append(button('扫描 Drive', ctx.discoverDrive));
+    if (ctx.mode === 'gas' && !ctx.member) controls.append(button('扫描 Drive', ctx.discoverDrive));
     clear(body, [controls, panel('', [form])]);
     if (image) {
       drafts.set(kind, form);

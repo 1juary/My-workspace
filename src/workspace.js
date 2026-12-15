@@ -68,12 +68,15 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   sidebar.addEventListener('click', event => { if (event.target.closest('[data-route]')) showNav(false); });
   const route = () => {
     const name = location.hash.slice(1);
+    const profile = source?.config?.profile;
+    if (profile && (profile.role === 'Viewer' || name === 'notifications' ||
+        (profile.project !== '*' && ['directory','resources'].includes(name)))) return 'records';
     if (name === 'directory') return 'resources';
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
-      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
+    return { readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+      openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       pendingAttention: (action, key, id) => source.records?.findLast(record =>
         record.action === action && record.payload[key] === id && Object.hasOwn(record.payload, 'Boss_Attention')),
       getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '', preserveRecordsLayout,
@@ -89,6 +92,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
   }
 
   function openCapture(kind, options = {}) {
+    if (source?.config?.profile && (kind==='Project' || source.config.profile.role==='Viewer')) return notify('此操作需要更高权限');
     if (!snapshot) return notify('数据尚未就绪');
     const ctx = current();
     const newest = options.task && ctx.model.allTasks.get(options.task.Task_ID);
@@ -244,6 +248,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
         if (follow) follow.input.disabled = false;
       }
     });
+    if (ctx.member) form.prepend(el('p', '工作台代发 · 回复至 ' + ctx.member.email,'muted'));
     const shell = dialog('@ 同事', form, 'mail-modal');
     if (notificationRules) {
       void notificationRules('resolveNotificationRule', {
@@ -276,6 +281,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     catch (error) { notify(error.message); }
   }
   async function archiveResource(row) {
+    if (source?.config?.profile) return notify('请联系管理员归档资源');
     if (!window.confirm('从资源目录及所有关联视图移除「' + row.Resource_Name + '」？')) return;
     try {
       await submit('archiveRecord', { table: 'Resource_Master', recordId: row.Resource_ID,
@@ -528,7 +534,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     shell.addEventListener('input', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
     shell.addEventListener('change', event => { if (event.target.closest('.inline-update')) drawer.dirty = true; });
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
-    if (compose) inlineUpdate(body.querySelector('.inline-update'), task);
+    if (compose && !ctx.readOnly) inlineUpdate(body.querySelector('.inline-update'), task);
   }
   function navTo(name) {
     if (route() === name) return;
@@ -623,6 +629,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     }
   }
   function openCommands() {
+    if (source?.config?.profile?.role==='Viewer') return;
     const commands = Object.entries(pages).map(([key, [label]]) => ({ label, run: () => navTo(key) }));
     if (snapshot) {
       for (const [kind, label] of Object.entries(captureTitles)) commands.push({ label, run: () => openCapture(kind) });

@@ -112,8 +112,21 @@ export function createQueue({ store, connection, api, active = () => true, clock
         continue;
       }
       try {
-        await api.call(record.action, record.payload, record.requestId || record.id);
+        const result = await api.call(record.action, record.payload, record.requestId || record.id);
+        if (record.action === 'createUpdate' && result?.pendingProgress) {
+          const p = record.payload;
+          const payload = {Task_ID:p.Task_ID, baseTask:p.baseTask};
+          if (p.Status_After_Update) payload.Status = p.Status_After_Update;
+          if (p.Progress_After_Update !== undefined && p.Progress_After_Update !== '') payload.Progress = p.Progress_After_Update;
+          await store.save({...record, action:'updateTask', payload, requestId:crypto.randomUUID(),
+            error:'动态已保存，进度或状态冲突，请核对',errorCode:'VERSION_CONFLICT',state:'blocked'});
+          suspended.add(scope);
+          completed++;
+          if (!scope) break;
+          continue;
+        }
       } catch (error) {
+        if (error.code === 'UNAUTHORIZED' && api.member) break;
         const attempts = record.attempts + 1;
         const retryable = error.retryable === true;
         const delay = Math.min(60000, 2000 * 2 ** Math.min(attempts - 1, 5));

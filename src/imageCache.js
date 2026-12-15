@@ -8,6 +8,7 @@ let running = 0;
 let storage;
 
 function disk() {
+  if (new URLSearchParams(location.search).has('team')) return null;
   storage ??= openStore(globalThis.indexedDB).catch(() => null);
   return storage;
 }

@@ -8,7 +8,7 @@ export function enableImageCache() {
 }
 
 function setImageSource(image, source) {
-  const controller = navigator.serviceWorker?.controller;
+  const controller = !new URLSearchParams(location.search).has('team') && navigator.serviceWorker?.controller;
   const drive = /^https:\/\/drive\.google\.com\/thumbnail\?id=([\w-]+)&sz=(w420|w1800)$/.exec(source);
   if (!drive || controller?.scriptURL !== imageWorker.href) {
     image.src = source;
