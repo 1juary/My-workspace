@@ -2227,3 +2227,28 @@ dialog.mail-modal {
 .avatar-picker label:hover { background:#f6efdf; }
 .avatar-picker .pixel-face { width:min(48px,100%);height:auto; }
 
+
+.pm-title,.pm-marker,.pm-picker label {display:flex;align-items:center;gap:9px}
+.pm-title> :last-child{min-width:0;flex:1}
+button.pm-face {position:relative;isolation:isolate;flex:none;border-radius:50%;padding:0;width:28px;height:28px;min-height:0;border:1px solid currentColor;color:#478aca;background:#eef6ff;margin:3px}
+.pm-face .pixel-face,.pm-picker .pixel-face {width:24px;height:24px;border-radius:50%;display:block;margin:auto}
+.pm-picker .pixel-face {margin:0}
+.pm-face::before,.pm-face::after {content:"";position:absolute;inset:0;border:1px solid currentColor;border-radius:50%;pointer-events:none;animation:pm-wave 2.8s ease-out infinite}
+.pm-face::after {animation-delay:-1.4s}
+@keyframes pm-wave {from{opacity:.8}to{transform:scale(1.65);opacity:0}}
+@media(prefers-reduced-motion:reduce){.pm-face::before,.pm-face::after{animation:none}}
+.pm-face.gold,.pm-marker.gold {color:#915600;background:#fff3cb}
+.pm-face small {position:absolute;right:-5px;top:-4px;background:#975700;color:white;border-radius:9px;padding:1px 4px}
+.pm-marker,.pm-receipt {grid-column:1/-1;font-size:12px;padding:5px 8px;border-radius:6px;background:#eef6ff;color:#346189;margin:5px 0}
+.pm-receipt {display:block;background:#faf6ee;color:#725831}
+.pm-picker {font-size:13px;padding:8px 0;grid-column:1/-1}
+.pm-picker summary {cursor:pointer;color:#885b16}
+.pm-picker label {display:inline-flex;margin:8px;cursor:pointer}
+.pm-picker input {width:auto;min-height:0}
+.pm-picker small {display:block}
+button.pm-filter {font-size:12px;padding:2px 6px;min-height:22px;margin-left:5px}
+.pm-filter[aria-pressed=true] {background:#345d68;color:white}
+
+.records-count:has(.pm-filter){gap:4px;align-items:center;flex-wrap:wrap}
+.pm-title>.kanban-card{width:auto}
+

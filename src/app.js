@@ -9,7 +9,7 @@ import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } fro
 import { mockSnapshot, applyMockWrite } from './mock.js';
 import { isArchived } from './schema.js';
 import { byQueueOrder, createQueue, enqueue, openStore } from './store.js';
-import { createWorkspace } from './workspace.js?v=18e2795';
+import { createWorkspace } from './workspace.js?v=activity1';
 
 const toolbarToggle = document.getElementById('toolbar-toggle');
 if (toolbarToggle) {
@@ -212,7 +212,8 @@ function renderDashboard(current) {
     node('span', phase + ' · ' + count + ' 个', 'badge')));
   phases.hidden = !phases.childElementCount;
   const activeTaskCount = byId('nav-active-tasks');
-  activeTaskCount.textContent = overview.active;
+  const unread = new Set(current.snapshot?.activity?.events.map(e=>e.task)).size;
+  activeTaskCount.textContent = unread ? unread+' 未读' : overview.active;
   activeTaskCount.hidden = !data;
   showMessage('projects-empty', overview.projects.length ? '' : data ? '暂无在册项目。' : '等待读取项目数据。');
 }
@@ -379,7 +380,7 @@ async function refresh(current = session) {
       if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
         snapshot.data = previous.data;
       }
-      if (!previous || previous.data !== snapshot.data || previous.teamEnabled !== snapshot.teamEnabled || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
+      if (!previous || JSON.stringify(previous.activity)!==JSON.stringify(snapshot.activity) || previous.data !== snapshot.data || previous.teamEnabled !== snapshot.teamEnabled || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
           JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
           JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
         current.snapshot = snapshot;
@@ -586,7 +587,12 @@ document.addEventListener('visibilitychange', () => {
 });
 window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
 window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
-const workspace = createWorkspace({ submit: submitAction, notify, resourceShare: async (action, payload) => {
+const workspace = createWorkspace({ submit: submitAction, notify, activityCall: async(action,payload)=>{
+  const current=session;
+  await current.api.call(action,payload,crypto.randomUUID());
+  await current.refreshing;
+  await refresh(current);
+}, resourceShare: async (action, payload) => {
   if (!session.api || !navigator.onLine) throw new Error('请先连接 GAS');
   const endpoint = session.config.url;
   const result = await session.api.call(action, payload);

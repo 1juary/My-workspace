@@ -1,3 +1,4 @@
+import { picker } from './activity.js';
 import { fileMark } from './resourceIcons.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
 import { imagePicker, imagePreview } from './attachments.js';
@@ -66,7 +67,7 @@ export function attachForm(kind, id, submit) {
   return form;
 }
 
-export function updateEditor(update, submit) {
+export function updateEditor(update, submit, activity) {
   const form = el('form', '', 'view-stack');
   const controls = [
     field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
@@ -78,6 +79,7 @@ export function updateEditor(update, submit) {
     field('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox', value: yes(update.Boss_Attention) })
   ];
   form.append(...controls.map(({ wrapper }) => wrapper));
+  picker(form,activity,()=>update.Project_ID,()=>update.Task_ID);
   function read(data, name) {
     return name === 'Boss_Attention' ? data.has(name) : String(data.get(name) ?? '').trim();
   }
@@ -91,6 +93,7 @@ export function updateEditor(update, submit) {
       changes[name] = value;
       baseUpdate[name] = update[name] ?? '';
     }
+    if(data.has('remindIds')) changes.remindIds=data.getAll('remindIds');
     if (Object.keys(changes).length) {
       await submit('editUpdate', { Update_ID: update.Update_ID, Task_ID: update.Task_ID, baseUpdate, ...changes });
     } else {
@@ -254,6 +257,7 @@ export function captureForm(ctx, kind, options = {}) {
   }
   const resources = resourceFields(kind);
   form.append(fields);
+  if(taskSelect) picker(form,snapshot.activity,()=>project.value,()=>taskSelect.value);
   if (image) form.append(image.zone);
   const extras = el('details', '', 'optional-fields');
   extras.append(el('summary', '附加报告和目录链接（可选）'), resources.group);
@@ -273,6 +277,7 @@ export function captureForm(ctx, kind, options = {}) {
     if (project) payload.Project_ID = project.value;
     if (kind === 'Update') {
       payload.Task_ID = taskSelect.value;
+      if(data.has('remindIds')) payload.remindIds=data.getAll('remindIds');
       if (status.value !== 'Done' && payload.Progress_After_Update !== '' &&
           startingProgress !== '' && Number(payload.Progress_After_Update) === Number(startingProgress)) {
         delete payload.Progress_After_Update;

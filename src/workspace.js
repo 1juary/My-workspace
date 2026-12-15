@@ -1,3 +1,4 @@
+import { observe } from './activity.js';
 import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
@@ -5,7 +6,7 @@ import { dataModel, today } from './model.js';
 import { button, dialog, el, field, panel, table } from './ui.js';
 import { renderBoss } from './views/bossView.js';
 import { renderCapture } from './views/captureView.js';
-import { renderRecords, taskDetails } from './views/recordsView.js?v=18e2795';
+import { renderRecords, taskDetails } from './views/recordsView.js?v=activity1';
 import { renderRisk } from './views/riskView.js';
 import { renderTimeline } from './views/timelineView.js';
 import { renderDri, renderResources } from './views/directoryView.js';
@@ -20,7 +21,7 @@ const pages = {
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
-export function createWorkspace({ submit, notify, scanDrive, resourceShare, notificationRules, sendMention, fetchDrawerImage }) {
+export function createWorkspace({ activityCall, submit, notify, scanDrive, resourceShare, notificationRules, sendMention, fetchDrawerImage }) {
   const host = document.getElementById('workbench-view');
   const workspace = host.closest('.workspace');
   const toolbar = workspace.querySelector('.toolbar');
@@ -75,7 +76,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+    return { activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       pendingAttention: (action, key, id) => source.records?.findLast(record =>
         record.action === action && record.payload[key] === id && Object.hasOwn(record.payload, 'Boss_Attention')),
@@ -87,7 +88,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const form = updateEditor(update, async (action, payload) => {
       if (action) await submit(action, payload);
       shell.close();
-    });
+    }, snapshot.activity);
     const shell = dialog('编辑动态', form);
   }
 
@@ -394,7 +395,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     const { model } = ctx;
     const id = task.Task_ID;
     const history = model.updates.filter(u => u.Task_ID === id);
-    return JSON.stringify([task, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
+    return JSON.stringify([task, ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
       model.related('Task', id), history.map(u => [u, model.related('Update', u.Update_ID)]),
       ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
   }
@@ -437,6 +438,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
     if (focusKey) [...next.querySelectorAll('.attention-star')].find(star =>
       star.dataset.attention === focusKey)?.focus({ preventScroll: true });
     drawer.body = next;
+    observe(drawer,ctx);
     drawer.key = key;
     shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
     shell.scrollLeft = left;
@@ -491,6 +493,7 @@ export function createWorkspace({ submit, notify, scanDrive, resourceShare, noti
       startedOnBackdrop = false;
     }, pointerOptions);
     drawer = { id, shell, body, key: drawerKey(ctx, task) };
+    observe(drawer,ctx,!compose);
     document.body.classList.toggle('records-split-open', split);
     currentView?.fit?.();
     markSelectedTask(!records);

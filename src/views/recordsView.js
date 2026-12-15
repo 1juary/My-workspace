@@ -1,3 +1,4 @@
+import { withFace, markers, remind } from '../activity.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview } from '../attachments.js';
 import { tabs } from '../forms.js';
@@ -94,7 +95,7 @@ function dateCell(date, timing) {
   return cell;
 }
 
-const RECORD_FILTERS = { status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
+const RECORD_FILTERS = { inbox:'', status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
 const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
 const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'];
 const recordCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -198,7 +199,11 @@ export function renderRecords(ctx) {
   function renderResults() {
     const day = today();
     const query = state.query.trim().toLowerCase();
+    const events=ctx.snapshot?.activity?.events || [];
+    const unread=new Set(events.map(e=>e.task));
+    const priority=new Set(events.filter(e=>e.priority).map(e=>e.task));
     const rows = model.tasks.filter(task =>
+      (!state.inbox || (state.inbox==='urgent'?priority:unread).has(task.Task_ID)) &&
       (!state.status || state.status === task.Status) &&
       (!state.type || state.type === task.Task_Type) &&
       (!state.category || state.category === task.Category) && (!state.overdue || isOverdue(task, day)) &&
@@ -206,6 +211,14 @@ export function renderRecords(ctx) {
       (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
+    if(ctx.snapshot?.activity) for(const [id,label,set] of [['all','未读',unread],['urgent','重点',priority]]) {
+      const toggle=button(label+' '+model.tasks.filter(t=>set.has(t.Task_ID)).length,()=>{
+        state.inbox=state.inbox===id?'':id;
+        draw();
+      },'pm-filter');
+      toggle.setAttribute('aria-pressed',String(state.inbox===id));
+      count.append(toggle);
+    }
     content.classList.toggle('records-table-view', state.mode === 'table');
     updateSummary();
     clear(switcher, [tabs([['table', '表格'], ['board', '看板']], state.mode, mode => { state.mode = mode; save(); draw(); })]);
@@ -234,7 +247,7 @@ export function renderRecords(ctx) {
           link.title += ' · BOSS 持续关注';
           link.setAttribute('aria-label', (link.getAttribute('aria-label') || task.Task_Name) + '，BOSS 持续关注');
         }
-        return link;
+        return withFace(ctx,task,link);
       };
       const values = task => {
         const update = latest.get(task.Task_ID);
@@ -249,7 +262,7 @@ export function renderRecords(ctx) {
       };
       const nextOrder = JSON.stringify([...groups].map(([label, tasks]) => [label, tasks.map(t => t.Task_ID)]));
       const keys = new Map(ordered.map(t => [t.Task_ID, JSON.stringify([t, projectCode(t),
-        latest.get(t.Task_ID), ctx.snapshot?.taskRevisions?.[t.Task_ID], day])]));
+        latest.get(t.Task_ID), events.filter(e=>e.task===t.Task_ID), ctx.snapshot?.taskRevisions?.[t.Task_ID], day])]));
       if (refreshing && orderKey === nextOrder && results.querySelector('.records-table')) {
         const existing = results.querySelectorAll('tr[data-record-task]');
         ordered.forEach((task, i) => {
@@ -325,7 +338,7 @@ export function renderRecords(ctx) {
         const summary = [projectCode(task), task.DRI, percent(task.Progress) + '%', task.Due_Date, yes(task.Boss_Attention) ? 'BOSS 关注' : '']
           .filter(Boolean).join(' · ');
         const old = cards.get(task.Task_ID);
-        if (old && old.firstChild?.textContent === task.Task_Name &&
+        if (!ctx.snapshot?.activity && old && old.firstChild?.textContent === task.Task_Name &&
             old.querySelector('.muted').textContent === summary && Boolean(old.dataset.overdue) === isOverdue(task, day)) {
           lane.append(old);
           continue;
@@ -335,7 +348,7 @@ export function renderRecords(ctx) {
         card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
         card.append(el('span', summary, 'muted'));
         if (isOverdue(task, day)) card.dataset.overdue = 'true';
-        lane.append(card);
+        lane.append(withFace(ctx,task,card));
       }
       if (['In Progress', 'Blocked', 'Done'].includes(status)) board.append(lane);
       else other.append(lane);
@@ -465,7 +478,7 @@ export function renderRecords(ctx) {
       recent.push([update.Task_ID, update.Fact, update.Update_Date, update.Created_At]);
     }
     return JSON.stringify([today(), m.tasks.map(t => [t, m.projectById.get(t.Project_ID)?.Project_Code,
-      view.snapshot?.taskRevisions?.[t.Task_ID]]), recent]);
+      view.snapshot?.taskRevisions?.[t.Task_ID]]), recent, view.snapshot?.activity]);
   }
   let lastList = listKey(ctx);
   function refresh(next) {
@@ -639,6 +652,7 @@ export function taskDetails(ctx, task) {
     if (value) info.append(el('dt', label), el('dd', value));
   }
   more.append(el('summary', '更多信息'), info);
+  markers(overview,ctx,task);
   overview.append(summary, ...(!ctx.readOnly ? [actions] : []), more);
   body.append(overview, ...(!ctx.readOnly ? [editor] : []));
   if (task.Image_URL) {
@@ -684,6 +698,7 @@ export function taskDetails(ctx, task) {
       header.append(tools);
     }
     entry.append(header);
+    markers(entry,ctx,task,update.Update_ID);
     const details = el('div', '', 'update-details');
     for (const [kind, label, value] of [
       ['fact', '客观事实', update.Fact],
@@ -711,6 +726,7 @@ export function taskDetails(ctx, task) {
         button('编辑动态图片', () => ctx.openImage('Update', update)),
         button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
       );
+      if(ctx.snapshot?.activity?.people.length) tools.append(button('重点提醒',()=>remind(ctx,task,update)));
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);
       if (receipts?.length) tools.append(notificationBadge(receipts));
