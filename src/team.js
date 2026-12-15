@@ -1,3 +1,4 @@
+import { avatar, avatarPicker } from './avatars.js';
 import { createApi } from './api.js';
 import { deploymentUrl } from './config.js';
 import { button, dialog, el, field } from './ui.js';
@@ -74,7 +75,8 @@ export function teamManager(api, config, projects) {
   link.href = address();
   link.target = '_blank';
   link.rel = 'noopener';
-  form.append(name.wrapper,email.wrapper,role.wrapper,project.wrapper,submit);
+  form.append(name.wrapper,email.wrapper,role.wrapper,project.wrapper,avatarPicker(),submit);
+  submit.disabled=true;
   const history = el('div','','view-stack');
   const audit = button('查看最近操作',async()=>{
     try {
@@ -92,7 +94,7 @@ export function teamManager(api, config, projects) {
     members.replaceChildren();
     for (const m of rows) {
       const row=el('div','','actions');
-      row.append(el('span',[m.name,m.email,m.role,m.project==='*'?'全部项目':projects.find(p=>p.Project_ID===m.project)?.Project_Code || m.project].join(' · ')));
+      row.append(avatar(m),el('span',[m.name,m.email,m.role,m.project==='*'?'全部项目':projects.find(p=>p.Project_ID===m.project)?.Project_Code || m.project].join(' · ')));
       if (m.enabled) row.append(button('停用',async()=>{
         if (!confirm('停用 '+m.email+'？原密钥将失效，恢复访问需创建新密钥。')) return;
         try {draw((await api.call('teamDisable',{id:m.id})).members);secret.hidden=true;secret.value='';status.textContent='已停用';}
@@ -104,6 +106,7 @@ export function teamManager(api, config, projects) {
   };
   form.onsubmit=async e=>{
     e.preventDefault();
+    if (submit.disabled) return;
     submit.disabled=true;
     try {
       const token=hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -119,6 +122,10 @@ export function teamManager(api, config, projects) {
   };
   box.append(link,el('p','成员无需管理员 Token。编辑者可查看草稿并向通讯录成员发信，邮件由工作台代发，回复到登记邮箱。请先核实邮箱。','muted'),form,status,secret,members,audit,history);
   dialog('团队成员',box);
-  api.call('teamList').then(r=>draw(r.members)).catch(e=>{status.textContent=e.message;});
+  api.call('teamList').then(r=>{
+    draw(r.members);
+    submit.disabled=!r.avatarPicker;
+    if(!r.avatarPicker)status.textContent='请先更新 GAS 后再创建带头像的成员，已有成员可以继续登录。';
+  }).catch(e=>{status.textContent=e.message;});
 }
 

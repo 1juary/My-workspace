@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="./styles/base.css">
   <link rel="stylesheet" href="./styles/views.css">
-  <link rel="stylesheet" href="./styles/workbench.css?v=18e2795">
-  <script type="module" src="./src/app.js?v=team201"></script>
+  <link rel="stylesheet" href="./styles/workbench.css?v=faces1">
+  <script type="module" src="./src/app.js?v=faces1"></script>
   <style>
     body[data-team] :is(#open-project,[data-route="notifications"]),
     body[data-team="Viewer"] :is(.quick-link,#commands,[data-route]:not([data-route="records"])),
@@ -32,7 +32,8 @@
       <a href="#dri" data-route="dri"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2z"/></svg>DRI</a>
       <a href="#resources" data-route="resources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/></svg>资源库</a>
     </nav>
-        <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
+    <div id="identity" hidden></div>
+    <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
 
   </aside>
   <div class="workspace">

@@ -1,4 +1,5 @@
-import { memberMode, memberLogin, exitMember, teamManager } from './team.js';
+import { renderIdentity } from './avatars.js';
+import { memberMode, memberLogin, exitMember, teamManager } from './team.js?v=faces1';
 import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
@@ -126,6 +127,7 @@ function renderSync(current) {
 function render() {
   const current = session;
   const mock = !current.config;
+  renderIdentity(current);
   byId('startup-help').hidden = true;
   byId('commands').disabled = false;
   byId('open-settings').hidden = standalonePreview;
