@@ -587,9 +587,9 @@ document.addEventListener('visibilitychange', () => {
 });
 window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
 window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
-const workspace = createWorkspace({ submit: submitAction, notify, activityCall: async(action,payload)=>{
+const workspace = createWorkspace({ submit: submitAction, notify, activityCall: async(action,payload,id=crypto.randomUUID())=>{
   const current=session;
-  await current.api.call(action,payload,crypto.randomUUID());
+  await current.api.call(action,payload,id);
   await current.refreshing;
   await refresh(current);
 }, resourceShare: async (action, payload) => {

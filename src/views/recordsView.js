@@ -1,4 +1,4 @@
-import { withFace, markers, remind } from '../activity.js';
+import { withFace, markers, addInvite } from '../activity.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview } from '../attachments.js';
 import { tabs } from '../forms.js';
@@ -663,6 +663,7 @@ export function taskDetails(ctx, task) {
   }
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
+  addInvite(actions,ctx,task);
   if (!ctx.readOnly) actions.append(attentionButton(ctx, task, true));
   const resources = model.related('Task', task.Task_ID);
   const resourcePanel = panel('关联资源', [linkedResources(ctx, resources)]);
@@ -694,6 +695,7 @@ export function taskDetails(ctx, task) {
       edit.title = '编辑动态';
       edit.setAttribute('aria-label', '编辑动态');
       const tools = el('div', '', 'update-tools');
+      addInvite(tools,ctx,task,update);
       tools.append(attentionButton(ctx, update, false), edit);
       header.append(tools);
     }
@@ -726,7 +728,6 @@ export function taskDetails(ctx, task) {
         button('编辑动态图片', () => ctx.openImage('Update', update)),
         button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
       );
-      if(ctx.snapshot?.activity?.people.length) tools.append(button('重点提醒',()=>remind(ctx,task,update)));
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);
       if (receipts?.length) tools.append(notificationBadge(receipts));

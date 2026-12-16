@@ -4,6 +4,7 @@ import { button, dialog, el } from './ui.js';
 export function picker(form, activity, project, task) {
   if (!activity?.people.length) return;
   const box = el('details','','pm-picker');
+  box.open=true;
   form.append(box);
   function draw() {
     const summary = el('summary','重点提醒 · 可多选');
@@ -34,23 +35,48 @@ export function picker(form, activity, project, task) {
   return box;
 }
 
-export function remind(ctx,task,update) {
+export function addInvite(parent,ctx,task,update) {
+  if(ctx.readOnly || !ctx.activityCall || !ctx.snapshot?.activity?.people.length) return;
+  const invite=button('提醒',()=>remind(ctx,task,update),'pm-invite');
+  invite.title=update?'提醒同事查看这条动态':'提醒同事查看这项任务';
+  invite.setAttribute('aria-label',invite.title);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d','M10 4a2 2 0 0 1 4 0 M5 11a7 7 0 0 1 14 0c0 3 1 5 2 6H3c1-1 2-3 2-6 M9.5 20a3 3 0 0 0 5 0');
+  svg.append(path);
+  invite.prepend(svg);
+  parent.append(invite);
+}
+
+function remind(ctx,task,update) {
   const form = el('form');
   const status = el('input');
-  Object.assign(status,{type:'hidden',name:'Publish_Status',value:update.Publish_Status});
+  Object.assign(status,{type:'hidden',name:'Publish_Status',value:update?.Publish_Status || 'Published'});
   form.append(status);
-  picker(form,ctx.snapshot.activity,()=>task.Project_ID,()=>task.Task_ID).open=true;
+  form.append(el('p',update?.Fact || task.Task_Name,'pm-subject'));
+  picker(form,ctx.snapshot.activity,()=>task.Project_ID,()=>task.Task_ID);
+  const error=el('p','','error');
+  error.setAttribute('role','alert');
+  let requestId=crypto.randomUUID();
   const send = button('发送提醒',async()=>{
     const remindIds=new FormData(form).getAll('remindIds');
-    if (!remindIds.length) return ctx.notify('请选择成员');
+    if (send.disabled || !remindIds.length) return;
     send.disabled=true;
+    const inputs=form.querySelectorAll("input");
+    inputs.forEach(input=>input.disabled=true);
     try {
-      await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,Update_ID:update.Update_ID,remindIds});
+      await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,...(update ? {Update_ID:update.Update_ID} : {}),remindIds},requestId);
       shell.close();
-    } catch(e) { ctx.notify(e.message);send.disabled=false; }
+      ctx.notify('已提醒 '+remindIds.length+' 位同事');
+    } catch(e) { error.textContent=e.message;inputs.forEach(input=>input.disabled=false);send.disabled=false; }
   });
-  form.append(send);
-  const shell = dialog('重点提醒',form);
+  send.classList.add('primary');
+  send.disabled=true;
+  form.addEventListener('change',()=>{requestId=crypto.randomUUID();send.disabled=!form.querySelector(':checked');});
+  form.append(error,send);
+  const shell = dialog(update?'提醒同事查看动态':'提醒同事查看任务',form,'pm-invite-dialog');
 }
 
 function face(ctx,e,onClick) {

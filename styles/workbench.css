@@ -2252,3 +2252,18 @@ button.pm-filter {font-size:12px;padding:2px 6px;min-height:22px;margin-left:5px
 .records-count:has(.pm-filter){gap:4px;align-items:center;flex-wrap:wrap}
 .pm-title>.kanban-card{width:auto}
 
+
+.task-details button.pm-invite {
+  display:inline-flex; align-items:center; gap:4px; flex:none; white-space:nowrap;
+  min-height:30px; padding:4px 7px; font-size:12px; font-weight:500;
+  color:#795322; border:1px solid #e9dcc3; border-radius:7px; background:#fffbf2;
+}
+.task-details button.pm-invite:is(:hover,:focus-visible){color:#603c0f;background:#ffefcd;border-color:#cda868}
+.pm-invite svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+dialog.pm-invite-dialog{width:min(420px,92vw)}
+.pm-subject{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;color:#535d64}
+.pm-invite-dialog .primary{width:100%}
+.pm-picker label{padding:5px 9px;border:1px solid #e3dfd7;border-radius:18px;margin:6px 4px 6px 0;overflow-wrap:anywhere}
+.pm-picker label:has(:checked){background:#fff5d6;border-color:#cda868}
+@media(max-width:600px){.task-details button.pm-invite{min-height:38px}}
+
