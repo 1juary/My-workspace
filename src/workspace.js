@@ -1,3 +1,4 @@
+import {locate} from './guide.js';
 import { observe } from './activity.js';
 import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
@@ -17,7 +18,7 @@ const pages = {
   notifications: ['通知规则', renderNotificationRules],
   boss: ['BOSS 汇报', renderBoss], records: ['项目记录', renderRecords],
   capture: ['快速记录', renderCapture], risk: ['Risk Center', renderRisk],
-  timeline: ['项目时间轴', renderTimeline], dri: ['DRI', renderDri], resources: ['资源库', renderResources]
+  timeline: ['项目时间轴', renderTimeline], dri: ['项目通讯录', renderDri], resources: ['资源库', renderResources]
 };
 const captureTitles = { Project: '新建项目', Task: '新建任务', Update: '追加动态' };
 
@@ -76,7 +77,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+    return { draftScope:source?.key || mode, activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       pendingAttention: (action, key, id) => source.records?.findLast(record =>
         record.action === action && record.payload[key] === id && Object.hasOwn(record.payload, 'Boss_Attention')),
@@ -185,7 +186,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const header = el('header', '', 'mail-header');
     const heading = el('div', '', 'mail-header-left');
     const title = el('div');
-    title.append(el('h2', '@ 同事 · 发送动态邮件', 'mail-title'), el('div', [projectName, update.Task_ID, taskTitle].filter(Boolean).join(' · '), 'mail-sub'));
+    title.append(el('h2', '邮件通知 · 发送动态邮件', 'mail-title'), el('div', [projectName, update.Task_ID, taskTitle].filter(Boolean).join(' · '), 'mail-sub'));
     heading.append(el('span', '@', 'mail-icon-badge'), title);
     const nav = el('div', '', 'mail-header-actions');
     function showPreview(open) {
@@ -250,7 +251,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       }
     });
     if (ctx.member) form.prepend(el('p', '工作台代发 · 回复至 ' + ctx.member.email,'muted'));
-    const shell = dialog('@ 同事', form, 'mail-modal');
+    const shell = dialog('邮件通知', form, 'mail-modal');
     if (notificationRules) {
       void notificationRules('resolveNotificationRule', {
         projectId: update.Project_ID, taskId: update.Task_ID || ''
@@ -395,7 +396,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const { model } = ctx;
     const id = task.Task_ID;
     const history = model.updates.filter(u => u.Task_ID === id);
-    return JSON.stringify([task, ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
+    return JSON.stringify([task, ctx.snapshot.activity?.guide?.pins.find(x=>x.task===id),ctx.snapshot.activity?.guide?.waits.find(x=>x.task===id),ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
       model.related('Task', id), history.map(u => [u, model.related('Update', u.Update_ID)]),
       ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
   }
@@ -449,7 +450,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     }
   }
 
-  function openTask(id, compose = false, followSelection = false) {
+  function openTask(id, compose = false, followSelection = false, hit, query) {
     const ctx = taskContext(id);
     const task = ctx.model.allTasks.get(id);
     if (!task) return notify('该任务已不可用');
@@ -493,7 +494,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       startedOnBackdrop = false;
     }, pointerOptions);
     drawer = { id, shell, body, key: drawerKey(ctx, task) };
-    observe(drawer,ctx,!compose);
+    observe(drawer,ctx,!compose&&!hit);
+    locate(body,hit,query);
     document.body.classList.toggle('records-split-open', split);
     currentView?.fit?.();
     markSelectedTask(!records);

@@ -1,3 +1,4 @@
+import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
 import { withFace, markers, addInvite } from '../activity.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview } from '../attachments.js';
@@ -95,9 +96,9 @@ function dateCell(date, timing) {
   return cell;
 }
 
-const RECORD_FILTERS = { inbox:'', status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
+const RECORD_FILTERS = { quick:'', inbox:'', status: '', type: '', dri: '', category: '', overdue: false, grouping: '' };
 const RECORD_PREFERENCES = 'pm-workbench.records.preferences';
-const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', 'DRI', '状态', '进度', '截止日期', '最新动态'];
+const RECORD_COLUMNS = ['编号', '任务', '项目', '类型 / 分类', '负责人', '状态', '进度', '截止日期', '最新动态'];
 const recordCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
 const taskCategory = task => [task.Task_Type, task.Category].filter(Boolean).join(' / ');
@@ -141,7 +142,7 @@ export function renderRecords(ctx) {
   let { model } = ctx;
   const state = ctx.state.records ||= { ...loadRecordPreferences(ctx.mode), query: '' };
   function save() {
-    const { query, ...preferences } = state;
+    const { query,quick,inbox, ...preferences } = state;
     try { localStorage.setItem(RECORD_PREFERENCES + '.' + ctx.mode, JSON.stringify(preferences)); }
     catch { /* Continue using the current page state. */ }
   }
@@ -169,11 +170,13 @@ export function renderRecords(ctx) {
     selects.push(wrapper.querySelector('select'));
     return wrapper;
   }
-  const search = field('搜索任务', '', { type: 'search', value: state.query, placeholder: '名称、编号、DRI' });
+  const search = field('搜索任务', '', { type: 'search', value: state.query, placeholder: '任务、动态、资料、负责人' });
   search.input.addEventListener('input', () => { state.query = search.input.value; draw(); });
   const switcher = el('div');
   const latest = new Map();
+  let searchIndex;
   function indexUpdates() {
+    searchIndex=null;
     latest.clear();
     for (const update of model.updates) {
       if (update.Task_ID && !latest.has(update.Task_ID)) latest.set(update.Task_ID, update);
@@ -199,6 +202,11 @@ export function renderRecords(ctx) {
   function renderResults() {
     const day = today();
     const query = state.query.trim().toLowerCase();
+    if(query && !searchIndex) searchIndex=taskIndex(model,ctx.snapshot?.data);
+    const hits=matches(searchIndex,query);
+    content.querySelector('.project-hits')?.remove();
+    const projectMatches=projectHits(model,query);
+    if(projectMatches)results.after(projectMatches);
     const events=ctx.snapshot?.activity?.events || [];
     const unread=new Set(events.map(e=>e.task));
     const priority=new Set(events.filter(e=>e.priority).map(e=>e.task));
@@ -208,10 +216,12 @@ export function renderRecords(ctx) {
       (!state.type || state.type === task.Task_Type) &&
       (!state.category || state.category === task.Category) && (!state.overdue || isOverdue(task, day)) &&
       (!state.dri || state.dri === task.DRI) &&
-      (!query || [task.Task_Name, task.DRI, task.Category, task.Task_ID].some(value => String(value || '').toLowerCase().includes(query))))
+      inView(state.quick,task,latest.get(task.Task_ID),ctx.snapshot?.activity?.guide,day) && (!query || hits.has(task.Task_ID)))
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
-    if(ctx.snapshot?.activity) for(const [id,label,set] of [['all','未读',unread],['urgent','重点',priority]]) {
+    quickViews(count,ctx,state,draw);
+    if(projectMatches)count.append(button('项目级动态 '+(projectMatches.childElementCount-1),()=>projectMatches.scrollIntoView({block:'center'}),'pm-filter'));
+    if(ctx.snapshot?.activity) for(const [id,label,set] of [['all','未读',unread],['urgent','提醒我的',priority]]) {
       const toggle=button(label+' '+model.tasks.filter(t=>set.has(t.Task_ID)).length,()=>{
         state.inbox=state.inbox===id?'':id;
         draw();
@@ -236,7 +246,7 @@ export function renderRecords(ctx) {
       }
       const ordered = [...groups.values()].flat();
       const taskTitle = task => {
-        const link = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'text-button');
+        const link = button(task.Task_Name, () => ctx.openTask(task.Task_ID,false,false,hits.get(task.Task_ID)?.[0],query), 'text-button');
         link.title = task.Task_Name;
         if (task.Image_URL) {
           link.classList.add('record-has-image');
@@ -247,7 +257,7 @@ export function renderRecords(ctx) {
           link.title += ' · BOSS 持续关注';
           link.setAttribute('aria-label', (link.getAttribute('aria-label') || task.Task_Name) + '，BOSS 持续关注');
         }
-        return withFace(ctx,task,link);
+        return hitList(withFace(ctx,task,link),ctx,task,hits.get(task.Task_ID),query);
       };
       const values = task => {
         const update = latest.get(task.Task_ID);
@@ -262,7 +272,7 @@ export function renderRecords(ctx) {
       };
       const nextOrder = JSON.stringify([...groups].map(([label, tasks]) => [label, tasks.map(t => t.Task_ID)]));
       const keys = new Map(ordered.map(t => [t.Task_ID, JSON.stringify([t, projectCode(t),
-        latest.get(t.Task_ID), events.filter(e=>e.task===t.Task_ID), ctx.snapshot?.taskRevisions?.[t.Task_ID], day])]));
+        latest.get(t.Task_ID), hits.get(t.Task_ID),events.filter(e=>e.task===t.Task_ID), ctx.snapshot?.taskRevisions?.[t.Task_ID], day])]));
       if (refreshing && orderKey === nextOrder && results.querySelector('.records-table')) {
         const existing = results.querySelectorAll('tr[data-record-task]');
         ordered.forEach((task, i) => {
@@ -329,7 +339,7 @@ export function renderRecords(ctx) {
     const statuses = unique([...STATUS, ...rows.map(row => row.Status)]);
     const other = el('details', '', 'other-lanes');
     other.append(el('summary', '未开始、已取消及其他状态'));
-    other.open = Boolean(state.status && !['In Progress', 'Blocked', 'Done'].includes(state.status));
+    other.open = !!query || Boolean(state.status && !['In Progress', 'Blocked', 'Done'].includes(state.status));
     for (const status of ['In Progress', 'Blocked', 'Done', ...statuses.filter(status => !['In Progress', 'Blocked', 'Done'].includes(status))]) {
       const tasks = rows.filter(task => task.Status === status);
       const lane = panel((STATUS_LABEL[status] || status) + ' · ' + tasks.length);
@@ -338,17 +348,17 @@ export function renderRecords(ctx) {
         const summary = [projectCode(task), task.DRI, percent(task.Progress) + '%', task.Due_Date, yes(task.Boss_Attention) ? 'BOSS 关注' : '']
           .filter(Boolean).join(' · ');
         const old = cards.get(task.Task_ID);
-        if (!ctx.snapshot?.activity && old && old.firstChild?.textContent === task.Task_Name &&
+        if (!query && !old?.closest(".hit-list") && !ctx.snapshot?.activity && old && old.firstChild?.textContent === task.Task_Name &&
             old.querySelector('.muted').textContent === summary && Boolean(old.dataset.overdue) === isOverdue(task, day)) {
           lane.append(old);
           continue;
         }
-        const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID), 'kanban-card');
+        const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID,false,false,hits.get(task.Task_ID)?.[0],query), 'kanban-card');
         card.dataset.recordTask = task.Task_ID;
         card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
         card.append(el('span', summary, 'muted'));
         if (isOverdue(task, day)) card.dataset.overdue = 'true';
-        lane.append(withFace(ctx,task,card));
+        lane.append(hitList(withFace(ctx,task,card),ctx,task,hits.get(task.Task_ID),query));
       }
       if (['In Progress', 'Blocked', 'Done'].includes(status)) board.append(lane);
       else other.append(lane);
@@ -385,7 +395,7 @@ export function renderRecords(ctx) {
   selects.push(grouping.querySelector('select'));
   const advanced = el('div', '', 'records-advanced-filters');
   advanced.id = 'records-advanced-filters';
-  const dri = selector('DRI', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI)));
+  const dri = selector('负责人', 'dri', unique(model.tasks.map(row => row.DRI)), unique(allTasks.map(row => row.DRI)));
   const more = button('更多筛选', () => {
     fit();
     const open = !header.classList.contains('filters-expanded');
@@ -484,7 +494,7 @@ export function renderRecords(ctx) {
   function refresh(next) {
     if (controlsKey(ctx) !== controlsKey(next)) return false;
     const nextList = listKey(next);
-    if (lastList === nextList) return true;
+    if (lastList === nextList && next.snapshot?.data===ctx.snapshot?.data) return true;
     lastList = nextList;
     const open = results.querySelector('.other-lanes')?.open;
     ctx = next;
@@ -554,7 +564,7 @@ function notificationBadge(receipts) {
 
 const UPDATE_LABELS = {
   Progress: '进展', Risk: '风险', Blocker: '阻塞', Decision: '决策', Milestone: '里程碑', General: '一般',
-  Draft: '草稿', Published: '已发布'
+  Draft: '团队内部', Published: '已发布'
 };
 
 function attentionButton(ctx, row, isTask) {
@@ -584,8 +594,8 @@ function attentionButton(ctx, row, isTask) {
     star.setAttribute('aria-pressed', String(pressed));
     star.setAttribute('aria-busy', String(Boolean(saving || (pending && !blocked))));
     star.title = unsupported ? '请先更新 GAS 并刷新数据' : blocked ? '关注未同步，请查看同步队列' :
-      saving || pending ? '关注设置待同步' : (pressed ? '取消' : '设置') + label +
-        (!isTask && row.Publish_Status === 'Draft' ? '（草稿不会自动发布）' : '');
+      saving || pending ? '关注设置待同步' : (pressed ? '取消' : '设置') + label + ' · 不发邮件' +
+        (!isTask && row.Publish_Status === 'Draft' ? '（团队内部草稿不会自动发布）' : '');
   }
   async function toggle() {
     if (star.disabled) return;
@@ -671,6 +681,7 @@ export function taskDetails(ctx, task) {
   resourcePanel.classList.toggle('is-empty', !resources.length);
   body.append(resourcePanel);
   const history = model.updates.filter(update => update.Task_ID === task.Task_ID);
+  taskGuide(ctx,task,summary,overview,history);
   const receiptsByUpdate = new Map();
   if (!ctx.readOnly && ctx.mode === 'gas') {
     for (const receipt of ctx.snapshot.notificationReceipts || []) {
@@ -724,10 +735,11 @@ export function taskDetails(ctx, task) {
     if (!ctx.readOnly) {
       const tools = el('div', '', 'update-actions');
       tools.append(
-        button('@ 同事', () => ctx.openMention(update)),
+        button('邮件通知', () => ctx.openMention(update)),
         button('编辑动态图片', () => ctx.openImage('Update', update)),
         button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
       );
+      pinButton(ctx,task,update,tools);
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);
       if (receipts?.length) tools.append(notificationBadge(receipts));

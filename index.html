@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="./styles/base.css">
   <link rel="stylesheet" href="./styles/views.css">
-  <link rel="stylesheet" href="./styles/workbench.css?v=dialogs1">
-  <script type="importmap">{"imports":{"./src/activity.js":"./src/activity.js?v=strip1","./src/views/recordsView.js?v=activity1":"./src/views/recordsView.js?v=invite1","./src/schema.js":"./src/schema.js?v=activity1","./src/forms.js":"./src/forms.js?v=dialogs1"}}</script>
-  <script type="module" src="./src/app.js?v=invite1"></script>
+  <link rel="stylesheet" href="./styles/workbench.css?v=guide1">
+  <script type="importmap">{"imports":{"./src/views/directoryView.js":"./src/views/directoryView.js?v=guide1","./src/views/notificationRulesView.js":"./src/views/notificationRulesView.js?v=guide1","./src/views/timelineView.js":"./src/views/timelineView.js?v=guide1","./src/workspace.js?v=activity1":"./src/workspace.js?v=guide1","./src/views/captureView.js":"./src/views/captureView.js?v=guide1","./src/activity.js":"./src/activity.js?v=guide1","./src/views/recordsView.js?v=activity1":"./src/views/recordsView.js?v=guide1","./src/schema.js":"./src/schema.js?v=activity1","./src/forms.js":"./src/forms.js?v=guide1"}}</script>
+  <script type="module" src="./src/app.js?v=guide1"></script>
   <style>
     body[data-team] :is(#open-project,[data-route="notifications"]),
     body[data-team="Viewer"] :is(.quick-link,#commands,[data-route]:not([data-route="records"])),
@@ -30,10 +30,11 @@
       <span class="nav-group micro-label">Control &amp; Schedule</span>
       <a href="#timeline" data-route="timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h16 M9 3v6 M15 9v6 M8 15v6"/></svg>项目时间轴</a>
       <span class="nav-group micro-label">Master Data</span>
-      <a href="#dri" data-route="dri"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2z"/></svg>DRI</a>
+      <a href="#dri" data-route="dri"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2z"/></svg>项目通讯录</a>
       <a href="#resources" data-route="resources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/></svg>资源库</a>
     </nav>
     <div id="identity" hidden></div>
+    <button id="guide-help" type="button">使用帮助</button>
     <button id="commands" type="button" aria-keyshortcuts="Control+k Meta+k">快捷命令</button>
 
   </aside>

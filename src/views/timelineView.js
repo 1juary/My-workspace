@@ -270,7 +270,7 @@ function ganttView(ctx, state) {
   }
 
   groupControls.append(el('span', '分组维度', 'gantt-control-label mono'),
-    choices('group', [['project', '按项目'], ['dri', '按 DRI'], ['category', '按分类']], '分组维度'),
+    choices('group', [['project', '按项目'], ['dri', '按负责人'], ['category', '按分类']], '分组维度'),
     choices('filter', [['', '全部任务'], ['open', '仅未完成'], ['overdue', '仅逾期']], '任务筛选'));
   zoomControls.append(el('span', '时间刻度', 'gantt-control-label mono'),
     choices('zoom', [['standard', '标准'], ['detail', '放大看细节']], '时间刻度'), jump);

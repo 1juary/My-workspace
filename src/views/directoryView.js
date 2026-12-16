@@ -103,15 +103,15 @@ export function renderDri(ctx) {
   const overview = el('div', '', 'directory-metrics');
   const affected = registered.filter(row => row.stats.warning).length;
   overview.append(
-    metric('启用中 DRI', contacts.length, '全部已登记并启用的个人、团队和外部联系人'),
-    metric('在册 · 有待办', registered.filter(row => row.stats.open).length, '当前项目范围内有待办的在册 DRI，含阻塞任务'),
-    metric('在册 · 逾期或阻塞', affected, '按在册 DRI 去重，同一任务可同时逾期和阻塞'),
-    metric('平均交付率', average, '有任务的在册 DRI 完成率均值，取消任务除外')
+    metric('启用中联系人', contacts.length, '全部已登记并启用的个人、团队和外部联系人'),
+    metric('在册 · 有待办', registered.filter(row => row.stats.open).length, '当前项目范围内有待办的在册负责人，含阻塞任务'),
+    metric('在册 · 逾期或阻塞', affected, '按在册负责人 去重，同一任务可同时逾期和阻塞'),
+    metric('平均交付率', average, '有任务的在册负责人 完成率均值，取消任务除外')
   );
   if (affected) overview.children[2].classList.add('directory-metric-risk');
 
   const toolbar = el('div', '', 'directory-toolbar');
-  const search = field('搜索 DRI', '', { type: 'search', value: state.query, placeholder: '姓名、组织、职能或邮箱' });
+  const search = field('搜索联系人', '', { type: 'search', value: state.query, placeholder: '姓名、组织、职能或邮箱' });
   search.wrapper.classList.add('directory-search');
   const entities = [...new Set([...entityTypes, ...loads.map(row => row.entity)])];
   if (!entities.includes(state.entity)) state.entity = '';
@@ -195,10 +195,10 @@ export function renderDri(ctx) {
     const rows = loads.filter(row => (!state.entity || row.entity === state.entity) && matches(row) &&
       (!query || [row.DRI_Name, row.Organization, row.Department_Role, row.Email_or_Contact, row.DRI_ID].some(value =>
         String(value || '').toLowerCase().includes(query))));
-    count.textContent = rows.length + ' / ' + loads.length + ' 个 DRI';
+    count.textContent = rows.length + ' / ' + loads.length + ' 位联系人';
     reset.disabled = !state.query && !state.entity && state.filter === '全部条件' && state.sort == null;
     if (!rows.length) {
-      results.replaceChildren(el('p', '没有匹配的 DRI，请调整条件或重置筛选。', 'empty'));
+      results.replaceChildren(el('p', '没有匹配的联系人，请调整条件或重置筛选。', 'empty'));
       return;
     }
     if (state.view === 'table') {
@@ -207,7 +207,7 @@ export function renderDri(ctx) {
       const value = values[state.sort];
       if (value) rows.sort((a, b) => (state.desc ? -1 : 1) * (state.sort >= 3 ?
         value(a) - value(b) : String(value(a) || '').localeCompare(String(value(b) || ''), 'zh-CN', { numeric: true })));
-      const matrix = table(['DRI', '主体类型', '组织 / 职能', '待办', '逾期', ...STATUS.map(key => STATUS_LABEL[key]), '联络'],
+      const matrix = table(['联系人', '主体类型', '组织 / 职能', '待办', '逾期', ...STATUS.map(key => STATUS_LABEL[key]), '联络'],
         rows.map(row => [button(row.DRI_Name || '未命名', () => viewPerson(row), 'text-button'), entityLabel(row),
           roleOf(row), row.stats.open, el('span', row.stats.overdue, row.stats.overdue ? 'dri-late' : ''),
           ...STATUS.map(key => el('span', row.counts[key] || 0, key === 'Blocked' && row.stats.blocked ? 'dri-blocked' : '')),
@@ -259,7 +259,7 @@ export function renderDri(ctx) {
 
   drawTabs();
   drawResults();
-  content.append(heading('DRI 负荷'), overview, toolbar, results);
+  content.append(heading('项目通讯录 · 任务负荷'), overview, toolbar, results);
   return { content };
 }
 

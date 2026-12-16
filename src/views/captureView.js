@@ -13,10 +13,8 @@ function prepareForm(form, kind) {
   form.querySelector('.dialog-actions').prepend(hint);
   function describe() {
     const draft = fields.Publish_Status?.value === 'Draft';
-    send.textContent = draft ? '保存草稿' : captions[kind];
-    hint.textContent = kind !== 'Update' ? '星号为必填项' : draft ?
-      '草稿不进入 BOSS 汇报' : fields.Boss_Attention.checked ?
-        '发布后列入重点动态' : '发布后列入汇报动态';
+    send.textContent = draft ? '保存团队记录' : captions[kind];
+    hint.textContent = kind !== 'Update' ? '星号为必填项' : draft ? '团队内部' : '发布';
   }
   const labels = { Fact: '客观事实', Impact: '影响评估', Next_Step: '下一步行动' };
   for (const control of form.querySelectorAll('.form-grid > .field > [name]')) {
@@ -58,7 +56,7 @@ export function renderCapture(ctx) {
         drafts.delete(kind);
         if (form === entry) {
           draw(kind);
-          form.querySelector('.capture-hint').textContent = ctx.mode === 'gas' ? '已加入同步队列，请查看顶栏状态' : '已保存到演示数据';
+          form.querySelector('.capture-hint').textContent = ctx.mode === 'gas' ? '已存本机，请在顶栏确认同步结果' : '已保存到演示数据';
         }
       } });
       const describe = prepareForm(entry, kind);

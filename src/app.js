@@ -1,5 +1,6 @@
 import { renderIdentity } from './avatars.js';
 import { memberMode, memberLogin, exitMember, teamManager } from './team.js?v=faces1';
+import { showHelp, displayValue } from './guide.js';
 import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
@@ -11,6 +12,7 @@ import { isArchived } from './schema.js';
 import { byQueueOrder, createQueue, enqueue, openStore } from './store.js';
 import { createWorkspace } from './workspace.js?v=activity1';
 
+document.getElementById('guide-help').onclick=showHelp;
 const toolbarToggle = document.getElementById('toolbar-toggle');
 if (toolbarToggle) {
   const closeActions = () => toolbarToggle.setAttribute('aria-expanded', 'false');
@@ -98,7 +100,7 @@ function renderSync(current) {
   if (!navigator.onLine) problems.push('离线');
   else if (current.error) problems.push(current.live ? '缓存失败' : '同步失败');
   if (current.queueError || (current.queueChecked && !current.queue)) problems.push('队列不可用');
-  if (pending.some(isConflict)) problems.push('版本冲突');
+  if (pending.some(isConflict)) problems.push('同事已修改，请核对');
   if (pending.some(r => !isConflict(r) && (r.state === 'blocked' || r.error))) problems.push('提交失败');
   const waiting = pending.length ? pending.length + ' 笔待提交' : '';
   const detail = [current.live && navigator.onLine ? '已连接 GAS' : 'GAS 连接待确认',
@@ -222,13 +224,15 @@ async function reviewQueueRecord(current, record) {
   const { payload, action } = record;
   const conflict = isConflict(record);
   const eligible = record.state === 'blocked' && conflict && payload.Task_ID &&
-    ['updateTask', 'createUpdate'].includes(action);
+    ['updateTask', 'createUpdate','editUpdate'].includes(action);
   const dialog = node('dialog', '');
   const form = node('form', '', 'view-stack');
   form.append(node('h2', '待提交内容'), node('p', [actionNames[action], payload.Task_ID, record.error].filter(Boolean).join(' · ')));
   const preview = { ...payload };
   if (preview.imageBase64) preview.imageBase64 = '已保留待上传的图片';
-  form.append(node('pre', JSON.stringify(preview, null, 2), 'queue-payload'));
+  const raw=node('details','');
+  raw.append(node('summary','查看提交明细'),node('pre', JSON.stringify(preview, null, 2), 'queue-payload'));
+  form.append(raw);
   const download = node('button', '下载本地记录');
   download.type = 'button';
   download.onclick = () => {
@@ -257,14 +261,16 @@ async function reviewQueueRecord(current, record) {
   try {
     const fresh = await current.api.bootstrap();
     if (!dialog.open || session !== current) return;
-    const task = fresh.data.Task_Master.find(item => item.Task_ID === payload.Task_ID && !isArchived(item));
+    const editing=action==='editUpdate';
+    const task = editing ? fresh.data.Update_Log.find(u=>u.Update_ID===payload.Update_ID&&u.Task_ID===payload.Task_ID&&u.Publish_Status!=='Archived') : fresh.data.Task_Master.find(item => item.Task_ID === payload.Task_ID && !isArchived(item));
     if (!task || (action === 'createUpdate' && task.Project_ID !== payload.Project_ID) ||
         (payload.baseTask && task.Project_ID !== payload.baseTask.Project_ID)) {
       note.textContent = '任务已归档、删除或转移项目。请先下载记录，再核对任务归属。';
       return;
     }
-    note.textContent = '勾选要采用的本地值，其余字段沿用 Sheet 当前值。';
-    const choices = Object.entries(taskReviewFields).flatMap(([key, label]) => {
+    note.textContent = '同事已修改。勾选要采用的本地值，其余保留团队当前值。';
+    const reviewFields=editing?{Update_Date:'日期',Update_Type:'动态类型',Publish_Status:'发布范围',Fact:'客观事实',Impact:'影响评估',Next_Step:'下一步行动',Boss_Attention:'BOSS 关注'}:taskReviewFields;
+    const choices = Object.entries(reviewFields).flatMap(([key, label]) => {
       const isUpdateField = key.endsWith('_After_Update');
       if ((action === 'createUpdate') !== isUpdateField || !Object.hasOwn(payload, key)) return [];
       const taskKey = key.replace('_After_Update', '');
@@ -273,9 +279,15 @@ async function reviewQueueRecord(current, record) {
       const checkbox = node('input', '');
       checkbox.type = 'checkbox';
       const row = node('label', '', 'queue-review-field');
-      const original = payload.baseTask?.[taskKey] ?? '未记录';
-      row.append(checkbox, node('span', label + ' · 编辑前 ' + (original === '' ? '空' : original) +
-        ' · Sheet ' + (currentValue === '' ? '空' : currentValue) + ' · 本地 ' + (payload[key] === '' ? '空' : payload[key])));
+      const original = (editing?payload.baseUpdate:payload.baseTask)?.[taskKey] ?? '未记录';
+      const diff=node('div','','field-diff');
+      diff.append(node('strong',label));
+      for(const [name,value] of [['编辑前',original],['团队当前',currentValue],['我的修改',payload[key]]]){
+        const cell=node('div','');
+        cell.append(node('small',name),node('span',displayValue(taskKey,value)));
+        diff.append(cell);
+      }
+      row.append(checkbox,diff);
       controls.append(row);
       return [{ key, checkbox }];
     });
@@ -293,13 +305,19 @@ async function reviewQueueRecord(current, record) {
       const selected = choices.filter(({ checkbox }) => checkbox.checked).map(({ key }) => key);
       const next = { ...payload, expectedVersion: Number(task.Record_Version || 0),
         expectedRevision: fresh.taskRevisions[task.Task_ID] };
-      delete next.baseTask;
-      for (const key of Object.keys(taskReviewFields)) {
+      if(editing) {
+        delete next.expectedVersion;
+        delete next.expectedRevision;
+        next.baseUpdate=Object.fromEntries(selected.map(k=>[k,task[k]??'']));
+      }else{
+        next.baseTask=Object.fromEntries(['Project_ID','Completion_Date',...Object.keys(taskReviewFields)].map(k=>[k,task[k]??'']));
+      }
+      for (const key of Object.keys(reviewFields)) {
         if (action === 'createUpdate' && key === 'Boss_Attention') continue;
         if (!selected.includes(key)) delete next[key];
       }
       if (action === 'updateTask' && !media.checked) mediaKeys.forEach(key => delete next[key]);
-      if (action === 'updateTask' && !selected.length && !media.checked) {
+      if ((action === 'updateTask'||editing) && !selected.length && !media.checked) {
         note.textContent = '请勾选要提交的内容。若全部保留 Sheet 当前值，可关闭后清除这条本地记录。';
         return;
       }
@@ -339,7 +357,7 @@ async function submitAction(action, payload) {
   try {
     await enqueue(current.store, current.key, action, payload);
     if (session !== current) return;
-    notify('已加入同步队列');
+    notify('已保存在本机，等待同步');
     try { await readQueue(current); }
     catch { notify('已保存本地请求，暂时无法刷新队列'); }
     finally { void flush(current); }
@@ -414,11 +432,12 @@ async function flush(current = session) {
     if (completed && session === current) {
       await current.refreshing;
       await refresh(current);
+      if(session===current && current.live && !current.records.length)notify('已同步至工作台');
     }
   } catch {
     current.queueError = true;
     if (session === current) renderSync(current);
-    if (session === current) notify('同步队列暂时不可用，已保存的本地记录可在刷新后重试');
+    if (session === current) notify('同步暂不可用，记录保留在本机，刷新后可重试');
   } finally {
     if (completed) {
       current.reconciling--;

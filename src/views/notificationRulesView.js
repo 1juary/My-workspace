@@ -7,7 +7,7 @@ export function renderNotificationRules(ctx) {
   const status = el('p', '', 'rule-status muted');
   status.setAttribute('role', 'status');
   const editor = el('div');
-  root.append(heading('通知规则'), el('p', '设置 @ 同事时预填的收件人。保存规则不会发送邮件。', 'muted'), status, editor);
+  root.append(heading('通知规则'), el('p', '设置邮件通知时预填的收件人。保存规则不会发送邮件。', 'muted'), status, editor);
   if (ctx.mode !== 'gas' || !call || !model.allProjects.length) {
     status.textContent = ctx.mode !== 'gas' ? '连接 GAS 后可管理通知规则。' : '请先创建项目。';
     return { content: root };
@@ -82,7 +82,7 @@ export function renderNotificationRules(ctx) {
       submit.disabled = !enabled && !own?.active;
       notes.input.disabled = submit.disabled;
       warning.textContent = missing ? '部分联系人已停用、邮箱无效或重复，请核对名单。' :
-        enabled && !people.length ? '暂无可用邮箱，请先在 DRI 中补充联系人邮箱。' : '';
+        enabled && !people.length ? '暂无可用邮箱，请先在项目通讯录中补充联系人邮箱。' : '';
     }
     active.input.addEventListener('change', () => {
       if (!active.input.checked) draft = { toIds: roster.ids('to'), ccIds: roster.ids('cc') };

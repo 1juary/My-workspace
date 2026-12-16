@@ -1,11 +1,33 @@
 import { avatar } from './avatars.js';
 import { button, el } from './ui.js';
 
+function messageFields(form) {
+  const group=el('div','','remind-message');
+  const purpose=el('select'), note=el('input');
+  purpose.name='remindPurpose';
+  purpose.setAttribute('aria-label','提醒目的');
+  for(const label of ['知会','请确认','请处理','请反馈']) purpose.add(new Option(label,label));
+  Object.assign(note,{name:'remindNote',maxLength:300,placeholder:'补充留言（仅被提醒人可见，选填）'});
+  note.setAttribute('aria-label','提醒留言');
+  group.append(purpose,note);
+  group.hidden=true;
+  const sync=()=>{group.hidden=!form.querySelector('[name=remindIds]:checked');};
+  form.addEventListener('change',sync);
+  form.addEventListener('reset',()=>{group.hidden=true;});
+  return {group,sync};
+}
+export function reminderData(data) {
+  if(!data.has('remindIds'))return {};
+  return {remindIds:data.getAll('remindIds'),...(data.has('remindPurpose')?
+    {remindPurpose:data.get('remindPurpose'),remindNote:data.get('remindNote').trim()}: {})};
+}
+
 export function picker(form, activity, project, task) {
   if (!activity?.people.length) return;
   const box = el('details','','pm-picker');
   box.open=true;
   form.append(box);
+  const message=activity.guide?messageFields(form):null;
   function draw() {
     const summary = el('summary','重点提醒 · 可多选');
     const chosen = new Set(new FormData(form).getAll('remindIds'));
@@ -26,6 +48,7 @@ export function picker(form, activity, project, task) {
       box.append(label);
     }
     count();
+    if(message){box.append(message.group);message.sync();}
     box.append(el('small',box.childElementCount===1?'当前没有可提醒的成员':'仅站内提醒，对方点击头像后确认已阅。'));
   }
   form.addEventListener('change', e=>{
@@ -52,7 +75,7 @@ export function addInvite(parent,ctx,task,update) {
   }
   const invite=button('提醒',()=>toggle(!panel || panel.inert),'pm-invite');
   invite.setAttribute('aria-expanded','false');
-  invite.title=update?'提醒同事查看这条动态':'提醒同事查看这项任务';
+  invite.title=update?'站内提醒查看动态，不发邮件':'站内提醒查看任务，不改变负责人';
   invite.setAttribute('aria-label',invite.title);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24');
@@ -78,18 +101,20 @@ function remind(ctx,task,update,close) {
   people.setAttribute('aria-label','重点提醒，可多选');
   people.append(...options.querySelectorAll('label'));
   if (!people.childElementCount) people.append(options.querySelector('small'));
+  const message=options.querySelector('.remind-message');
   options.replaceWith(people);
   const error=el('p','','error');
   error.setAttribute('role','alert');
   let requestId=crypto.randomUUID();
   const send = button('发送提醒',async()=>{
-    const remindIds=new FormData(form).getAll('remindIds');
+    const data=new FormData(form);
+    const remindIds=data.getAll('remindIds');
     if (send.disabled || !remindIds.length) return;
     send.disabled=true;
-    const inputs=form.querySelectorAll("input");
+    const inputs=form.querySelectorAll("input,select");
     inputs.forEach(input=>input.disabled=true);
     try {
-      await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,...(update ? {Update_ID:update.Update_ID} : {}),remindIds},requestId);
+      await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,...(update ? {Update_ID:update.Update_ID} : {}),...reminderData(data)},requestId);
       form.reset();
       requestId=crypto.randomUUID();
       inputs.forEach(input=>input.disabled=false);
@@ -101,7 +126,9 @@ function remind(ctx,task,update,close) {
   send.classList.add('primary');
   send.disabled=true;
   form.addEventListener('change',()=>{requestId=crypto.randomUUID();send.disabled=!form.querySelector(':checked');});
+  form.addEventListener('input',()=>{requestId=crypto.randomUUID();});
   form.append(send,error);
+  if(message)form.append(message);
   clip.append(form);
   return panel;
 }
@@ -109,7 +136,7 @@ function remind(ctx,task,update,close) {
 function face(ctx,e,onClick) {
   const b = button('',onClick,'pm-face'+(e.priority?' gold':''));
   b.append(avatar(e.actor));
-  b.title = e.actor.name+' · '+e.label+' · '+new Date(e.at).toLocaleString()+
+  b.title = e.actor.name+' · '+(e.purpose||e.label)+' · '+new Date(e.at).toLocaleString()+
     (e.priority?' · 点击头像确认已阅':' · 查看变更');
   b.setAttribute('aria-label',b.title);
   return b;
@@ -152,11 +179,11 @@ export function markers(parent,ctx,task,update='') {
       row.append(confirmFace(ctx,e));
     }
     row.append(e.actor.name+' · '+e.label+' · '+new Date(e.at).toLocaleString()+
-      (e.priority?' · 点击头像确认已阅':''));
+      (e.priority?(e.note?' · '+e.note:'')+' · 点击头像确认已阅':''));
     parent.append(row);
   }
   for (const e of a.sent.filter(matches)) {
-    parent.append(el('small','重点提醒 '+new Date(e.at).toLocaleString()+' · '+
+    parent.append(el('small',(e.purpose||'重点提醒')+' '+(e.note?e.note+' · ':'')+new Date(e.at).toLocaleString()+' · '+
       e.receipts.map(r=>r.name+(r.at?' 已阅 '+new Date(r.at).toLocaleString():' 待确认')).join(' / '),'pm-receipt'));
   }
 }

@@ -1,4 +1,5 @@
-import { picker } from './activity.js';
+import { explainSave, personalNote, progressGuide, similarHint } from './guide.js';
+import { picker, reminderData } from './activity.js';
 import { fileMark } from './resourceIcons.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
 import { imagePicker, imagePreview } from './attachments.js';
@@ -81,7 +82,7 @@ export function updateEditor(update, submit, activity) {
   const controls = [
     field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
     field('动态类型', 'Update_Type', { choices: updateOptions, value: update.Update_Type }),
-    field('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: update.Publish_Status }),
+    field('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: update.Publish_Status }),
     field('客观事实', 'Fact', { type: 'textarea', value: update.Fact || '', required: true, maxLength: 10000 }),
     field('影响评估', 'Impact', { type: 'textarea', value: update.Impact || '', maxLength: 10000 }),
     field('下一步行动', 'Next_Step', { type: 'textarea', value: update.Next_Step || '', maxLength: 10000 }),
@@ -104,13 +105,14 @@ export function updateEditor(update, submit, activity) {
       changes[name] = value;
       baseUpdate[name] = update[name] ?? '';
     }
-    if(data.has('remindIds')) changes.remindIds=data.getAll('remindIds');
+    Object.assign(changes,reminderData(data));
     if (Object.keys(changes).length) {
       await submit('editUpdate', { Update_ID: update.Update_ID, Task_ID: update.Task_ID, baseUpdate, ...changes });
     } else {
       await submit();
     }
   });
+  explainSave(form);
   return form;
 }
 
@@ -158,7 +160,7 @@ export function captureForm(ctx, kind, options = {}) {
     if (legacy) choices.push([category, category + '（历史分类）']);
     const categorySelect = add('分类', 'Category', { choices, value: category, required: true });
     if (legacy) categorySelect.selectedOptions[0].disabled = true;
-    const dri = add('DRI', 'DRI', { value: task?.DRI || '', maxLength: 1000 });
+    const dri = add('负责人', 'DRI', { value: task?.DRI || '', maxLength: 1000 });
     const list = el('datalist');
     list.id = 'dri-options-' + crypto.randomUUID();
     for (const person of model.people) {
@@ -168,7 +170,7 @@ export function captureForm(ctx, kind, options = {}) {
     }
     form.append(list);
     dri.setAttribute('list', list.id);
-    add('协作者', 'Collaborators', { value: task?.Collaborators || '', maxLength: 1000 });
+    add('协作人员', 'Collaborators', { value: task?.Collaborators || '', maxLength: 1000 });
     add('优先级', 'Priority', { choices: localized(priorities), value: task?.Priority || 'Medium' });
     add('开始日期', 'Start_Date', { type: 'date', value: task?.Start_Date || '' });
     add('截止日期', 'Due_Date', { type: 'date', value: task?.Due_Date || '' });
@@ -190,7 +192,7 @@ export function captureForm(ctx, kind, options = {}) {
     add('下一步行动', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
     status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
     progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
-    add('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: 'Draft' });
+    add('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: 'Draft' });
     add('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox' });
   }
   function setTaskChoices() {
@@ -205,6 +207,7 @@ export function captureForm(ctx, kind, options = {}) {
   function resetUpdateProgress() {
     const linked = model.allTasks.get(taskSelect.value);
     startingProgress = linked ? String(percent(linked.Progress)) : '';
+    progress.dataset.start=startingProgress;
     progress.value = status.value === 'Done' ? '100' : startingProgress;
     progress.dispatchEvent(new Event('input'));
   }
@@ -267,7 +270,9 @@ export function captureForm(ctx, kind, options = {}) {
     });
   }
   const resources = resourceFields(kind);
-  form.append(fields);
+  const intro=kind==='Update'?'记录已有事项的进展、问题或结论。未选任务时，记录归属项目。':
+    kind==='Task'?(editing?'修改任务分工与计划。过程进展请用「追加动态」。':'为需要持续跟踪的事项指定负责人和完成目标。'):'为一组相关任务建立项目。';
+  form.append(el('small',intro,'form-intro'),fields);
   if(taskSelect) picker(form,snapshot.activity,()=>project.value,()=>taskSelect.value);
   if (image) form.append(image.zone);
   const extras = el('details', '', 'optional-fields');
@@ -288,7 +293,7 @@ export function captureForm(ctx, kind, options = {}) {
     if (project) payload.Project_ID = project.value;
     if (kind === 'Update') {
       payload.Task_ID = taskSelect.value;
-      if(data.has('remindIds')) payload.remindIds=data.getAll('remindIds');
+      Object.assign(payload,reminderData(data));
       if (status.value !== 'Done' && payload.Progress_After_Update !== '' &&
           startingProgress !== '' && Number(payload.Progress_After_Update) === Number(startingProgress)) {
         delete payload.Progress_After_Update;
@@ -342,6 +347,12 @@ export function captureForm(ctx, kind, options = {}) {
     await submit(editing ? 'updateTask' : schemaName[kind], payload);
     onSaved();
   });
+  if(kind==='Task'&&!editing) similarHint(form,ctx);
+  if(kind!=='Project') progressGuide(form,ctx);
+  if(kind==='Update'){
+    if(!risk?.flow) personalNote(form,ctx);
+    explainSave(form);
+  }
   return form;
 }
 
