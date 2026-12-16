@@ -1,5 +1,5 @@
 import { avatar } from './avatars.js';
-import { button, dialog, el } from './ui.js';
+import { button, el } from './ui.js';
 
 export function picker(form, activity, project, task) {
   if (!activity?.people.length) return;
@@ -37,7 +37,21 @@ export function picker(form, activity, project, task) {
 
 export function addInvite(parent,ctx,task,update) {
   if(ctx.readOnly || !ctx.activityCall || !ctx.snapshot?.activity?.people.length) return;
-  const invite=button('提醒',()=>remind(ctx,task,update),'pm-invite');
+  let panel;
+  function toggle(open) {
+    if (!panel) {
+      panel=remind(ctx,task,update,()=>toggle(false));
+      panel.id='invite-'+crypto.randomUUID();
+      invite.setAttribute('aria-controls',panel.id);
+      (update ? parent.closest('.update-entry-header') : parent).after(panel);
+      panel.getBoundingClientRect();
+    }
+    panel.inert=!open;
+    panel.classList.toggle('is-open',open);
+    invite.setAttribute('aria-expanded',String(open));
+  }
+  const invite=button('提醒',()=>toggle(!panel || panel.inert),'pm-invite');
+  invite.setAttribute('aria-expanded','false');
   invite.title=update?'提醒同事查看这条动态':'提醒同事查看这项任务';
   invite.setAttribute('aria-label',invite.title);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -50,13 +64,21 @@ export function addInvite(parent,ctx,task,update) {
   parent.append(invite);
 }
 
-function remind(ctx,task,update) {
+function remind(ctx,task,update,close) {
+  const panel=el('div','','pm-strip');
+  const clip=el('div');
+  panel.append(clip);
   const form = el('form');
   const status = el('input');
   Object.assign(status,{type:'hidden',name:'Publish_Status',value:update?.Publish_Status || 'Published'});
   form.append(status);
-  form.append(el('p',update?.Fact || task.Task_Name,'pm-subject'));
-  picker(form,ctx.snapshot.activity,()=>task.Project_ID,()=>task.Task_ID);
+  const options=picker(form,ctx.snapshot.activity,()=>task.Project_ID,()=>task.Task_ID);
+  const people=el('div','','pm-people');
+  people.setAttribute('role','group');
+  people.setAttribute('aria-label','重点提醒，可多选');
+  people.append(...options.querySelectorAll('label'));
+  if (!people.childElementCount) people.append(options.querySelector('small'));
+  options.replaceWith(people);
   const error=el('p','','error');
   error.setAttribute('role','alert');
   let requestId=crypto.randomUUID();
@@ -68,15 +90,20 @@ function remind(ctx,task,update) {
     inputs.forEach(input=>input.disabled=true);
     try {
       await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,...(update ? {Update_ID:update.Update_ID} : {}),remindIds},requestId);
-      shell.close();
+      form.reset();
+      requestId=crypto.randomUUID();
+      inputs.forEach(input=>input.disabled=false);
+      error.textContent='';
+      close();
       ctx.notify('已提醒 '+remindIds.length+' 位同事');
     } catch(e) { error.textContent=e.message;inputs.forEach(input=>input.disabled=false);send.disabled=false; }
   });
   send.classList.add('primary');
   send.disabled=true;
   form.addEventListener('change',()=>{requestId=crypto.randomUUID();send.disabled=!form.querySelector(':checked');});
-  form.append(error,send);
-  const shell = dialog(update?'提醒同事查看动态':'提醒同事查看任务',form,'pm-invite-dialog');
+  form.append(send,error);
+  clip.append(form);
+  return panel;
 }
 
 function face(ctx,e,onClick) {

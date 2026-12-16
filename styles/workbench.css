@@ -2260,9 +2260,19 @@ button.pm-filter {font-size:12px;padding:2px 6px;min-height:22px;margin-left:5px
 }
 .task-details button.pm-invite:is(:hover,:focus-visible){color:#603c0f;background:#ffefcd;border-color:#cda868}
 .pm-invite svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-dialog.pm-invite-dialog{width:min(420px,92vw)}
-.pm-subject{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;color:#535d64}
-.pm-invite-dialog .primary{width:100%}
+.pm-strip {display:grid;grid-template-rows:0fr;opacity:0;grid-column:1/-1;transition:grid-template-rows .28s ease,opacity .22s ease}
+.pm-strip.is-open {grid-template-rows:1fr;opacity:1}
+.pm-strip>div {min-height:0;overflow:hidden}
+.pm-strip form {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;padding:6px 8px;border-radius:8px;background:#faf6eb;border:1px solid #ebe1cc}
+.pm-strip .pm-people {display:flex;align-items:center;flex-wrap:wrap;gap:5px;flex:1 1 150px;min-width:0}
+.pm-strip label {display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;max-width:100%;overflow-wrap:anywhere;padding:3px 8px;border:1px solid #ddd8ca;border-radius:18px;background:white}
+.pm-strip input[type=checkbox] {width:13px;height:13px;min-height:0;margin:0;accent-color:#8c611d;flex:none}
+.pm-strip .pixel-face {width:24px;height:24px;flex:none}
+.pm-strip label:has(:checked),.task-details .pm-invite[aria-expanded=true] {background:#ffedbc;border-color:#cba458}
+.pm-strip .primary {font-size:12px;padding:5px 9px;white-space:nowrap;margin-left:auto}
+.pm-strip .error {flex-basis:100%}
+.pm-strip .error:empty {display:none}
+@media(prefers-reduced-motion:reduce){.pm-strip{transition:none}}
 .pm-picker label{padding:5px 9px;border:1px solid #e3dfd7;border-radius:18px;margin:6px 4px 6px 0;overflow-wrap:anywhere}
 .pm-picker label:has(:checked){background:#fff5d6;border-color:#cda868}
 @media(max-width:600px){.task-details button.pm-invite{min-height:38px}}
