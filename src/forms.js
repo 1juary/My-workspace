@@ -192,7 +192,7 @@ export function captureForm(ctx, kind, options = {}) {
     add('下一步行动', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
     status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
     progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
-    add('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: 'Draft' });
+    add('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: 'Published' });
     add('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox' });
   }
   function setTaskChoices() {
@@ -237,7 +237,7 @@ export function captureForm(ctx, kind, options = {}) {
     slider.type = 'range';
     slider.min = '0';
     slider.max = '100';
-    slider.step = 'any';
+    slider.step = '1';
     slider.setAttribute('aria-label', '调整进度百分比');
     const sync = () => { slider.value = progress.value || '0'; slider.disabled = progress.readOnly; };
     progress.addEventListener('input', sync);
