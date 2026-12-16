@@ -1,3 +1,4 @@
+import {exceptionPanel} from '../schedule.js';
 import { STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, watchedTasks, yes } from '../model.js';
 import { METRICS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
 import { shareUrl } from '../share.js';
@@ -310,7 +311,7 @@ export function renderBoss(ctx) {
   actions.querySelector('.actions').prepend(el('span', '汇报日期 ' + report.day, 'boss-date muted'));
   content.append(actions,
     executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveProjects(report, projectScores(model), ctx),
-    ...watchPanels(report, ctx), executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
+    ...exceptionPanel(ctx,report.day), ...watchPanels(report, ctx), executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
   const expanded = ctx.state.bossExpanded ||= {};
   for (const [key, section] of [['status', statusPanel], ['updates', updates], ['rest', content.querySelector('.boss-rest')]]) {
     if (!section) continue;

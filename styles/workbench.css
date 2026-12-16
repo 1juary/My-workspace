@@ -2414,3 +2414,59 @@ dialog:not(.task-drawer,.lightbox,.mail-modal) .view-stack {grid-template-column
 .project-hits p{white-space:pre-wrap}
 .project-hits mark{background:#ffe6a0}
 
+
+/* Keep the writing surface independent of the full capture page. */
+.inline-update{container-type:inline-size}
+.inline-update .compact-update{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.compact-update [hidden],.compact-update .error:empty,.compact-update .compact-panels:not(:has(>:not([hidden]))){display:none!important}
+.compact-update .field{margin:0;font-size:12px;font-weight:500;gap:4px;color:var(--ink-secondary)}
+.compact-update .field :is(select,input,textarea){font-size:14px;font-weight:400;color:var(--ink-primary);background:var(--bg-elevated);border-radius:6px;max-width:100%}
+.compact-update .field textarea{min-height:4.6rem;line-height:1.65;padding:.6rem .7rem}
+.compact-update>.field:has([name=Fact]){color:var(--ink-primary);font-weight:600}
+.compact-update .field [name=Fact]{min-height:6.3rem;max-height:34vh;border-color:var(--border-strong)}
+.compact-meta,.compact-status,.compact-secondary{display:grid;grid-template-columns:1fr 1.45fr 1.1fr;gap:10px;align-items:center}
+.compact-meta select,.compact-meta input,.compact-status select,.compact-status input{padding:5px 6px;min-height:32px}
+.compact-status{grid-template-columns:minmax(108px,1fr) minmax(0,1.6fr)}
+.compact-status .field:has(input[type=range]){grid-template-columns:1fr 68px}
+.compact-status input[type=range]{grid-area:2/1;padding:0;margin:0;accent-color:var(--sage)}
+.compact-status input[type=number]{grid-area:2/2;text-align:center}
+.compact-options,.compact-update .personal-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.compact-update .compact-toggle{font-size:12px;color:var(--ink-secondary);border:1px solid var(--border-hairline);background:transparent;border-radius:14px;min-height:28px;padding:3px 9px}
+.compact-toggle::before{content:"＋ ";color:var(--ink-muted)}
+.compact-toggle[aria-expanded=true]::before{content:"− "}
+.compact-update .compact-toggle[aria-expanded=true]{background:var(--sage-soft);color:var(--sage)}
+.compact-panels{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.compact-panels :is(.drop-zone,.resource-fields,.optional-fields){margin:0}
+.compact-panels .drop-zone>p:first-child{font-size:11px;overflow-wrap:anywhere}
+.compact-panels .resource-fields{grid-template-columns:minmax(0,1fr);gap:8px}
+.compact-secondary{grid-template-columns:auto minmax(0,1fr)}
+.compact-secondary .progress-guide{margin:0;justify-self:end}
+.compact-secondary:has(details[open]){grid-template-columns:1fr}
+.compact-secondary .field{display:flex;align-items:center;gap:6px}
+.compact-secondary .field input{order:-1;margin:0}
+.compact-update .personal-note{margin:0;color:var(--ink-muted)}
+.compact-update .pm-picker{border-top:1px dashed var(--border-hairline);padding:8px 0 0}
+.compact-update .pm-picker summary{font-size:12px;color:var(--ink-secondary)}
+.compact-update .pm-picker small{display:none}
+.compact-update .pm-picker:not(:has(label)) small{display:block}
+.compact-update .dialog-actions{margin:0;position:sticky;bottom:0;background:var(--bg-elevated);border-top:1px solid var(--border-hairline);padding:9px 0;gap:7px;z-index:2}
+.compact-update .save-impact{flex:1 1 140px;font-size:11px}
+.compact-update .dialog-actions button{font-size:13px;min-height:34px;padding:5px 10px}
+@container (max-width:370px){
+  .compact-meta{grid-template-columns:1fr 1fr}
+  .compact-meta>.field:nth-child(2){grid-column:1/-1;grid-row:2}
+  .compact-status{grid-template-columns:minmax(0,1fr)}
+  .compact-update .save-impact{flex-basis:100%}
+}
+
+
+.schedule-reason{grid-column:1/-1}
+.schedule-reason[hidden]{display:none!important}
+.schedule-history{border-top:1px dashed var(--line);padding-top:10px;font-size:12px;overflow-wrap:anywhere}
+.schedule-history p{margin:.45rem 0;color:var(--ink-secondary)}
+.schedule-alerts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;border-top:1px solid var(--border-hairline);padding:9px 0;overflow-wrap:anywhere}
+.schedule-alerts>small{display:block;color:var(--ink-muted);padding-bottom:.7rem}
+.schedule-alerts>div button{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.schedule-alerts>div span{font-size:12px;color:var(--amber)}
+@media(max-width:700px){.schedule-alerts>div{grid-template-columns:minmax(0,1fr)}}
+

@@ -1,3 +1,4 @@
+import {scheduleReason} from './schedule.js';
 import { explainSave, personalNote, progressGuide, similarHint } from './guide.js';
 import { picker, reminderData } from './activity.js';
 import { fileMark } from './resourceIcons.js';
@@ -278,6 +279,8 @@ export function captureForm(ctx, kind, options = {}) {
   const extras = el('details', '', 'optional-fields');
   extras.append(el('summary', '附加报告和目录链接（可选）'), resources.group);
   form.append(extras);
+  const trackDates=editing && task?.Due_Date && snapshot.activity?.guide?.plans;
+  if(trackDates)scheduleReason(form,task);
   const initialValues = editing ? new FormData(form) : null;
   submitForm(form, '保存', async data => {
     const payload = {};
@@ -325,6 +328,11 @@ export function captureForm(ctx, kind, options = {}) {
           name === 'Progress' ? Number(before) / 100 : before?.trim();
         if (payload[name] === normalized) delete payload[name];
       }
+    }
+    if(trackDates && payload.Due_Date!==undefined){
+      const reason=String(data.get('Schedule_Reason')||'').trim();
+      if((!payload.Due_Date||payload.Due_Date>task.Due_Date)&&!reason)throw new Error('请填写截止日期调整原因');
+      if(reason)payload.Schedule_Reason=reason;
     }
     const linked = editing ? task : model.allTasks.get(payload.Task_ID);
     if (linked && (editing || payload.Status_After_Update || payload.Progress_After_Update !== undefined)) {

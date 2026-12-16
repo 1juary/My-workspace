@@ -1,3 +1,4 @@
+import {compactUpdate} from './compact.js';
 import {locate} from './guide.js';
 import { observe } from './activity.js';
 import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
@@ -308,7 +309,9 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     });
     const accept = editor.shell.acceptImage;
     editor.shell.acceptImage = file => { editor.dirty = true; return form.acceptImage(file); };
-    host.replaceChildren(form, button('取消编辑', () => {
+    compactUpdate(form);
+    host.replaceChildren(form);
+    form.querySelector('[type=submit]').before(button('取消编辑', () => {
       if (editor.dirty && !window.confirm('放弃尚未保存的动态？')) return;
       editor.dirty = false;
       editor.shell.acceptImage = accept;
@@ -396,7 +399,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const { model } = ctx;
     const id = task.Task_ID;
     const history = model.updates.filter(u => u.Task_ID === id);
-    return JSON.stringify([task, ctx.snapshot.activity?.guide?.pins.find(x=>x.task===id),ctx.snapshot.activity?.guide?.waits.find(x=>x.task===id),ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
+    return JSON.stringify([task, ctx.snapshot.activity?.guide?.plans?.find(p=>p.task===id),ctx.snapshot.activity?.guide?.pins.find(x=>x.task===id),ctx.snapshot.activity?.guide?.waits.find(x=>x.task===id),ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
       model.related('Task', id), history.map(u => [u, model.related('Update', u.Update_ID)]),
       ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
   }

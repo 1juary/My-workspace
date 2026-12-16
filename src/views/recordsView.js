@@ -1,3 +1,4 @@
+import {scheduleHistory} from '../schedule.js';
 import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
 import { withFace, markers, addInvite } from '../activity.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
@@ -662,6 +663,7 @@ export function taskDetails(ctx, task) {
     if (value) info.append(el('dt', label), el('dd', value));
   }
   more.append(el('summary', '更多信息'), info);
+  scheduleHistory(more,task,ctx.snapshot?.activity?.guide?.plans?.find(p=>p.task===task.Task_ID));
   markers(overview,ctx,task);
   overview.append(summary, ...(!ctx.readOnly ? [actions] : []), more);
   body.append(overview, ...(!ctx.readOnly ? [editor] : []));
