@@ -99,13 +99,14 @@ function renderSync(current) {
   const problems = [];
   if (!navigator.onLine) problems.push('离线');
   else if (current.error) problems.push(current.live ? '缓存失败' : '同步失败');
-  if (current.queueError || (current.queueChecked && !current.queue)) problems.push('队列不可用');
+  if (current.queueError || (current.queueChecked && !current.queue)) problems.push('本机存储不可用');
   if (pending.some(isConflict)) problems.push('同事已修改，请核对');
   if (pending.some(r => !isConflict(r) && (r.state === 'blocked' || r.error))) problems.push('提交失败');
   const waiting = pending.length ? pending.length + ' 笔待提交' : '';
   const detail = [current.live && navigator.onLine ? '已连接 GAS' : 'GAS 连接待确认',
     current.savedAt && '数据时间 ' + localTime(current.savedAt),
     current.error, ...new Set(pending.map(r => r.error).filter(Boolean)),
+    current.queueChecked && !current.queue && '无法保存任务和动态。请允许本站使用浏览器存储，复制未提交的文字后再刷新。',
     waiting && '请查看同步队列'].filter(Boolean);
   let kind, label;
   if (!current.config) {
@@ -351,7 +352,7 @@ async function submitAction(action, payload) {
     notify('已保存到演示数据');
     return;
   }
-  if (!current.queue) throw new Error('本地写入队列尚不可用');
+  if (!current.queue) throw new Error('未保存。请允许本站使用浏览器存储，复制未提交的文字后再刷新。');
   current.saving = (current.saving || 0) + 1;
   renderSync(current);
   try {
