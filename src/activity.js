@@ -167,31 +167,81 @@ export function withFace(ctx,task,link) {
   return wrap;
 }
 
+function stamp(at){
+  const d=new Date(at);
+  return d.toLocaleString('zh-CN',{...(d.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'}),
+    month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+}
+
+function reminderRow(ctx,e){
+  const sent=!!e.receipts;
+  const row=el('div','',sent?'pm-receipt':'pm-marker gold');
+  row.dataset.eventId=e.id;
+  if(!sent)row.append(confirmFace(ctx,e));
+  const content=el('div','','pm-message');
+  const meta=el('div','','pm-meta');
+  const time=el('time',stamp(e.at));
+  time.title=new Date(e.at).toLocaleString();
+  meta.append(el('strong',e.purpose||'重点提醒'),time);
+  content.append(meta);
+  if(e.note)content.append(el('div',e.note,'pm-note'));
+  if(sent){
+    const people=el('div','','pm-people-status');
+    for(const r of e.receipts){
+      const receipt=el('span',r.name+(r.at?' 已阅 '+stamp(r.at):' 待确认'));
+      if(r.at) receipt.title=new Date(r.at).toLocaleString();
+      people.append(receipt);
+    }
+    content.append(people);
+  }else{
+    meta.prepend(el('strong',e.actor.name));
+    content.append(el('small','点击头像确认已阅'));
+  }
+  row.append(content);
+  return row;
+}
+
 export function markers(parent,ctx,task,update='') {
   const a=ctx.snapshot?.activity;
   if (!a) return;
   const matches=e=>e.task===task.Task_ID && e.update===update;
-  for (const e of a.events.filter(matches)) {
-    const row=el('div','','pm-marker');
+  const reminders=a.sent.filter(matches);
+  for(const e of a.events.filter(matches)){
+    if(e.priority){reminders.push(e);continue;}
+    const row=el('div',e.actor.name+' · '+e.label+' · '+stamp(e.at),'pm-marker');
     row.dataset.eventId=e.id;
-    if (e.priority) {
-      row.classList.add('gold');
-      row.append(confirmFace(ctx,e));
-    }
-    row.append(e.actor.name+' · '+e.label+' · '+new Date(e.at).toLocaleString()+
-      (e.priority?(e.note?' · '+e.note:'')+' · 点击头像确认已阅':''));
     parent.append(row);
   }
-  for (const e of a.sent.filter(matches)) {
-    parent.append(el('small',(e.purpose||'重点提醒')+' '+(e.note?e.note+' · ':'')+new Date(e.at).toLocaleString()+' · '+
-      e.receipts.map(r=>r.name+(r.at?' 已阅 '+new Date(r.at).toLocaleString():' 待确认')).join(' / '),'pm-receipt'));
-  }
+  if(!reminders.length)return;
+  reminders.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+  const [latest,...older]=reminders;
+  parent.append(reminderRow(ctx,latest));
+  if(!older.length)return;
+  const history=el('details','','pm-history');
+  history.dataset.thread=update||'task';
+  const pending=older.filter(e=>e.priority).length;
+  const waiting=older.filter(e=>e.receipts?.some(r=>!r.at)).length;
+  const summary=el('summary','历史提醒 · '+older.length);
+  if(pending)summary.append(el('strong',pending+' 条待我确认'));
+  if(waiting)summary.append(el('span',waiting+' 条待对方确认'));
+  history.append(summary);
+  for(const e of older)history.append(reminderRow(ctx,e));
+  parent.append(history);
 }
 
 export function observe(drawer,ctx,jump=false) {
   drawer.stop?.();
   const body=drawer.body;
-  const first=body.querySelector('.pm-marker.gold') || body.querySelector('.pm-marker');
+  const expanded=drawer.expandedThreads ||= new Set();
+  for(const history of body.querySelectorAll('.pm-history')){
+    const key=history.dataset.thread;
+    history.open=expanded.has(key);
+    history.addEventListener('toggle',()=>{
+      if(history.open)expanded.add(key);else expanded.delete(key);
+    });
+  }
+  const marker=body.querySelector('.pm-marker.gold') || body.querySelector('.pm-marker');
+  const first=marker?.closest('.pm-history:not([open])')?.querySelector('summary')||marker;
   if (!first) return;
   if (jump) requestAnimationFrame(()=>first.scrollIntoView({block:'center'}));
   const visible=new Map();

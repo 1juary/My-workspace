@@ -2469,4 +2469,16 @@ dialog:not(.task-drawer,.lightbox,.mail-modal) .view-stack {grid-template-column
 .schedule-alerts>div button{white-space:normal;text-align:left;overflow-wrap:anywhere}
 .schedule-alerts>div span{font-size:12px;color:var(--amber)}
 @media(max-width:700px){.schedule-alerts>div{grid-template-columns:minmax(0,1fr)}}
+.pm-history{grid-column:1/-1;margin:2px 0 7px;font-size:12px;color:var(--ink-secondary)}
+.pm-history>summary{cursor:pointer;line-height:1.8}
+.pm-history>summary :is(strong,span){margin-left:10px}
+.pm-history>summary strong{color:var(--amber)}
+.pm-history[open]{border-bottom:1px dashed var(--border-hairline);padding-bottom:5px}
+.pm-message{min-width:0;flex:1;line-height:1.55}
+.pm-meta,.pm-people-status{display:flex;align-items:baseline;gap:2px 10px;flex-wrap:wrap}
+.pm-meta time{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;color:var(--ink-secondary)}
+.pm-note{white-space:pre-wrap;color:var(--ink-primary);margin-block:2px}
+.pm-people-status,.pm-message small{font-size:11px}
+.pm-history .pm-receipt{background:transparent;border-top:1px dashed var(--border-hairline);color:var(--ink-secondary)}
+
 
