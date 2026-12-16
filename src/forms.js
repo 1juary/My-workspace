@@ -4,6 +4,15 @@ import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATIO
 import { imagePicker, imagePreview } from './attachments.js';
 import { button, el, field } from './ui.js';
 
+const optionNames = {
+  Action:'行动项', Deliverable:'交付物', High:'高', Medium:'中', Low:'低',
+  Presentation:'演示文稿', Section:'章节', Spreadsheet:'电子表格', Folder:'文件夹',
+  Wiki:'知识库', Document:'文档', WebPage:'网页', Image:'图片',
+  'Project File':'项目文件', Reference:'参考资料', 'Client Doc':'客户文档',
+  Input:'输入资料', Output:'输出成果', Attachment:'附件', Evidence:'佐证材料',
+  Progress:'进展',Risk:'风险',Blocker:'阻塞',Decision:'决策',Milestone:'里程碑',General:'一般'};
+const localized = keys => keys.map(key => [key,optionNames[key] || key]);
+const updateOptions = localized(UPDATE_TYPES);
 const selectStatus = STATUS.map(status => [status, STATUS_LABEL[status]]);
 const none = (text = '请选择') => ['', text];
 const priorities = ['High', 'Medium', 'Low'];
@@ -15,10 +24,10 @@ function resourceFields(kind, required = false) {
   group.append(el('legend', required ? '关联资源' : '报告与目录链接'));
   const fields = [
     field('资源名称', 'Resource_Name', { required, maxLength: 1000 }),
-    field('资源类型', 'Resource_Type', { choices: RESOURCE_TYPES, value: 'Document' }),
+    field('资源类型', 'Resource_Type', { choices: localized(RESOURCE_TYPES), value: 'Document' }),
     field('报告文件 URL', 'Link', { type: 'url' }),
     field('所在目录 URL', 'Parent_Folder_URL', { type: 'url' }),
-    field('关联类型', 'Relation_Type', { choices: RELATION_TYPES[kind], value: RELATION_TYPES[kind][0] })
+    field('关联类型', 'Relation_Type', { choices: localized(RELATION_TYPES[kind]), value: RELATION_TYPES[kind][0] })
   ];
   group.append(...fields.map(control => control.wrapper));
   function read(data) {
@@ -68,17 +77,19 @@ export function attachForm(kind, id, submit) {
 }
 
 export function updateEditor(update, submit, activity) {
-  const form = el('form', '', 'view-stack');
+  const form = el('form', '', 'update-editor');
   const controls = [
     field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
-    field('动态类型', 'Update_Type', { choices: UPDATE_TYPES, value: update.Update_Type }),
+    field('动态类型', 'Update_Type', { choices: updateOptions, value: update.Update_Type }),
     field('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: update.Publish_Status }),
-    field('事实', 'Fact', { type: 'textarea', value: update.Fact || '', required: true, maxLength: 10000 }),
-    field('影响', 'Impact', { type: 'textarea', value: update.Impact || '', maxLength: 10000 }),
-    field('下一步', 'Next_Step', { type: 'textarea', value: update.Next_Step || '', maxLength: 10000 }),
+    field('客观事实', 'Fact', { type: 'textarea', value: update.Fact || '', required: true, maxLength: 10000 }),
+    field('影响评估', 'Impact', { type: 'textarea', value: update.Impact || '', maxLength: 10000 }),
+    field('下一步行动', 'Next_Step', { type: 'textarea', value: update.Next_Step || '', maxLength: 10000 }),
     field('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox', value: yes(update.Boss_Attention) })
   ];
-  form.append(...controls.map(({ wrapper }) => wrapper));
+  const metadata = el('div','','update-meta');
+  metadata.append(...controls.slice(0,3).map(c=>c.wrapper));
+  form.append(metadata,...controls.slice(3).map(c=>c.wrapper));
   picker(form,activity,()=>update.Project_ID,()=>update.Task_ID);
   function read(data, name) {
     return name === 'Boss_Attention' ? data.has(name) : String(data.get(name) ?? '').trim();
@@ -139,7 +150,7 @@ export function captureForm(ctx, kind, options = {}) {
     add('目标日期', 'Target_Date', { type: 'date' });
   } else if (kind === 'Task') {
     add('任务名称', 'Task_Name', { required: true, value: task?.Task_Name, maxLength: 1000 });
-    add('类型', 'Task_Type', { choices: TASK_TYPES, value: task?.Task_Type || 'Action' });
+    add('类型', 'Task_Type', { choices: localized(TASK_TYPES), value: task?.Task_Type || 'Action' });
     if (!editing) parentSelect = add('父任务', 'Parent_Task_ID', { choices: [none('无')] });
     const category = task?.Category || '';
     const choices = [none('请选择分类'), ...model.categories];
@@ -158,7 +169,7 @@ export function captureForm(ctx, kind, options = {}) {
     form.append(list);
     dri.setAttribute('list', list.id);
     add('协作者', 'Collaborators', { value: task?.Collaborators || '', maxLength: 1000 });
-    add('优先级', 'Priority', { choices: priorities, value: task?.Priority || 'Medium' });
+    add('优先级', 'Priority', { choices: localized(priorities), value: task?.Priority || 'Medium' });
     add('开始日期', 'Start_Date', { type: 'date', value: task?.Start_Date || '' });
     add('截止日期', 'Due_Date', { type: 'date', value: task?.Due_Date || '' });
     status = add('状态', 'Status', { choices: selectStatus, value: originalStatus || 'Not Started' });
@@ -170,13 +181,13 @@ export function captureForm(ctx, kind, options = {}) {
   } else {
     taskSelect = add('关联任务', 'Task_ID', { choices: [none('项目级动态')] });
     if (task || risk?.flow) taskSelect.disabled = true;
-    const kindField = add('动态类型', 'Update_Type', { choices: UPDATE_TYPES, value: risk?.type || 'Progress' });
+    const kindField = add('动态类型', 'Update_Type', { choices: updateOptions, value: risk?.type || 'Progress' });
     if (risk) kindField.disabled = true;
     add('日期', 'Update_Date', { required: true, type: 'date', value: today() });
-    const fact = add('事实', 'Fact', { type: 'textarea', required: true, maxLength: 10000, value: risk?.fact || '' });
+    const fact = add('客观事实', 'Fact', { type: 'textarea', required: true, maxLength: 10000, value: risk?.fact || '' });
     if (risk?.flow && !task) fact.readOnly = true;
-    add('影响', 'Impact', { type: 'textarea', value: risk?.impact || '', maxLength: 10000 });
-    add('下一步', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
+    add('影响评估', 'Impact', { type: 'textarea', value: risk?.impact || '', maxLength: 10000 });
+    add('下一步行动', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
     status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
     progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
     add('发布状态', 'Publish_Status', { choices: [['Draft', '草稿'], ['Published', '已发布']], value: 'Draft' });
@@ -349,7 +360,7 @@ export function resourceEditor(ctx, row, save) {
   const form = el('form');
   const controls = [
     field('资源名称', 'Resource_Name', { value: row?.Resource_Name, required: true }),
-    field('资源类型', 'Resource_Type', { choices: RESOURCE_TYPES, value: row?.Resource_Type || 'Document' }),
+    field('资源类型', 'Resource_Type', { choices: localized(RESOURCE_TYPES), value: row?.Resource_Type || 'Document' }),
     field('链接', 'Link', { type: 'url', value: row?.Link, required: true }),
     field('所在目录 URL（可选）', 'Parent_Folder_URL', { type: 'url', value: row?.Parent_Folder_URL,
       placeholder: '留空可移除所在目录链接' }),
@@ -373,8 +384,10 @@ export function resourceEditor(ctx, row, save) {
   }
   for (const control of [...controls.slice(0, 3), icon]) control.input.addEventListener('input', refreshIcon);
   refreshIcon();
-  form.append(...controls.map(control => control.wrapper));
-  form.append(icon.wrapper, preview);
+  const grid = el('div','','resource-editor form-grid');
+  grid.append(controls[0].wrapper,controls[1].wrapper,controls[2].wrapper,controls[3].wrapper,
+    controls[4].wrapper,controls[6].wrapper,icon.wrapper,preview,controls[5].wrapper);
+  form.append(grid);
   submitForm(form, '保存资源', data => {
     const payload = Object.fromEntries(data);
     payload.Parent_Folder_URL = payload.Parent_Folder_URL.trim();

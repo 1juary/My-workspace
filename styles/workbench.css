@@ -2277,3 +2277,91 @@ button.pm-filter {font-size:12px;padding:2px 6px;min-height:22px;margin-left:5px
 .pm-picker label:has(:checked){background:#fff5d6;border-color:#cda868}
 @media(max-width:600px){.task-details button.pm-invite{min-height:38px}}
 
+
+/* Secondary surfaces. Leave the split drawer, image viewer and mail composer independent. */
+dialog:not(.task-drawer,.lightbox,.mail-modal) {
+  --inset:clamp(16px,3vw,26px);
+  --sheet-width:34rem;
+  width:min(var(--sheet-width),calc(100vw - 28px));
+  max-width:none;max-height:calc(100dvh - 40px);
+  border:1px solid var(--border-strong);border-radius:12px;
+  padding:0 var(--inset) 1.25rem;background:var(--bg-paper);
+  box-shadow:0 16px 50px #18171424,0 2px 8px #1817140d;
+  overscroll-behavior:contain;scroll-padding-block:5.25rem;scrollbar-width:thin;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal)::backdrop {background:rgb(32 30 25 / 32%)}
+dialog:not(.task-drawer,.lightbox,.mail-modal):has(> .capture-form,> .update-editor,.resource-editor,.avatar-picker,> form > .resource-fields) {--sheet-width:48rem}
+dialog:not(.task-drawer,.lightbox,.mail-modal):has(> form > .dialog-actions) {padding-bottom:0}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.dialog-heading,#settings-form>.heading,#project-form>.heading) {
+  position:sticky;top:0;z-index:3;background:var(--bg-paper);
+  padding:14px 0 12px;border-bottom:1px solid var(--border-hairline);
+  margin:0 0 16px;justify-content:space-between;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.dialog-heading,#settings-form>.heading,#project-form>.heading) h2 {
+  font-size:1.16rem;margin:0;letter-spacing:.01em;line-height:1.4;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.dialog-heading,#settings-form>.heading,#project-form>.heading) button {
+  color:var(--ink-secondary);background:transparent;border-color:transparent;box-shadow:none;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.dialog-heading,#settings-form>.heading,#project-form>.heading) button:hover {background:var(--bg-canvas)}
+dialog:not(.task-drawer,.lightbox,.mail-modal) > form > .dialog-actions {
+  position:sticky;bottom:0;z-index:2;background:var(--bg-paper);
+  padding:12px 0 max(14px,env(safe-area-inset-bottom));
+  margin-top:16px;border-top:1px solid var(--border-hairline);
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .dialog-actions .primary {min-width:7rem}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field {
+  font-size:.91rem;font-weight:500;color:var(--ink-secondary);margin:0;gap:5px;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field :is(input,select,textarea) {
+  font-size:1rem;font-weight:400;color:var(--ink-primary);border-radius:6px;
+  border-color:var(--border-strong);background:var(--bg-elevated);max-width:100%;
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field :is(input,select,textarea):focus {
+  outline:2px solid var(--cobalt-soft);outline-offset:1px;border-color:var(--cobalt);
+}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field :disabled {color:var(--ink-secondary);background:var(--bg-canvas)}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field textarea {min-height:4.8rem;line-height:1.65;max-height:34dvh;padding:.55rem .75rem}
+dialog:not(.task-drawer,.lightbox,.mail-modal) textarea[name=Fact] {min-height:6.2rem}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.form-grid,.update-meta,.update-editor) {gap:14px 16px}
+dialog .update-editor {display:grid;grid-template-columns:minmax(0,1fr)}
+.update-meta {display:grid;grid-template-columns:1.2fr 1fr 1fr}
+dialog:not(.task-drawer,.lightbox,.mail-modal) > form.update-editor > .dialog-actions {margin-top:0}
+dialog .update-editor>.error:empty {display:none}
+dialog :is(.update-editor,.capture-form) .field:has([name=Boss_Attention]):not(:has(small)) {
+  display:flex;align-items:center;gap:8px;cursor:pointer;align-self:center;
+}
+dialog :is(.update-editor,.capture-form) input[name=Boss_Attention] {order:-1;margin:0}
+dialog:not(.task-drawer) .pm-picker {border-top:1px dashed var(--border-strong);padding:10px 0 0}
+dialog:not(.task-drawer) .pm-picker summary {color:var(--ink-secondary);font-weight:500}
+dialog:not(.task-drawer) .pm-picker small {color:var(--ink-secondary)}
+dialog:not(.task-drawer) .form-grid > .field:has(textarea,input[type=url]) {grid-column:1/-1}
+dialog:not(.task-drawer) .resource-fields {padding:14px;border-radius:8px}
+dialog:not(.task-drawer) .resource-editor .actions {align-self:end;min-height:38px}
+dialog:not(.task-drawer) .resource-editor .muted {margin:0}
+dialog:has(.avatar-picker) form.view-stack > :not(.field) {grid-column:1/-1}
+dialog.lightbox {border:0;border-radius:10px;box-shadow:0 14px 50px #18171438}
+dialog.lightbox::backdrop {background:rgb(24 23 20 / 65%)}
+@media(max-width:600px) {
+  dialog:not(.task-drawer,.lightbox,.mail-modal) {max-height:calc(100dvh - 20px);width:calc(100vw - 20px);--inset:14px}
+  dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.form-grid,.update-editor,.update-meta) {gap:11px}
+  dialog .update-meta {grid-template-columns:repeat(2,minmax(0,1fr))}
+  dialog .update-meta>.field:first-child {grid-column:1/-1}
+  dialog:not(.task-drawer,.lightbox,.mail-modal) .field :is(input,select,textarea) {font-size:16px}
+  dialog:not(.task-drawer,.lightbox,.mail-modal) .dialog-actions:has(>:only-child) .primary {width:100%}
+}
+
+
+dialog:not(.task-drawer,.lightbox,.mail-modal) .field:has([name=remove]) {
+  display:flex;align-items:center;gap:8px;margin-block:10px;color:var(--terracotta);
+}
+dialog .field input[name=remove] {order:-1;margin:0}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.drop-zone,.resource-fields) {background:var(--bg-elevated);border-radius:8px}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .drop-zone {padding:14px}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .drop-zone:focus-within {border-color:var(--cobalt)}
+dialog:not(.task-drawer,.lightbox,.mail-modal) :is(.view-stack,.form-grid) {min-width:0;overflow-wrap:anywhere}
+dialog:not(.task-drawer,.lightbox,.mail-modal) .view-stack {grid-template-columns:minmax(0,1fr)}
+@media(min-width:601px) {
+  dialog:not(.task-drawer,.lightbox,.mail-modal) form.view-stack:has(.avatar-picker) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
