@@ -1,3 +1,4 @@
+import {exportPanel} from '../taskArchive.js';
 import {scheduleHistory} from '../schedule.js';
 import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
 import { withFace, markers, addInvite } from '../activity.js';
@@ -749,6 +750,7 @@ export function taskDetails(ctx, task) {
     list.append(entry);
   }
   body.append(list);
+  if(ctx.current)body.append(exportPanel(ctx,task));
   return body;
 }
 

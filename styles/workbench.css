@@ -2482,3 +2482,10 @@ dialog:not(.task-drawer,.lightbox,.mail-modal) .view-stack {grid-template-column
 .pm-history .pm-receipt{background:transparent;border-top:1px dashed var(--border-hairline);color:var(--ink-secondary)}
 
 
+
+.task-archive{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 0 4px;border-top:1px solid var(--border-hairline)}
+.task-archive small{flex:1 1 165px;line-height:1.5;overflow-wrap:anywhere}
+.task-archive button{display:inline-flex;gap:7px;align-items:center;min-height:34px;margin-left:auto;color:#30547b;border-color:#bccbd9;background:#f6f9fc}
+.task-archive button::before{content:'↓';font-size:16px;line-height:1}
+.task-archive button:hover:not(:disabled){background:var(--cobalt-soft);border-color:var(--cobalt)}
+
