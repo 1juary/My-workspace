@@ -96,9 +96,17 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     }
     const s=String(value||'').replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
     let pos=0;
-    for(const m of s.matchAll(/https?:\/\/[^\s<>"，。；、！？【】（）]+/gi)){
+    for(const m of s.matchAll(/〔(ITM-\d+)｜([^〔〕\r\n]+)〕|https?:\/\/[^\s<>"，。；、！？【】（）〔〕]+/gi)){
       const raw=m[0].replace(/[.,;:!?)\]]+$/,'');
       add(s.slice(pos,m.index));
+      if(m[1]){
+        const label=m[2],span=width(label,12,'bold')+26;
+        if(size===13.5&&span<=max){
+          if(w+span>max)flush();
+          line.push({s:label,span,material:true,url:null});w+=span;
+        }else add(label);
+        pos=m.index+m[0].length;continue;
+      }
       const url=safeUrl(raw);
       if(url&&hidden.has(url))add('〔见内嵌图片〕');
       else if(url&&size===13.5){
@@ -115,7 +123,8 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   function drawLine(row,x,t,size,color,style){
     for(const item of row){
       if(item.span){
-        pill(item.s,x+4,t-15,'f4f6fa',blue,12,9,'bold',item.url,'dce4f2');
+        if(item.material)pill(item.s,x+4,t-15,'edf3f1','315e52',12,9,'bold','','d1e2dc');
+        else pill(item.s,x+4,t-15,'f4f6fa',blue,12,9,'bold',item.url,'dce4f2');
         x+=item.span;continue;
       }
       text(item.s,x,t,size,item.url?blue:color,style,item.url);
@@ -129,7 +138,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     return out+'…';
   }
   const code=(project?.Project_Code||project?.Project_Name||task.Project_ID||'PM').toUpperCase();
-  const title=task.Task_Name||'任务履历';
+  const title=(task.Task_Name||'任务履历').replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕/g,'$1');
   const ident=task.Task_ID||'PM-DISPATCH';
   const label=short(code,495,10.5,'mono');
   function open(first=false){

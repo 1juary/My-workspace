@@ -1,0 +1,12 @@
+.item-ref{display:inline;padding:1px 4px;border:1px solid #d1e2dc;border-radius:4px;background:#edf3f1;color:#315e52;font:500 .95em/1.55 "JetBrains Mono","Noto Sans SC",monospace;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.item-ref[role]{cursor:pointer}
+.item-ref.inferred{background:none;border:0;border-bottom:1px dashed #649181;padding:0}
+.item-ref.retired,.item-menu em{color:#955817;background:#fff4df}
+.item-ref:hover,.item-ref:focus-visible{background:#d8ebe5;outline:1px solid #7fa69a}
+.item-menu{position:fixed;z-index:2147483646;width:min(365px,calc(100vw - 20px));box-sizing:border-box;background:#fffefa;color:#272620;border:1px solid #d8d6cc;border-radius:8px;padding:9px;box-shadow:0 6px 30px #241b1224;overflow:auto;overscroll-behavior:contain;line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+.item-menu small{display:block;font-size:11px;color:#67655b;margin:4px 0}
+.item-menu button{font-size:12px;margin:2px;white-space:normal;height:auto;overflow-wrap:anywhere;max-width:100%}
+.item-menu button.item-option{display:block;width:100%;text-align:left;padding:6px 9px;margin:0;border:0;box-shadow:none;background:transparent}
+.item-menu .item-option[aria-selected=true],.item-menu button.item-option:hover{background:#edf3f1;color:#315e52}
+.item-menu em{font-style:normal;font-size:11px;margin-right:6px}
+

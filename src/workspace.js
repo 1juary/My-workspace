@@ -437,7 +437,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const focusKey = document.activeElement?.dataset.attention;
     const next = taskDetails(ctx, task);
     next.querySelector('.drawer-task-more').open = body.querySelector('.drawer-task-more').open;
-    shell.querySelector('.dialog-heading h2').textContent = task.Task_Name;
+    shell.querySelector('.dialog-heading h2').replaceWith(el('h2',task.Task_Name));
     body.replaceWith(next);
     if (focusKey) [...next.querySelectorAll('.attention-star')].find(star =>
       star.dataset.attention === focusKey)?.focus({ preventScroll: true });

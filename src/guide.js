@@ -1,4 +1,5 @@
 import {button,el,dialog,field} from './ui.js';
+import {itemKeywords} from './items.js';
 import {percent} from './model.js';
 
 const splitNames = x=>String(x||'').split(/[,，、;；\n]/).map(s=>s.trim()).filter(Boolean);
@@ -22,6 +23,8 @@ export function taskIndex(model,data) {
     if (!task || !text) return;
     if(!map.has(task)) map.set(task,[]);
     map.get(task).push({update,label,text:String(text),key:fold(text)});
+    const keywords=itemKeywords(text);
+    if(keywords)map.get(task).push({update,label:'关联物料',text:keywords,key:fold(keywords)});
   }
   function files(task,id) {
     const type=id?'Update':'Task';
@@ -360,6 +363,7 @@ export function showHelp(){
   body.append(el('p','从「项目记录」开始，先选项目，再查任务。只读成员可以查看记录并确认提醒。'));
   for(const [q,a] of [
     ['今天先看什么？','在任务数旁关联自己的姓名，选择「我负责的」或「我参与的」。再按今日到期、逾期或「提醒我的」查看。姓名关联只影响筛选。'],
+    ['怎样引用物料？','在任务名称、动态正文或图片说明输入 # 加名称、料号、编号或别名。用方向键和回车选择，Esc 退出。编辑时请保留完整的〔编号｜名称〕。保存后点击浅绿标签查看料号和关联任务。虚线仅提示历史匹配，橙色表示已弃用。'],
     ['怎样查找历史资料？','搜索任务名、料号、动态正文、资源名称或图片说明。点击匹配片段定位，查不到时先重置筛选。搜索不读取附件内部文字。'],
     ['新建任务还是追加动态？','新目标建任务，已有进展追加动态。编辑用于修正原记录。已出现的问题可选阻塞，潜在的交期、质量或成本影响可选风险。'],
     ['如何分工和转交？','在任务中点「编辑任务」，修改负责人。协作人员用顿号或逗号分隔。通讯录记录也可以是供应商，不代表有登录权限。'],

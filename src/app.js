@@ -5,6 +5,7 @@ import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
 import { createApi } from './api.js';
+import { installItems, syncItems } from './items.js';
 import { enableImageCache } from './attachments.js';
 import { connectionConfig, connectionKey, googleId, loadConfig, saveConfig } from './config.js';
 import { mockSnapshot, applyMockWrite } from './mock.js';
@@ -406,6 +407,7 @@ async function refresh(current = session) {
       }
       current.savedAt = new Date().toISOString();
       current.live = true;
+      if(session===current)void syncItems(current);
       current.error = '';
       if (!memberMode && current.store && current.key) {
         try { await current.store.saveSnapshot(current.key, snapshot); }
@@ -450,6 +452,7 @@ async function flush(current = session) {
 async function activate(config) {
   const current = { config, snapshot: config ? null : demoSnapshot, records: [], error: '', live: false };
   session = current;
+  syncItems(current);
   if (projectDialog.open) projectDialog.close();
   render();
   if (!config) return;
@@ -659,5 +662,6 @@ window.setInterval(async ()=>{
   } catch { /* Full refresh is the fallback. */ }
   finally { checking = false; }
 }, 15000 + Math.floor(Math.random()*3000));
+installItems(()=>session,id=>workspace.openTask(id));
 void activate(memberConfig || (standalonePreview ? null : loadConfig()));
 
