@@ -101,7 +101,12 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
       add(s.slice(pos,m.index));
       const url=safeUrl(raw);
       if(url&&hidden.has(url))add('〔见内嵌图片〕');
-      else add(raw,url);
+      else if(url&&size===13.5){
+        const name=short(new URL(url).host,320,12,'bold')+' ↗';
+        const span=width(name,12,'bold')+26;
+        if(w+span>max)flush();
+        line.push({s:name,url,span});w+=span;
+      }else add(raw,url);
       pos=m.index+raw.length;
     }
     add(s.slice(pos));if(line.length)flush();
@@ -109,6 +114,10 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   }
   function drawLine(row,x,t,size,color,style){
     for(const item of row){
+      if(item.span){
+        pill(item.s,x+4,t-15,'f4f6fa',blue,12,9,'bold',item.url,'dce4f2');
+        x+=item.span;continue;
+      }
       text(item.s,x,t,size,item.url?blue:color,style,item.url);
       x+=width(item.s,size,style);
     }
@@ -171,34 +180,30 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
 
   function resources(row,blocks,inside){
     const files=ctx.model.related(row.Update_ID?'Update':'Task',row.Update_ID||row.Task_ID);
-    if(inside){
-      const entries=[];
-      for(const r of files){
-        const url=safeUrl(r.Link),folder=safeUrl(r.Parent_Folder_URL);
-        const name=String(r.Resource_Name||'关联资料').trim();
-        if(!hidden.has(url))entries.push(url===name?url:[name,url].filter(Boolean).join('\n'));
-        if(folder&&!hidden.has(folder)&&folder!==url)entries.push('所在目录  '+folder);
-      }
-      if(entries.length)section(blocks,'相关资料  (RESOURCES)',entries.join('\n'),blue);
-      return;
-    }
     const links=[];
     for(const r of files){
-      for(const [name,href] of [[r.Resource_Name||'关联资料',r.Link],['所在目录',r.Parent_Folder_URL]]){
+      for(const [name,href] of [[r.Resource_Name,r.Link],['所在目录',r.Parent_Folder_URL]]){
         const url=safeUrl(href);
-        if(url&&!hidden.has(url))links.push({name:short(String(name).replace(/\s+/g,' '),610,12,'bold')+' ↗',url});
+        if(hidden.has(url)||(!url&&(!inside||!name||name==='所在目录')))continue;
+        const label=String(name||'').trim().replace(/\s+/g,' ');
+        const title=!label||safeUrl(label)?(url?new URL(url).host:'关联资料'):label;
+        const parts=lines(title,inside?730:660,12,'bold');
+        parts.forEach((part,i)=>links.push({name:part.map(v=>v.s).join('')+(url&&i===parts.length-1?' ↗':''),url}));
       }
     }
-    let x=111,group=[];
+    if(!links.length)return;
+    if(inside)heading(blocks,'相关资料  (RESOURCES)',blue,null,32);
+    const start=inside?42:111;
+    let x=start,group=[];
     function flush(){
       if(!group.length)return;
       const pills=group;
-      blocks.push({h:54,draw:t=>{
-        rect(24,t,812,42,8,white,'e5e5e5');
-        text('关联资源',39,t+26,11,'8e8a84','bold');
-        for(const a of pills)pill(a.name,a.x,t+10,'f4f6fa',blue,12,9,'bold',a.url,'dce4f2');
+      blocks.push({h:inside?32:54,draw:t=>{
+        if(!inside)rect(24,t,812,42,8,white,'e5e5e5');
+        if(!inside)text('关联资源',39,t+26,11,'8e8a84','bold');
+        for(const a of pills)pill(a.name,a.x,t+(inside?3:10),'f4f6fa',blue,12,9,'bold',a.url,'dce4f2');
       }});
-      group=[];x=111;
+      group=[];x=start;
     }
     for(const item of links){
       const w=width(item.name,12,'bold')+18;
@@ -258,14 +263,17 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   function section(blocks,label,value,color,symbol){
     if(!value)return;
     const rows=lines(value,774);
+    heading(blocks,label,color,symbol,23);
+    for(const row of rows)blocks.push({h:23,draw:t=>drawLine(row,42,t+15,13.5,dark)});
+  }
+  function heading(blocks,label,color,symbol,keep){
     const gap=blocks.length?26:0;
-    blocks.push({h:gap+25,keep:23,draw:t=>{
+    blocks.push({h:gap+25,keep,draw:t=>{
       if(gap)rule(42,t+13,818,'e2ddd4',1,[4,3]);
       if(symbol==='next')path([['m',43,t+gap+5],['l',50,t+gap+9],['l',43,t+gap+13]],blue);
       else rect(42,t+gap+6,6,6,symbol==='risk'?3:1.5,color);
       text(label,55,t+gap+13,11,color,'bold');
     }});
-    for(const row of rows)blocks.push({h:23,draw:t=>drawLine(row,42,t+15,13.5,dark)});
   }
   function card(u,index,blocks){
     const latest=index===items.length-1;
