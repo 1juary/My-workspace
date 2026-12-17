@@ -171,6 +171,17 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
 
   function resources(row,blocks,inside){
     const files=ctx.model.related(row.Update_ID?'Update':'Task',row.Update_ID||row.Task_ID);
+    if(inside){
+      const entries=[];
+      for(const r of files){
+        const url=safeUrl(r.Link),folder=safeUrl(r.Parent_Folder_URL);
+        const name=String(r.Resource_Name||'关联资料').trim();
+        if(!hidden.has(url))entries.push(url===name?url:[name,url].filter(Boolean).join('\n'));
+        if(folder&&!hidden.has(folder)&&folder!==url)entries.push('所在目录  '+folder);
+      }
+      if(entries.length)section(blocks,'相关资料  (RESOURCES)',entries.join('\n'),blue);
+      return;
+    }
     const links=[];
     for(const r of files){
       for(const [name,href] of [[r.Resource_Name||'关联资料',r.Link],['所在目录',r.Parent_Folder_URL]]){
@@ -178,18 +189,16 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
         if(url&&!hidden.has(url))links.push({name:short(String(name).replace(/\s+/g,' '),610,12,'bold')+' ↗',url});
       }
     }
-    let x=inside?42:111,group=[];
+    let x=111,group=[];
     function flush(){
       if(!group.length)return;
       const pills=group;
-      blocks.push({h:inside?36:54,draw:t=>{
-        if(!inside){
-          rect(24,t,812,42,8,white,'e5e5e5');
-          text('关联资源',39,t+26,11,'8e8a84','bold');
-        }
-        for(const a of pills)pill(a.name,a.x,t+(inside?6:10),'f4f6fa',blue,12,9,'bold',a.url,'dce4f2');
+      blocks.push({h:54,draw:t=>{
+        rect(24,t,812,42,8,white,'e5e5e5');
+        text('关联资源',39,t+26,11,'8e8a84','bold');
+        for(const a of pills)pill(a.name,a.x,t+10,'f4f6fa',blue,12,9,'bold',a.url,'dce4f2');
       }});
-      group=[];x=inside?42:111;
+      group=[];x=111;
     }
     for(const item of links){
       const w=width(item.name,12,'bold')+18;
