@@ -95,21 +95,28 @@ function details(el,id,name,guess){
     const b=e.currentTarget;
     try{await navigator.clipboard.writeText(value);b.textContent='已复制';}catch{b.textContent='请手动复制';}
   });
-  menu.append(copy('复制名称',r?.Item_Name||name),copy('复制编号',id));
-  if(r?.Part_Number)menu.append(copy('复制料号',r.Part_Number));
+  menu.append(copy('复制名称',r?.Item_Name||name));
   if(r)menu.append(action('查看物料 ↗',async e=>{
     const b=e.currentTarget,s=getSession();
     b.disabled=true;b.textContent='正在定位…';
-    const tab=window.open('about:blank','_blank');
-    if(tab)tab.opener=null;
+    const status=make('small','正在查询物料所在行…');
+    b.after(status);
     try{
       const {url}=await s.api.call('itemLocation',{id});
-      if(getSession()!==s||!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+\/edit#gid=\d+&range=A\d+:J\d+$/.test(url))throw Error();
-      if(tab&&!tab.closed){tab.location.replace(url);b.textContent='查看物料 ↗';}
+      if(getSession()!==s||popup!==menu||!b.isConnected)return;
+      if(!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+\/edit#gid=\d+&range=A([1-9]\d*):J\1$/.test(url))throw Error();
+      const tab=window.open(url,'_blank');
+      if(tab){tab.opener=null;b.textContent='查看物料 ↗';status.remove();}
       else{
         const a=make('a','打开物料表 ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';b.replaceWith(a);
+        status.textContent='已定位，浏览器拦截了新窗口，请点击上方链接。';
       }
-    }catch{tab?.close();b.textContent='定位失败，点击重试';}
+    }catch(err){
+      b.textContent='重新定位';
+      status.textContent=err.code==='NOT_FOUND'?'物料编号已变化，请刷新物料库。':
+        err.code==='FORBIDDEN'?'当前账号无法查看该物料。':'未能获取物料地址，请重试。';
+      setTimeout(()=>status.remove(),6000);
+    }
     finally{b.disabled=false;}
   }));
   const data=getSession()?.snapshot?.data;
