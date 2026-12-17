@@ -22,7 +22,8 @@ export function taskIndex(model,data) {
   function add(task,update,label,text) {
     if (!task || !text) return;
     if(!map.has(task)) map.set(task,[]);
-    map.get(task).push({update,label,text:String(text),key:fold(text)});
+    const readable=String(text).replace(/^<!--pm-grid:.*-->$/gm,'').replace(/^\|[ |:-]+\|$/gm,'');
+    map.get(task).push({update,label,text:readable,key:fold(readable)});
     const keywords=itemKeywords(text);
     if(keywords)map.get(task).push({update,label:'关联物料',text:keywords,key:fold(keywords)});
   }
@@ -363,6 +364,7 @@ export function showHelp(){
   body.append(el('p','从「项目记录」开始，先选项目，再查任务。只读成员可以查看记录并确认提醒。'));
   for(const [q,a] of [
     ['今天先看什么？','在任务数旁关联自己的姓名，选择「我负责的」或「我参与的」。再按今日到期、逾期或「提醒我的」查看。姓名关联只影响筛选。'],
+    ['怎样粘贴表格？','复制 Excel、Word 或 Markdown 表格，在三段动态正文按 Ctrl+V。拖动分隔线调整宽高，双击恢复。选中单元格再打开更多，可增删行列。公式只保留结果，合并区域只在左上角保留内容。'],
     ['怎样引用物料？','在任务名称、动态正文或图片说明输入 # 加名称、料号、编号或别名。用方向键和回车选择，Esc 退出。编辑时请保留完整的〔编号｜名称〕。保存后点击浅绿标签查看料号和关联任务。虚线仅提示历史匹配，橙色表示已弃用。'],
     ['怎样查找历史资料？','搜索任务名、料号、动态正文、资源名称或图片说明。点击匹配片段定位，查不到时先重置筛选。搜索不读取附件内部文字。'],
     ['新建任务还是追加动态？','新目标建任务，已有进展追加动态。编辑用于修正原记录。已出现的问题可选阻塞，潜在的交期、质量或成本影响可选风险。'],

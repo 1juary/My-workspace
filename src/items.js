@@ -162,13 +162,19 @@ export function paintItems(node,s){
   plain(s.slice(pos));
   if(frag.childElementCount)node.replaceChildren(frag);
 }
-const selector='input[name=Task_Name],textarea[name=Fact],textarea[name=Impact],textarea[name=Next_Step],textarea[name=Image_Description]';
+export function matchMaterial(value){
+  const v=value.trim().toLowerCase();
+  if(!v)return;
+  const matches=items.filter(r=>r.Status==='Active'&&[r.Item_ID,r.Part_Number,r.Item_Name].some(s=>s&&s.toLowerCase()===v));
+  if(matches.length===1)return matches[0];
+}
+const selector='textarea[data-material],input[name=Task_Name],textarea[name=Fact],textarea[name=Impact],textarea[name=Next_Step],textarea[name=Image_Description]';
 function highlight(){
   options.forEach((b,i)=>b.setAttribute('aria-selected',String(i===idx)));
   options[idx]?.scrollIntoView({block:'nearest'});
 }
 function show(el){
-  if(!el?.matches?.(selector)||!el.isConnected)return;
+  if(!el?.matches?.(selector)||!el.isConnected||el.hidden)return;
   close();
   const end=el.selectionStart;
   const match=el.value.slice(0,end).match(/[#＃]([^#＃\n〔〕，。；]{0,65})$/);

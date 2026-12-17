@@ -1,3 +1,4 @@
+import {pmBlocks,summaryOf,widths} from './gridCodec.js';
 import {archivePdf} from './archivePdf.js';
 import {STATUS_LABEL,percent,today,yes} from './model.js';
 import {button,el} from './ui.js';
@@ -269,11 +270,50 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
       y+=h+11;
     }
   }
+  function pdfGrid(blocks,g){
+    const weights=widths(g);
+    // Divide wide sheets into readable groups, repeating the identifier column.
+    for(let start=0;start<weights.length;){
+      const ids=start?[0]:[];
+      while(start<weights.length&&ids.length<8)ids.push(start++);
+      const sum=ids.reduce((n,j)=>n+weights[j],0);
+      const span=Math.max(ids.length*70,Math.min(774,774*g.scale/100));
+      const sizes=ids.map(j=>54+(span-54*ids.length)*weights[j]/sum);
+      let header;
+      g.rows.forEach((row,i)=>{
+        const head=!i&&g.header;
+        const cells=ids.map((j,k)=>lines(row[j],sizes[k]-12,12,head?'bold':'regular'));
+        const count=Math.max(1,...cells.map(c=>c.length));
+        for(let n=0;n<count;n+=22){
+          const h=Math.max(28,Math.min(22,count-n)*18+10,n?0:Math.min(380,g.heights[i]));
+          const block={h,draw:t=>{
+            let x=42;
+            cells.forEach((cell,k)=>{
+              const w=sizes[k];
+              rect(x,t,w,h,0,head?'f0eee8':'fffefb','dedbd2',.8);
+              const style=head?'bold':'regular';
+              cell.slice(n,n+22).forEach((line,b)=>{
+                const left=g.right[ids[k]]?x+w-6-line.reduce((a,v)=>a+width(v.s,12,style),0):x+6;
+                drawLine(line,left,t+18+b*18,12,dark,style);
+              });
+              x+=w;
+            });
+          }};
+          if(head&&count<=22){header=block;if(g.rows.length>1)block.keep=28;}
+          else if(!head)block.repeat=header;
+          blocks.push(block);
+        }
+      });
+      blocks.push({h:9,draw:()=>{}});
+    }
+  }
   function section(blocks,label,value,color,symbol){
     if(!value)return;
-    const rows=lines(value,774);
     heading(blocks,label,color,symbol,23);
-    for(const row of rows)blocks.push({h:23,draw:t=>drawLine(row,42,t+15,13.5,dark)});
+    for(const part of pmBlocks(value)){
+      if(typeof part!=='string')pdfGrid(blocks,part);
+      else if(part)for(const row of lines(part,774))blocks.push({h:23,draw:t=>drawLine(row,42,t+15,13.5,dark)});
+    }
   }
   function heading(blocks,label,color,symbol,keep){
     const gap=blocks.length?26:0;
@@ -293,8 +333,9 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     if(total<limit-90 && y+total>limit)open();
     let offset=0;
     while(offset<blocks.length){
-      room(80+blocks[offset].h+(blocks[offset].keep||0));
-      let h=62,end=offset;
+      const repeated=blocks[offset].repeat;
+      room(80+(repeated?.h||0)+blocks[offset].h+(blocks[offset].keep||0));
+      let h=62+(repeated?.h||0),end=offset;
       while(end<blocks.length && y+h+blocks[end].h+(blocks[end].keep||0)+18<=limit)h+=blocks[end++].h;
       if(end===offset)throw Error('内容过高，无法分页');
       rect(24,y,812,h+16,10,white,'e2e2e2');
@@ -304,6 +345,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
       text(meta,52+tag,y+30,11.5,muted,'mono');
       rule(42,y+47,818,'efefef');
       let t=y+62;
+      if(repeated){repeated.draw(t);t+=repeated.h;}
       for(const block of blocks.slice(offset,end)){block.draw(t);t+=block.h;}
       y+=h+30;offset=end;
     }
@@ -317,7 +359,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   const top=[];
   await media(task,top,false);
   for(const block of top){room(block.h);block.draw(y);y+=block.h;}
-  if(decision)note('当前有效结论',decision.Fact);
+  if(decision)note('当前有效结论',summaryOf(decision.Fact));
   if(dates.length)note('计划调整',dates.map(d=>join([d.day,d.by,(d.before||'未定')+' → '+(d.after||'未定'),d.reason])).join('\n'));
   if(!items.length)plain('暂无可见动态。');
   for(const [index,u] of items.entries()){

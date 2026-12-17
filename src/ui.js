@@ -1,8 +1,14 @@
+import {paintTables,bindTables} from './updateTables.js';
+import {summaryOf} from './gridCodec.js';
 import {paintItems} from './items.js';
 export function el(tag, text = '', className = '') {
   const node = document.createElement(tag);
   if (text !== '') node.textContent = text;
   if (className) node.className = className;
+  if(typeof text==='string'&&text.includes('|')&&text.includes('---')){
+    if(['p','h3'].includes(tag)&&paintTables(node,text))return node;
+    if(['span','summary','button','small'].includes(tag))node.textContent=text=summaryOf(text);
+  }
   if(text)paintItems(node,text);
   return node;
 }
@@ -51,6 +57,7 @@ export function table(headers, rows, empty = '暂无记录') {
     for (const value of values) {
       const cell = row.insertCell();
       if (value instanceof Node) cell.append(value);
+      else if(typeof value==='string'&&value.includes('|')&&paintTables(cell,value))continue;
       else cell.textContent = value === '' || value == null ? '—' : String(value);
     }
   }
@@ -87,6 +94,7 @@ export function field(label, name, options = {}) {
   if (type !== 'checkbox') input.value = value;
   input.placeholder = placeholder;
   wrapper.append(input);
+  if(type==='textarea'&&['Fact','Impact','Next_Step'].includes(name))bindTables(input);
   return { wrapper, input };
 }
 

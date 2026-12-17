@@ -1,3 +1,4 @@
+import {mailGrid} from './gridCodec.js';
 import { button, el } from './ui.js';
 
 const QUICK_PICK_LIMIT = 20;
@@ -10,7 +11,7 @@ export function mentionEmailHtml(subject, fact, message, url) {
     '<div style="max-width:620px;margin:auto;background:#faf7f0;border:1px solid #d8d0c4;border-radius:10px;overflow:hidden">' +
     '<div style="background:#201e1a;color:white;padding:18px;font-weight:bold">' + escape(subject) + '</div>' +
     '<div style="padding:18px"><p>请查看这条项目动态。</p>' + (message ? '<p>' + prose(message) + '</p>' : '') +
-    '<div style="padding:14px;border-left:3px solid #e4b92e;background:#f1ebe0"><strong>本次动态</strong><p>' + prose(fact) + '</p></div>' +
+    '<div style="padding:14px;border-left:3px solid #e4b92e;background:#f1ebe0"><strong>本次动态</strong><div>' + mailGrid(fact,prose,4500) + '</div></div>' +
     '<p><a style="display:inline-block;background:#f3cf4b;color:#24211d;padding:10px 16px;border-radius:5px;text-decoration:none"' +
     (url ? ' href="' + escape(url) + '"' : '') + '>打开动态页面 ↗</a></p></div></div></div>';
 }

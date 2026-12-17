@@ -111,7 +111,7 @@ async function renderTaskShare(hash) {
     }
     entry.append(el('p', [update.date, update.type, update.status].filter(Boolean).join(' · '), 'muted'));
     for (const [label, value] of [['事实', update.fact], ['影响', update.impact], ['下一步', update.next]]) {
-      if (value) entry.append(el('p', label + ' · ' + value, 'shared-update-text'));
+      if (value) entry.append(el('p', label + (value.includes('|')?'\n':' · ') + value, 'shared-update-text'));
     }
     entry.append(...sharedMedia(update));
     if (entry === selected && snapshot.comment?.text) {

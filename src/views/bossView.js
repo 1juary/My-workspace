@@ -1,3 +1,4 @@
+import {summaryOf} from '../gridCodec.js';
 import {exceptionPanel} from '../schedule.js';
 import { STATUS, STATUS_LABEL, activeLoad, driLoads, percent, reportSnapshot, watchedTasks, yes } from '../model.js';
 import { METRICS, UPDATE_HEADERS, loadLibrary, saveExcel, saveMarkdown } from '../export.js';
@@ -26,8 +27,8 @@ export function reportSections(report) {
     const top = el('div', '', 'heading');
     top.append(badge(type, type === 'Blocker' ? 'risk' : 'warn'), el('span', [project, date].filter(Boolean).join(' · '), 'mono'));
     card.append(top, el('h3', fact));
-    if (impact) card.append(el('p', '影响 · ' + impact, 'risk-fact'));
-    if (next) card.append(el('p', '下一步 · ' + next, 'risk-next'));
+    if (impact) card.append(el('p', '影响\n' + impact, 'risk-fact'));
+    if (next) card.append(el('p', '下一步\n' + next, 'risk-next'));
     radar.append(card);
   }
   if (!radar.childElementCount) radar.append(el('p', '暂无已发布的管理层关注事项', 'empty'));
@@ -136,7 +137,7 @@ function projectScores(model, compact = false) {
     const tasks = model.tasks.filter(task => task.Project_ID === project.Project_ID);
     const average = Math.round(tasks.reduce((sum, task) => sum + percent(task.Progress), 0) / Math.max(1, tasks.length));
     const latest = model.updates.find(update => update.Project_ID === project.Project_ID && update.Publish_Status === 'Published');
-    const fact = String(latest?.Fact || '');
+    const fact = summaryOf(latest?.Fact || '');
     const characters = Array.from(fact);
     return [average, compact && characters.length > 120 ? characters.slice(0, 120).join('') + '…' : fact];
   });
