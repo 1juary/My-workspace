@@ -12,7 +12,7 @@ export function createApi(config, fetcher = globalThis.fetch) {
   async function call(action, payload = {}, requestId) {
     const { url, token, spreadsheetId, driveRootId } = config;
     const body = { action, payload, token, spreadsheetId, driveRootId };
-    if (requestId) body.client_request_id = requestId;
+    if (requestId) { body.client_request_id = requestId; body.delta = true; }
     let response;
     let result;
     try {
@@ -40,7 +40,11 @@ export function createApi(config, fetcher = globalThis.fetch) {
 
   return {
     call,
-    async bootstrap() { return validateBootstrap(await call('getBootstrapData')); }
+    async bootstrap() { const result=await call('getBootstrapData');
+      const value=validateBootstrap(result);
+      if(typeof result.syncVersion==='string')value.syncVersion=result.syncVersion;
+      if(result.scope)value.scope=result.scope;
+      return value; }
   };
 }
 

@@ -250,6 +250,10 @@ export function renderRecords(ctx) {
       const taskTitle = task => {
         const link = button(task.Task_Name, () => ctx.openTask(task.Task_ID,false,false,hits.get(task.Task_ID)?.[0],query), 'text-button');
         link.title = task.Task_Name;
+        if(task._sync){
+          link.dataset.sync=task._sync;
+          link.title+=' · '+syncLabel(task);
+        }
         if (task.Image_URL) {
           link.classList.add('record-has-image');
           link.setAttribute('aria-label', task.Task_Name + '，含图片');
@@ -357,6 +361,7 @@ export function renderRecords(ctx) {
         }
         const card = button(task.Task_Name, () => ctx.openTask(task.Task_ID,false,false,hits.get(task.Task_ID)?.[0],query), 'kanban-card');
         card.dataset.recordTask = task.Task_ID;
+        if(task._sync)card.dataset.sync=task._sync;
         card.classList.toggle('record-selected', ctx.getSelectedTaskId?.() === task.Task_ID);
         card.append(el('span', summary, 'muted'));
         if (isOverdue(task, day)) card.dataset.overdue = 'true';
@@ -626,6 +631,20 @@ function attentionButton(ctx, row, isTask) {
   return star;
 }
 
+function syncLabel(row){
+  return row._sync==='blocked'?'需核对':row._sync==='retry'?'等待重试':'待同步';
+}
+function syncIndicator(row){
+  const b=button(syncLabel(row),()=>{
+    const queue=document.getElementById('queue');
+    if(queue&&!queue.hidden&&!document.querySelector('dialog:modal')){
+      queue.open=true;queue.scrollIntoView({block:'nearest'});
+    }
+  },'local-sync-badge');
+  b.dataset.sync=row._sync;
+  b.title='本机修改 · 查看顶部同步队列';
+  return b;
+}
 export function taskDetails(ctx, task) {
   const { model } = ctx;
   const body = el('div', '', 'view-stack task-details');
@@ -644,6 +663,7 @@ export function taskDetails(ctx, task) {
     summary.append(projectLabel);
   }
   summary.append(taskStatus(task));
+  if(task._sync)summary.append(syncIndicator(task));
 
   for (const [label, value] of [
     ['负责人', task.DRI], ['进度', percent(task.Progress) + '%'], ['截止', task.Due_Date]
@@ -701,6 +721,7 @@ export function taskDetails(ctx, task) {
     entry.dataset.updateId = update.Update_ID;
     const header = el('div', '', 'update-entry-header');
     if (index === 0) header.append(el('h2', '最新动态'));
+    if(update._sync)header.append(syncIndicator(update));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
     if (!ctx.readOnly && update.Created_By && update.Created_By !== 'WebWorkbench') meta.push(update.Created_By);
     header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));

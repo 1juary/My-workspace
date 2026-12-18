@@ -1,0 +1,7 @@
+.records-table .text-button[data-sync]::before,.kanban-card[data-sync]::before{
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#bb8124;margin-right:6px;vertical-align:middle;
+}
+.records-table .text-button[data-sync="blocked"]::before,.kanban-card[data-sync="blocked"]::before{background:#b53b2e}
+button.local-sync-badge{color:#875609;background:#fff6dc;border:1px solid #ead8ae;font-size:11px;min-height:0;height:21px;padding:0 6px;white-space:nowrap}
+button.local-sync-badge[data-sync="blocked"]{color:#9d3025;background:#fff1ec;border-color:#eccac4}
+

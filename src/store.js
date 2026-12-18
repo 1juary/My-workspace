@@ -95,7 +95,7 @@ function writeScope({ action, payload }) {
   return '';
 }
 
-export function createQueue({ store, connection, api, active = () => true, clock = Date.now, exclusive }) {
+export function createQueue({ store, connection, api, active = () => true, clock = Date.now, exclusive, onCommit }) {
   let running;
   async function drain() {
     const records = (await store.requests(connection)).sort(byQueueOrder);
@@ -111,8 +111,9 @@ export function createQueue({ store, connection, api, active = () => true, clock
         suspended.add(scope);
         continue;
       }
+      let result;
       try {
-        const result = await api.call(record.action, record.payload, record.requestId || record.id);
+        result = await api.call(record.action, record.payload, record.requestId || record.id);
         if (record.action === 'createUpdate' && result?.pendingProgress) {
           const p = record.payload;
           const payload = {Task_ID:p.Task_ID, baseTask:p.baseTask};
@@ -120,6 +121,7 @@ export function createQueue({ store, connection, api, active = () => true, clock
           if (p.Progress_After_Update !== undefined && p.Progress_After_Update !== '') payload.Progress = p.Progress_After_Update;
           await store.save({...record, action:'updateTask', payload, requestId:crypto.randomUUID(),
             error:'动态已保存，进度或状态冲突，请核对',errorCode:'VERSION_CONFLICT',state:'blocked'});
+          onCommit?.(record,result);
           suspended.add(scope);
           completed++;
           if (!scope) break;
@@ -137,6 +139,7 @@ export function createQueue({ store, connection, api, active = () => true, clock
         continue;
       }
       await store.remove(record.id);
+      onCommit?.(record,result);
       completed++;
     }
     return completed;

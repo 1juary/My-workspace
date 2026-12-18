@@ -10,6 +10,7 @@ const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join
 
 export function exitMember() {
   sessionStorage.removeItem(sessionKey);
+  sessionStorage.removeItem('pm.confirmed');
   location.replace(address());
   if (location.search === '?team') location.reload();
 }
@@ -18,13 +19,14 @@ export async function memberLogin() {
   const saved = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
   if (saved && saved.until > Date.now()) {
     try {
-      await createApi(saved).call('teamVersion');
-      return saved;
+      const {scope}=await createApi(saved).call('teamVersion');
+      return {...saved,verifiedScope:scope};
     } catch (e) {
       if (e.code !== 'UNAUTHORIZED') throw e;
     }
   }
   sessionStorage.removeItem(sessionKey);
+  sessionStorage.removeItem('pm.confirmed');
   const form = el('form','','view-stack');
   const input = field('个人访问密钥','memberKey',{type:'password',required:true});
   input.input.autocomplete = 'off';

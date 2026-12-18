@@ -1,6 +1,7 @@
 import { renderIdentity } from './avatars.js';
 import { memberMode, memberLogin, exitMember, teamManager } from './team.js?v=faces1';
 import { showHelp, displayValue } from './guide.js';
+import { projectView,mergeDelta } from './liveView.js';
 import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
 
@@ -102,8 +103,9 @@ function renderSync(current) {
   else if (current.error) problems.push(current.live ? '缓存失败' : '同步失败');
   if (current.queueError || (current.queueChecked && !current.queue)) problems.push('本机存储不可用');
   if (pending.some(isConflict)) problems.push('同事已修改，请核对');
-  if (pending.some(r => !isConflict(r) && (r.state === 'blocked' || r.error))) problems.push('提交失败');
-  const waiting = pending.length ? pending.length + ' 笔待提交' : '';
+  if (pending.some(r => !isConflict(r) && r.state === 'blocked')) problems.push('提交失败');
+  else if(navigator.onLine&&pending.some(r=>r.state==='pending'&&r.error))problems.push('等待重试');
+  const waiting = pending.some(r=>r.state!=='blocked') ? (navigator.onLine?'同步中 · ':'本机待提交 · ') + pending.filter(r=>r.state!=='blocked').length : '';
   const detail = [current.live && navigator.onLine ? '已连接 GAS' : 'GAS 连接待确认',
     current.savedAt && '数据时间 ' + localTime(current.savedAt),
     current.error, ...new Set(pending.map(r => r.error).filter(Boolean)),
@@ -116,7 +118,7 @@ function renderSync(current) {
   } else if (problems.length || waiting) {
     kind = problems.length ? 'error' : 'pending';
     label = [...problems, waiting].filter(Boolean).join(' · ');
-  } else if (current.refreshing || !current.live || !current.queue || current.reconciling || current.saving) {
+  } else if (current.refreshing || !current.live || !current.queue || current.reconciling || current.saving || current.guideEdits.length) {
     kind = 'busy';
     label = '同步中';
   } else {
@@ -126,6 +128,24 @@ function renderSync(current) {
   mode.dataset.kind = kind;
   if (mode.textContent !== label) mode.textContent = label;
   byId('sync-state').textContent = current.config ? [label, ...detail].join('\n') : '演示数据仅保留在当前页面。';
+}
+
+function visibleSnapshot(s){
+  const memo=s.projection;
+  if(memo&&memo.base===s.snapshot&&memo.queue===s.records&&memo.guide===s.guideEdits)return memo.value;
+  const value=projectView(s.snapshot,[...s.records,...s.guideEdits]);
+  s.projection={base:s.snapshot,queue:s.records,guide:s.guideEdits,value};
+  return value;
+}
+async function cacheConfirmed(s,value){
+  if(session!==s)return;
+  try{
+    if(memberMode){
+      if(value.scope)sessionStorage.setItem('pm.confirmed',JSON.stringify({scope:value.scope,until:s.config.until,value,savedAt:s.savedAt}));
+    }else if(s.store&&s.key)await s.store.saveSnapshot(s.key,value);
+  }catch{
+    if(!memberMode)s.error='已读取数据，本地缓存保存失败';
+  }
 }
 
 function render() {
@@ -146,14 +166,15 @@ function render() {
   byId('sync-now').disabled = !current.queue || !current.records.length;
 
   const day = today();
-  const changed = lastSession !== current || lastSnapshot !== current.snapshot || lastDay !== day;
+  const view=visibleSnapshot(current);
+  const changed = lastSession !== current || lastSnapshot !== view || lastDay !== day;
   if (changed) {
-    if (lastSession !== current || lastSnapshot?.data !== current.snapshot?.data || lastDay !== day) {
-      renderDashboard(current);
+    if (lastSession !== current || lastSnapshot?.data !== view?.data || lastDay !== day) {
+      renderDashboard({snapshot:view});
     }
-    workspace.render(current.snapshot, current, mock ? 'mock' : 'gas');
+    workspace.render(view, current, mock ? 'mock' : 'gas');
     lastSession = current;
-    lastSnapshot = current.snapshot;
+    lastSnapshot = view;
     lastDay = day;
   }
   showMessage('snapshot-info', mock ? '演示数据仅保留在当前页面。' :
@@ -342,6 +363,7 @@ async function reviewQueueRecord(current, record) {
 
 async function submitAction(action, payload) {
   const current = session;
+  if(payload?.Resource_ID?.startsWith('local-')||payload?.relationId?.startsWith('local-')||payload?.recordId?.startsWith('local-'))throw Error('请等资源同步后再编辑');
   if (memberConfig?.profile.role === 'Viewer') throw Error('当前账号仅可查看');
   if (action === 'createUpdate' && payload.baseTask) payload.keepTextOnConflict = true;
   if (!current.config) {
@@ -359,7 +381,7 @@ async function submitAction(action, payload) {
   try {
     await enqueue(current.store, current.key, action, payload);
     if (session !== current) return;
-    notify('已保存在本机，等待同步');
+    if(!navigator.onLine)notify('已保存在本机，联网后同步');
     try { await readQueue(current); }
     catch { notify('已保存本地请求，暂时无法刷新队列'); }
     finally { void flush(current); }
@@ -371,6 +393,7 @@ async function submitAction(action, payload) {
 
 async function readQueue(current) {
   if (!current.store || !current.key) return;
+  const sequence=current.queueRead=(current.queueRead||0)+1;
   let records;
   try {
     records = (await current.store.requests(current.key)).sort(byQueueOrder);
@@ -379,12 +402,13 @@ async function readQueue(current) {
     if (session === current) renderSync(current);
     throw error;
   }
+  if(sequence!==current.queueRead)return;
   const recovered = current.queueError;
   current.queueError = false;
   const changed = records.length !== current.records.length ||
     records.some((record, index) => record.id !== current.records[index].id ||
       record.attempts !== current.records[index].attempts || record.state !== current.records[index].state);
-  current.records = records;
+  if(changed)current.records = records;
   if (changed && session === current) render();
   else if (recovered && session === current) renderSync(current);
 }
@@ -394,25 +418,26 @@ async function refresh(current = session) {
   current.refreshing = (async () => {
     try {
       const snapshot = await current.api.bootstrap();
+      if(current!==session)return;
+      if(memberMode&&current.snapshot?.scope&&snapshot.scope&&current.snapshot.scope!==snapshot.scope){exitMember();return;}
       // Bootstrap contains business tables, optimistic concurrency tokens and mail receipts.
       // Reuse unchanged tables even when a mail receipt or revision has changed.
       const previous = current.snapshot;
       if (previous && JSON.stringify(previous.data) === JSON.stringify(snapshot.data)) {
         snapshot.data = previous.data;
       }
-      if (!previous || JSON.stringify(previous.activity)!==JSON.stringify(snapshot.activity) || previous.data !== snapshot.data || previous.teamEnabled !== snapshot.teamEnabled || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
+      if (!previous || previous.syncVersion!==snapshot.syncVersion || previous.scope!==snapshot.scope || JSON.stringify(previous.activity)!==JSON.stringify(snapshot.activity) || previous.data !== snapshot.data || previous.teamEnabled !== snapshot.teamEnabled || previous.taskBossAttention !== snapshot.taskBossAttention || previous.workbenchStorage !== snapshot.workbenchStorage ||
           JSON.stringify(previous.taskRevisions) !== JSON.stringify(snapshot.taskRevisions) ||
           JSON.stringify(previous.notificationReceipts) !== JSON.stringify(snapshot.notificationReceipts)) {
         current.snapshot = snapshot;
       }
+      current.seenVersion=snapshot.syncVersion??current.seenVersion;
+      current.lastFull=Date.now();current.checkExtras=false;
       current.savedAt = new Date().toISOString();
       current.live = true;
       if(session===current)void syncItems(current);
       current.error = '';
-      if (!memberMode && current.store && current.key) {
-        try { await current.store.saveSnapshot(current.key, snapshot); }
-        catch { current.error = '已读取数据，本地缓存保存失败'; }
-      }
+      await cacheConfirmed(current,snapshot);
     } catch (error) {
       current.live = false;
       current.error = error.message;
@@ -426,31 +451,73 @@ async function refresh(current = session) {
 }
 
 async function flush(current = session) {
-  if (!current.queue || session !== current) return;
-  let completed;
-  try {
-    completed = await current.queue.flush();
-    if (completed) current.reconciling = (current.reconciling || 0) + 1;
-    await readQueue(current);
-    if (completed && session === current) {
-      await current.refreshing;
-      await refresh(current);
-      if(session===current && current.live && !current.records.length)notify('已同步至工作台');
+  if(!current.queue||current!==session)return;
+  if(current.draining){current.again=true;return current.draining;}
+  current.draining=(async()=>{
+    try{
+      do{
+        current.again=false;
+        const completed=await current.queue.flush();
+        if(current!==session)return;
+        const hadReceipts=completed||current.acks.length;
+        if(hadReceipts){
+          current.reconciling=true;
+          await current.refreshing;
+          if(current!==session)return;
+          // Delayed refreshes finish before a receipt is applied, never afterwards.
+          let next=current.snapshot;
+          let full=!next||!current.live;
+          for(const [record,result] of current.acks){
+            if(full)break;
+            const delta=result?.delta;
+            if(!delta||delta.before!==next.syncVersion){full=true;break;}
+            const merged=mergeDelta(next,record,result);
+            if(!merged){full=true;break;}
+            next={...merged,syncVersion:delta.version};
+            // Activity and plan metadata are stored outside the business rows.
+            if(record.payload.Due_Date!==undefined||record.action==='createTask'||
+              record.payload.Publish_Status==='Draft'||record.payload.Update_Type==='Decision'||record.action==='editUpdate'&&record.payload.Update_Type||
+              ['Status','Progress','Progress_After_Update','Status_After_Update'].some(k=>record.payload[k]!==undefined&&record.payload[k]!==''))current.checkExtras=true;
+          }
+          if(full){
+            await refresh(current);
+            if(!current.live)return;
+          }else{
+            current.snapshot=next;
+            current.seenVersion=next.syncVersion;
+            current.savedAt=new Date().toISOString();
+            await cacheConfirmed(current,next);
+          }
+          current.acks.length=0;
+        }
+        const previous=current.records;
+        await readQueue(current);
+        if(!hadReceipts&&!current.records.length&&previous.some(r=>r.state==='pending')&&navigator.onLine)await refresh(current);
+        if(!hadReceipts&&current.records.some(r=>r.state==='blocked'&&!previous.some(p=>p.id===r.id&&p.state==='blocked')))await refresh(current);
+        current.reconciling=false;
+        if(session===current)renderSync(current);
+      }while(current.again&&session===current);
+    }catch{
+      current.queueError=true;
+      if(session===current)notify('同步暂不可用，记录保留在本机，刷新后可重试');
+    }finally{
+      current.draining=null;current.reconciling=false;
+      if(session===current)renderSync(current);
     }
-  } catch {
-    current.queueError = true;
-    if (session === current) renderSync(current);
-    if (session === current) notify('同步暂不可用，记录保留在本机，刷新后可重试');
-  } finally {
-    if (completed) {
-      current.reconciling--;
-      if (session === current) renderSync(current);
-    }
-  }
+  })();
+  return current.draining;
 }
 
 async function activate(config) {
-  const current = { config, snapshot: config ? null : demoSnapshot, records: [], error: '', live: false };
+  const current = { config, acks:[], guideEdits:[], snapshot: config ? null : demoSnapshot, records: [], error: '', live: false };
+  if(memberMode&&config?.verifiedScope){
+    try{
+      const cached=JSON.parse(sessionStorage.getItem('pm.confirmed'));
+      if(cached?.scope===config.verifiedScope&&cached.until===config.until&&config.until>Date.now()){
+        current.snapshot=cached.value;current.savedAt=cached.savedAt;
+      }else sessionStorage.removeItem('pm.confirmed');
+    }catch{}
+  }
   session = current;
   syncItems(current);
   if (projectDialog.open) projectDialog.close();
@@ -483,6 +550,7 @@ async function activate(config) {
       }
       await readQueue(current);
       current.queue = createQueue({ store: current.store, connection: current.key, api: current.api,
+        onCommit:(record,result)=>current.acks.push([record,result]),
         active: () => session === current && navigator.onLine });
     }
   } catch {
@@ -604,17 +672,33 @@ window.addEventListener('storage', event => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && navigator.onLine) {
-    void refresh();
+    if(!session.live||!session.snapshot?.teamEnabled||Date.now()-session.lastFull>=300000)void refresh();
+    else void pollVersion();
     void flush();
   }
 });
 window.setInterval(() => { if (navigator.onLine) void flush(); }, 5000);
-window.setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
+window.setInterval(() => {
+  if(!document.hidden&&navigator.onLine&&(!session.live||!session.snapshot?.teamEnabled||Date.now()-session.lastFull>=300000))void refresh();
+},60000);
 const workspace = createWorkspace({ submit: submitAction, notify, activityCall: async(action,payload,id=crypto.randomUUID())=>{
   const current=session;
-  await current.api.call(action,payload,id);
-  await current.refreshing;
-  await refresh(current);
+  const preview=['setWaiting','setConclusion'].includes(action);
+  if(['sendReminder','setConclusion','setWaiting'].includes(action)&&visibleSnapshot(current)?.data.Task_Master.find(t=>t.Task_ID===payload.Task_ID)?._sync)
+    throw Error('请等任务同步完成后再操作');
+  if(preview){
+    current.guideEdits=[...current.guideEdits,{action,payload,id,addedAt:Date.now()}];render();
+  }
+  try{
+    await current.api.call(action,payload,id);
+    await current.refreshing;
+    await refresh(current);
+  }finally{
+    if(preview){
+      current.guideEdits=current.guideEdits.filter(r=>r.id!==id);
+      if(session===current)render();
+    }
+  }
 }, resourceShare: async (action, payload) => {
   if (!session.api || !navigator.onLine) throw new Error('请先连接 GAS');
   const endpoint = session.config.url;
@@ -631,6 +715,10 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
 }, sendMention: async (payload, id) => {
   const current = session;
   if (!current.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后再发送');
+  const live=visibleSnapshot(current)?.data;
+  const target=live?.Update_Log.find(u=>u.Update_ID===payload.updateId);
+  if(live?.Task_Master.find(t=>t.Task_ID===target?.Task_ID)?._sync)throw Error('任务尚未同步，请稍后发送');
+  if(visibleSnapshot(current)?.data.Update_Log.find(u=>u.Update_ID===payload.updateId)?._sync)throw Error('该动态尚未同步，请稍后发送');
   const result = await current.api.call('notifyUpdateGroup', payload, id);
   if (session === current && current.snapshot && result.notificationReceipts?.length) {
     const receipts = new Map((current.snapshot.notificationReceipts || []).map(item => [item.id, item]));
@@ -649,19 +737,21 @@ byId('team-manage').onclick = ()=>{
   teamManager(session.api, session.config, session.snapshot.data.Project_Master.filter(p=>!isArchived(p)));
 };
 let checking = false;
-window.setInterval(async ()=>{
+async function pollVersion(){
   const s = session;
-  if (checking || !s?.api || document.hidden || !navigator.onLine || !s.snapshot?.teamEnabled) return;
+  if (checking || (s?.draining&&s.records.length) || s?.refreshing || !s?.api || document.hidden || !navigator.onLine || !s.snapshot?.teamEnabled) return;
   checking = true;
   try {
-    const {version} = await s.api.call('teamVersion');
-    if (session === s && version && version !== s.seenVersion) {
+    const {version,scope} = await s.api.call('teamVersion');
+    if(memberMode&&session===s&&scope&&s.snapshot?.scope&&scope!==s.snapshot.scope){exitMember();return;}
+    if (session === s && !s.draining && (s.checkExtras || !s.live || (version && version !== s.seenVersion))) {
       await refresh(s);
-      if (s.live) s.seenVersion = version;
+      if (s.live && s.snapshot?.syncVersion===undefined) s.seenVersion = version;
     }
   } catch { /* Full refresh is the fallback. */ }
   finally { checking = false; }
-}, 15000 + Math.floor(Math.random()*3000));
+}
+window.setInterval(pollVersion,15000+Math.floor(Math.random()*3000));
 installItems(()=>session,id=>workspace.openTask(id));
 void activate(memberConfig || (standalonePreview ? null : loadConfig()));
 

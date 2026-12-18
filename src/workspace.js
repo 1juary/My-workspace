@@ -80,6 +80,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   function current() {
     return { draftScope:source?.key || mode, activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
+      syncPending:id=>source?.saving||source?.reconciling||(!id?source?.records?.length||source?.guideEdits?.length:
+        dataModel(snapshot.data).allTasks.get(id)?._sync),
       pendingAttention: (action, key, id) => source.records?.findLast(record =>
         record.action === action && record.payload[key] === id && Object.hasOwn(record.payload, 'Boss_Attention')),
       getSelectedTaskId: () => drawer?.shell.open ? drawer.id : '', preserveRecordsLayout,
@@ -130,6 +132,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     shell = dialog('挂接报告与目录', form);
   }
   function openResource(row) {
+    if(row?._sync)return notify('请等资源同步后再编辑');
     const form = resourceEditor(current(), row, async payload => {
       await submit('saveResource', payload);
       shell.close();
@@ -137,6 +140,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const shell = dialog(row ? '编辑资源' : '新增资源', form);
   }
   function openMention(update) {
+    if(update._sync||current().syncPending(update.Task_ID))return notify('任务有未同步的修改，请同步后再发送');
     if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
     const people = mentionPeople(current().model.people);
     if (!people.length) return notify('请在 DRI_Master 中补充有效的邮箱地址');
@@ -271,6 +275,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     } else ruleStatus.hidden = true;
   }
   function openImage(kind, row) {
+    if(row?._sync&&row.Image_URL?.startsWith('data:'))return notify('图片正在上传，请同步后再编辑');
     const form = imageEditor(kind, row, async payload => {
       await submit('editImage', payload);
       shell.close();
@@ -279,11 +284,13 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     shell.acceptImage = form.acceptImage;
   }
   async function removeLink(row) {
+    if(row?._sync)return notify('请等资源同步后再删除关联');
     if (!window.confirm('移除此处关联「' + row.Resource_Name + '」？')) return;
     try { await submit('removeResourceLink', { ownerType: row.ownerType, relationId: row.relationId }); }
     catch (error) { notify(error.message); }
   }
   async function archiveResource(row) {
+    if(row?._sync)return notify('请等资源同步后再归档');
     if (source?.config?.profile) return notify('请联系管理员归档资源');
     if (!window.confirm('从资源目录及所有关联视图移除「' + row.Resource_Name + '」？')) return;
     try {
@@ -299,6 +306,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const form = captureForm(ctx, 'Update', { task, onSaved: () => {
       editor.dirty = false;
       host.replaceChildren();
+      editor.shell.scrollTop=0;
       editor.shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
       render();
     } });

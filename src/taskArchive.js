@@ -391,6 +391,7 @@ export function exportPanel(ctx,task){
   status.setAttribute('role','status');
   const run=button('导出 PDF',async()=>{
     if(run.disabled)return;
+    if(ctx.syncPending?.(task.Task_ID)){status.textContent='此任务有待同步或冲突的修改，请核对后再导出。';return;}
     run.disabled=true;
     status.textContent='整理记录…';
     try{

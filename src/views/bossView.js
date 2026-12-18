@@ -283,6 +283,9 @@ export function renderBoss(ctx) {
   });
 
   share.classList.add('primary');
+  const confirmed=e=>{
+    if(ctx.syncPending?.()){e.stopImmediatePropagation();notify('请等修改同步完成后再导出或分享');}
+  };
   const draftCount = model.updates.filter(update =>
     yes(update.Boss_Attention) && update.Publish_Status !== 'Published').length;
   const chartGrid = el('div', '', 'chart-grid');
@@ -310,6 +313,7 @@ export function renderBoss(ctx) {
   updates.append(el('summary', '完整已发布动态 · ' + report.updates.length + ' 条'), feed);
   const actions = heading('BOSS 汇报', [button('导出 Markdown', () => saveMarkdown(report)), excel, share]);
   actions.querySelector('.actions').prepend(el('span', '汇报日期 ' + report.day, 'boss-date muted'));
+  actions.addEventListener('click',confirmed,true);
   content.append(actions,
     executiveHero(report, completion, counts[STATUS.indexOf('Done')]), executiveProjects(report, projectScores(model), ctx),
     ...exceptionPanel(ctx,report.day), ...watchPanels(report, ctx), executiveRisks(report, draftCount), chartGrid, statusPanel, updates);
