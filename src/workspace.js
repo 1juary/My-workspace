@@ -1,6 +1,6 @@
 import {drawerLayout} from './drawerEdit.js';
 import {hasShipping,contactText,shippingCards} from './items.js';
-import {compactUpdate} from './compact.js';
+import {compactUpdate,compactHistory} from './compact.js';
 import {locate} from './guide.js';
 import { observe } from './activity.js';
 import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
@@ -101,7 +101,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     });
     form.querySelector('[type=submit]').before(button('取消编辑',()=>cancel(false),'cancel-inline'));
   }
-  function openUpdateEditor(update){
+  function openUpdateEditor(update,section='text',resource){
     const d=drawer;
     if(!d?.shell.open||current().readOnly)return;
     if(d.cancelEdit&&!d.cancelEdit(false))return;
@@ -112,16 +112,30 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     if(!entry||!original)return notify('这条动态已不可用，请刷新查看');
     const offset=entry.getBoundingClientRect().top;
     const accept=d.shell.acceptImage;
-    const form=updateEditor(original,async(action,payload)=>{
+    if(resource?._sync)return notify('请等资源同步后再编辑');
+    if(section==='image'&&original._sync&&original.Image_URL?.startsWith('data:'))return notify('图片正在上传，请同步后再编辑');
+    async function save(action,payload){
       if(action)await submit(action,payload);
       finish(true);
-    },snapshot.activity);
+    }
+    let form;
+    if(section==='image')form=imageEditor('Update',original,payload=>save('editImage',payload));
+    else if(section==='attach')form=attachForm('Update',id,save);
+    else if(section==='resource')form=resourceEditor(current(),resource,payload=>save('saveResource',payload));
+    else {
+      form=updateEditor(original,save,snapshot.activity);
+      compactHistory(form);
+    }
+    form.classList.add('update-editor');
+    entry.querySelector('.update-entry-header').dataset.caption={
+      image:'编辑动态图片',attach:'挂接动态报告',resource:'编辑关联资源',text:'编辑动态'
+    }[section];
     function finish(saved){
       if(drawer!==d||!d.shell.open)return false;
       if(!saved&&form.querySelector('[type=submit]').disabled&&warning.hidden)return false;
       if(!saved&&d.dirty&&!window.confirm('放弃尚未保存的动态修改？'))return false;
       d.dirty=false;d.cancelEdit=null;d.editing=null;d.shell.acceptImage=accept;
-      entry.classList.remove('editing-entry');form.remove();d.layout(false);
+      entry.classList.remove('editing-entry');entry.removeChild(form);d.layout(false);
       refreshDrawer();
       const restore=()=>{
         if(drawer!==d||d.cancelEdit)return;
@@ -136,7 +150,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       return true;
     }
     d.editing=original;
-    d.shell.acceptImage=()=>notify('请用「编辑动态图片」修改图片');
+    d.shell.acceptImage=form.acceptImage ? file=>{d.dirty=true;return form.acceptImage(file);} : ()=>notify('请用「编辑动态图片」修改图片');
     const warning=el('small','','edit-conflict');warning.hidden=true;warning.setAttribute('role','status');
     form.prepend(warning);
     entry.classList.add('editing-entry');
@@ -144,7 +158,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     beginEditor(d,form,finish);
     const top=d.shell.querySelector('.dialog-heading').getBoundingClientRect().bottom+8;
     d.shell.scrollTop+=entry.getBoundingClientRect().top-top;
-    form.querySelector('textarea:not([hidden])')?.focus({preventScroll:true});
+    form.querySelector('[name=Fact],input[name=Resource_Name],textarea[name=Image_Description]')?.focus({preventScroll:true});
   }
 
   function openCapture(kind, options = {}) {
@@ -492,7 +506,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       const row=ctx.model.updates.find(u=>u.Update_ID===old.Update_ID&&u.Task_ID===id);
       const warning=body.querySelector('.edit-conflict');
       if(warning){
-        const changed=!task||!row||['Fact','Impact','Next_Step','Update_Type','Update_Date','Publish_Status','Boss_Attention'].some(k=>old[k]!==row[k]);
+        const changed=!task||!row||['Fact','Impact','Next_Step','Image_URL','Image_Description','Update_Type','Update_Date','Publish_Status','Boss_Attention'].some(k=>old[k]!==row[k]);
         warning.hidden=!changed;
         warning.textContent=!changed?'':!task||!row?'原记录已不可用，请复制正文后取消编辑。':'同事已更新这条动态。你的输入已保留，保存时会核对冲突字段。';
         if(!task||!row)body.querySelector('.update-editor [type=submit]').disabled=true;

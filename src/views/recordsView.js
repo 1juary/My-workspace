@@ -521,10 +521,10 @@ export function renderRecords(ctx) {
   return { content, refresh, fit, cleanup: () => observer.disconnect() };
 }
 
-function linkedResources(ctx, resources) {
+function linkedResources(ctx, resources, update) {
   const list = resourceList(resources, ctx.readOnly || (ctx.member && ctx.member.project !== '*') ? null : row => {
     const actions = el('div', '', 'actions');
-    actions.append(button('编辑资源', () => ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
+    actions.append(button('编辑资源', () => update ? ctx.openUpdateEditor(update,'resource',row) : ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
     return actions;
   });
   if (resources.length) list.classList.add('records-linked-resources');
@@ -755,13 +755,13 @@ export function taskDetails(ctx, task) {
       fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
     const resources = model.related('Update', update.Update_ID);
     if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
-    if (resources.length) entry.append(linkedResources(ctx, resources));
+    if (resources.length) entry.append(linkedResources(ctx, resources, update));
     if (!ctx.readOnly) {
       const tools = el('div', '', 'update-actions');
       tools.append(
         button('邮件通知', () => ctx.openMention(update)),
-        button('编辑动态图片', () => ctx.openImage('Update', update)),
-        button('挂接动态报告', () => ctx.openAttach('Update', update.Update_ID), 'update-attach')
+        button('编辑动态图片', () => ctx.openUpdateEditor(update,'image')),
+        button('挂接动态报告', () => ctx.openUpdateEditor(update,'attach'), 'update-attach')
       );
       pinButton(ctx,task,update,tools);
       entry.append(tools);

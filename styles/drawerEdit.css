@@ -6,7 +6,7 @@
 .task-updates .update-entry.editing-entry{margin-left:0;padding:12px;border:1px solid var(--border-hairline);border-left:3px solid #547775;background:var(--bg-elevated);border-radius:6px}
 .editing-entry>:not(.update-entry-header,.update-editor),.editing-entry .update-tools,.editing-entry .update-entry-header h2{display:none!important}
 .editing-entry>.update-entry-header{justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 12px}
-.editing-entry>.update-entry-header::before{content:'编辑动态';font-size:14px;color:#305951;font-weight:650}
+.editing-entry>.update-entry-header::before{content:attr(data-caption);font-size:14px;color:#305951;font-weight:650}
 .editing-entry .update-entry-header p::before{display:none}
 .task-drawer .editing-entry .update-editor{min-width:0;gap:12px}
 .editing-entry .update-editor .field,.editing-entry .update-meta{min-width:0;gap:6px}
@@ -20,6 +20,8 @@
 .task-drawer.drawer-editing :is(.update-editor,.compact-update) .dialog-actions{
   display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;position:sticky;bottom:-1rem;z-index:3;background:var(--bg-elevated);margin:0;padding:10px 0 13px;border-top:1px solid var(--border-hairline)
 }
+.editing-entry .update-editor .resource-fields{min-width:0;grid-template-columns:minmax(0,1fr)}
+.editing-entry .update-editor .drop-zone{overflow-wrap:anywhere}
 .editing-entry .dialog-actions button{width:auto;min-height:34px}
 .task-drawer.drawer-editing .update-entry:not(.editing-entry):not(:hover,:focus-within){opacity:.78}
 .drawer-resize{display:none}

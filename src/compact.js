@@ -1,21 +1,6 @@
 import {el,button} from './ui.js';
 
-export function compactUpdate(form){
-  form.classList.add('compact-update');
-  const f=Object.fromEntries([...form.elements].filter(x=>x.name).map(x=>[x.name,x]));
-  const field=name=>f[name].closest('label');
-  const rename=(name,label)=>{field(name).firstChild.textContent=label;};
-  const grid=form.querySelector('.form-grid');
-  // Project and task are already fixed by the surrounding drawer.
-  form.querySelector('.form-intro').remove();
-  grid.hidden=true;
-  const meta=el('div','','compact-meta');
-  rename('Update_Type','类型');
-  rename('Update_Date','日期');
-  rename('Publish_Status','范围');
-  meta.append(field('Update_Type'),field('Update_Date'),field('Publish_Status'));
-  const fact=field('Fact');
-  f.Fact.placeholder='记录已确认的进展、问题或结论…';
+function optionalText(f,field){
   const options=el('div','','compact-options');
   const panels=el('div','','compact-panels');
   const fold=(name,section,filled)=>{
@@ -42,6 +27,35 @@ export function compactUpdate(form){
   const next=fold('下一步',field('Next_Step'),()=>f.Next_Step.value.trim());
   f.Impact.placeholder='对交期、成本或质量的影响';
   f.Next_Step.placeholder='谁在什么时候完成什么？';
+  return {options,panels,fold,impact,next};
+}
+
+export function compactHistory(form){
+  form.classList.add('compact-update');
+  const {Impact,Next_Step,Fact}=form.elements;
+  const f={Impact,Next_Step,Fact};
+  const field=name=>f[name].closest('label');
+  const {options,panels}=optionalText(f,field);
+  field('Fact').after(options,panels);
+}
+
+export function compactUpdate(form){
+  form.classList.add('compact-update');
+  const f=Object.fromEntries([...form.elements].filter(x=>x.name).map(x=>[x.name,x]));
+  const field=name=>f[name].closest('label');
+  const rename=(name,label)=>{field(name).firstChild.textContent=label;};
+  const grid=form.querySelector('.form-grid');
+  // Project and task are already fixed by the surrounding drawer.
+  form.querySelector('.form-intro').remove();
+  grid.hidden=true;
+  const meta=el('div','','compact-meta');
+  rename('Update_Type','类型');
+  rename('Update_Date','日期');
+  rename('Publish_Status','范围');
+  meta.append(field('Update_Type'),field('Update_Date'),field('Publish_Status'));
+  const fact=field('Fact');
+  f.Fact.placeholder='记录已确认的进展、问题或结论…';
+  const {options,panels,fold,impact,next}=optionalText(f,field);
   const zone=form.querySelector('.drop-zone');
   const image=fold('图片',zone,()=>zone.querySelector('.image-button'));
   new MutationObserver(()=>{image.update();if(zone.querySelector('.image-button'))image.show(true);})
