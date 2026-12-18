@@ -1,0 +1,18 @@
+.team-admin .team-card{border-top:1px solid var(--border-hairline);padding-top:10px}
+.team-admin .team-row,.team-admin .team-editor{display:grid;align-items:center;gap:10px;grid-template-columns:auto minmax(0,1fr) auto auto auto}
+.team-admin .team-identity{display:grid;overflow-wrap:anywhere;gap:3px}
+.team-admin .team-scope{font-size:12px;color:var(--sage);background:var(--sage-soft);padding:4px 8px;border-radius:12px}
+.team-admin .team-editor,.team-admin .team-create form{grid-template-columns:repeat(2,minmax(0,1fr));display:grid;gap:12px;background:var(--bg-canvas);padding:12px;margin-top:10px;border-radius:6px}
+.team-admin .team-editor .actions,.team-admin .team-create form>:nth-child(n+5){grid-column:1/-1}
+.team-admin .team-editor .actions{justify-content:flex-end}
+.team-admin .team-editor .actions button:first-child{margin-right:auto}
+.team-admin .team-create summary{cursor:pointer;color:var(--sage);font-weight:600;padding:9px 0}
+.team-admin p:empty{display:none}
+.team-admin textarea[readonly]{min-height:80px;width:100%;overflow-wrap:anywhere}
+.team-admin .field{min-width:0}
+.team-admin .field :is(input,select){min-width:0;width:100%}
+@media(max-width:680px){
+  .team-admin .team-row{grid-template-columns:auto minmax(0,1fr) auto}
+  .team-admin .team-row button:first-of-type{grid-column:2;justify-self:end}
+  .team-admin .team-editor,.team-admin .team-create form{grid-template-columns:1fr}
+}

@@ -8,9 +8,22 @@ const sessionKey = 'pm.member.session.v2';
 const address = () => location.pathname + '?team#records';
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
 
-export function exitMember() {
-  sessionStorage.removeItem(sessionKey);
+function clearMemberData(){
+  const id=JSON.parse(sessionStorage.getItem(sessionKey)||'null')?.profile?.id;
   sessionStorage.removeItem('pm.confirmed');
+  for(const k of Object.keys(sessionStorage))if(k.startsWith('["pm.note",')){
+    try{if(id&&JSON.parse(k)[2]===id)sessionStorage.removeItem(k);}catch{}
+  }
+}
+
+export function reloadMember(){
+  clearMemberData();
+  location.reload();
+}
+
+export function exitMember() {
+  clearMemberData();
+  sessionStorage.removeItem(sessionKey);
   location.replace(address());
   if (location.search === '?team') location.reload();
 }
@@ -19,14 +32,19 @@ export async function memberLogin() {
   const saved = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
   if (saved && saved.until > Date.now()) {
     try {
-      const {scope}=await createApi(saved).call('teamVersion');
+      const {scope,profile}=await createApi(saved).call('teamVersion');
+      if(profile && profile.revision!==saved.profile.revision){
+        clearMemberData();
+        saved.profile=profile;
+        sessionStorage.setItem(sessionKey,JSON.stringify(saved));
+      }
       return {...saved,verifiedScope:scope};
     } catch (e) {
       if (e.code !== 'UNAUTHORIZED') throw e;
     }
   }
+  clearMemberData();
   sessionStorage.removeItem(sessionKey);
-  sessionStorage.removeItem('pm.confirmed');
   const form = el('form','','view-stack');
   const input = field('个人访问密钥','memberKey',{type:'password',required:true});
   input.input.autocomplete = 'off';
@@ -92,42 +110,110 @@ export function teamManager(api, config, projects) {
       if (!entries.length) history.append(el('p','尚无操作记录'));
     } catch(e){status.textContent=e.message;}
   });
-  const draw = rows=>{
-    members.replaceChildren();
-    for (const m of rows) {
-      const row=el('div','','actions');
-      row.append(avatar(m),el('span',[m.name,m.email,m.role,m.project==='*'?'全部项目':projects.find(p=>p.Project_ID===m.project)?.Project_Code || m.project].join(' · ')));
-      if (m.enabled) row.append(button('停用',async()=>{
-        if (!confirm('停用 '+m.email+'？原密钥将失效，恢复访问需创建新密钥。')) return;
-        try {draw((await api.call('teamDisable',{id:m.id})).members);secret.hidden=true;secret.value='';status.textContent='已停用';}
-        catch(e){status.textContent=e.message;}
-      }));
-      else row.append(el('span','已停用','muted'));
-      members.append(row);
+  const create=el('details','','team-create');
+  create.append(el('summary','＋ 新增成员'),form);
+  const heading=el('strong','正在加载成员…');
+  const top=el('div','','actions');
+  top.append(heading,link);
+  status.setAttribute('role','status');
+  let editable=false,busy=false,editing=null;
+  function hideKey(){secret.value='';secret.hidden=true;}
+  function closeEdit(){
+    if(editing?.dirty&&!confirm('放弃当前成员尚未保存的修改？'))return false;
+    editing?.remove();editing=null;return true;
+  }
+  async function change(action,payload,issue=false){
+    if(busy)return;
+    busy=true;hideKey();status.textContent='正在保存…';
+    box.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);
+    try{
+      let token;
+      if(issue){
+        token=hex(crypto.getRandomValues(new Uint8Array(32)));
+        payload.digest=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));
+      }
+      const result=await api.call(action,payload);
+      draw(result.members);
+      if(action==='teamAdd'){form.reset();create.open=false;}
+      if(issue){
+        secret.value='PM2.'+config.url.split('/').at(-2)+'.'+token;
+        secret.hidden=false;
+        status.textContent='新密钥仅显示一次，请私下发送给本人。';
+        secret.focus();secret.select();
+      }else status.textContent=action==='teamDisable'?'已停用':'已保存，成员下次同步时更新权限。';
+    }catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'});}
+    finally{
+      busy=false;
+      box.querySelectorAll('button,input,select').forEach(x=>x.disabled=false);
     }
-  };
-  form.onsubmit=async e=>{
+  }
+  function edit(m,card){
+    if(busy||!closeEdit())return;
+    hideKey();status.textContent='';
+    const editor=el('form','','team-editor');
+    editing=editor;
+    editor.oninput=()=>editor.dirty=true;
+    const controls=[name,email,role,project].map(c=>{
+      const copy=c.wrapper.cloneNode(true);
+      const input=copy.querySelector('input,select');
+      input.value=m[input.name];
+      return copy;
+    });
+    const buttons=el('div','','actions');
+    const save=el('button','保存修改','primary');save.type='submit';
+    const reset=button('重置密钥',()=>{
+      if(editor.dirty){status.textContent='请先保存或取消当前修改。';return;}
+      if(confirm('重置 '+m.name+' 的密钥？旧密钥和已有会话将失效。'))
+        change('teamRotate',{id:m.id,expected:m.revision||0},true);
+    });
+    buttons.append(reset,button('取消',closeEdit),save);
+    editor.append(...controls,buttons);card.append(editor);
+    editor.onsubmit=e=>{
+      e.preventDefault();
+      const data=Object.fromEntries(new FormData(editor));
+      if(data.email.trim().toLowerCase()!==m.email){
+        if(!confirm('邮件回复地址将从 '+m.email+' 改为 '+data.email+'，确认已核实？'))return;
+        data.confirmEmail=true;
+      }
+      if((data.role!==m.role||data.project!==m.project)&&
+        !confirm('确认调整 '+m.name+' 的访问权限？在线页面将刷新，未保存内容可能丢失。'))return;
+      change('teamEdit',{id:m.id,expected:m.revision||0,...data});
+    };
+    editor.elements.role.focus({preventScroll:true});
+    editor.scrollIntoView({block:'nearest'});
+  }
+  function draw(rows){
+    editing=null;members.replaceChildren();
+    heading.textContent='在用成员 · '+rows.filter(m=>m.enabled).length;
+    for(const m of rows){
+      const card=el('section','','team-card');
+      const row=el('div','','team-row');
+      const identity=el('div','','team-identity');
+      identity.append(el('strong',m.name),el('small',m.email,'muted'));
+      const scope=m.project==='*'?'全部项目':projects.find(p=>p.Project_ID===m.project)?.Project_Code||m.project;
+      row.append(avatar(m),identity,el('span',(m.role==='Editor'?'编辑':'只读')+' · '+scope,'team-scope'));
+      if(m.enabled){
+        if(editable)row.append(button('编辑权限',()=>edit(m,card)));
+        row.append(button('停用',()=>{
+          if(closeEdit()&&confirm('停用 '+m.email+'？原密钥将失效。'))
+            change('teamDisable',{id:m.id,expected:m.revision||0});
+        }));
+      }else row.append(el('small','已停用','muted'));
+      card.append(row);members.append(card);
+    }
+  }
+  form.onsubmit=e=>{
     e.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled=true;
-    try {
-      const token=hex(crypto.getRandomValues(new Uint8Array(32)));
-      const digest=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));
-      const result=await api.call('teamAdd',{...Object.fromEntries(new FormData(form)),digest});
-      secret.value='PM2.'+config.url.split('/').at(-2)+'.'+token;
-      secret.hidden=false;
-      status.textContent='已创建。密钥仅在此显示一次，请私下发送给本人，切勿发到群里。';
-      secret.focus();secret.select();draw(result.members);
-      form.reset();
-    } catch(err){status.textContent=err.message;}
-    finally {submit.disabled=false;}
+    if(!submit.disabled&&closeEdit())change('teamAdd',Object.fromEntries(new FormData(form)),true);
   };
-  box.append(link,el('p','成员无需管理员 Token。编辑者可查看草稿并向通讯录成员发信，邮件由工作台代发，回复到登记邮箱。请先核实邮箱。','muted'),form,status,secret,members,audit,history);
-  dialog('团队成员',box);
+  box.classList.add('team-admin');
+  box.append(top,status,secret,members,create,el('small','编辑成员可查看草稿并向通讯录成员发信，回复发送至登记邮箱。','muted'),audit,history);
+  const shell=dialog('团队成员',box);
+  shell.addEventListener('close',hideKey);
   api.call('teamList').then(r=>{
+    editable=!!r.memberEditing;
     draw(r.members);
     submit.disabled=!r.avatarPicker;
-    if(!r.avatarPicker)status.textContent='请先更新 GAS 后再创建带头像的成员，已有成员可以继续登录。';
+    if(!editable)status.textContent='请先更新 GAS 部署，再编辑现有成员权限。';
   }).catch(e=>{status.textContent=e.message;});
 }
-

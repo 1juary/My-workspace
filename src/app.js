@@ -1,5 +1,5 @@
 import { renderIdentity } from './avatars.js';
-import { memberMode, memberLogin, exitMember, teamManager } from './team.js?v=faces1';
+import { memberMode, memberLogin, reloadMember, exitMember, teamManager } from './team.js?v=faces1';
 import { showHelp, displayValue } from './guide.js';
 import { projectView,mergeDelta } from './liveView.js';
 import { today } from './model.js';
@@ -419,7 +419,7 @@ async function refresh(current = session) {
     try {
       const snapshot = await current.api.bootstrap();
       if(current!==session)return;
-      if(memberMode&&current.snapshot?.scope&&snapshot.scope&&current.snapshot.scope!==snapshot.scope){exitMember();return;}
+      if(memberMode&&current.snapshot?.scope&&snapshot.scope&&current.snapshot.scope!==snapshot.scope){reloadMember();return;}
       // Bootstrap contains business tables, optimistic concurrency tokens and mail receipts.
       // Reuse unchanged tables even when a mail receipt or revision has changed.
       const previous = current.snapshot;
@@ -528,17 +528,17 @@ async function activate(config) {
     const api = current.api;
     const checked = async (...args)=>{
       try { return await api.call(...args); }
-      catch(e){ if(e.code==='UNAUTHORIZED') exitMember(); throw e; }
+      catch(e){ if(e.code==='PROFILE_CHANGED')reloadMember();else if(e.code==='UNAUTHORIZED') exitMember(); throw e; }
     };
     current.api = {member:true,call:checked,bootstrap:async()=>{
       try{return await api.bootstrap();}
-      catch(e){if(e.code==='UNAUTHORIZED') exitMember();throw e;}
+      catch(e){if(e.code==='PROFILE_CHANGED')reloadMember();else if(e.code==='UNAUTHORIZED') exitMember();throw e;}
     }};
   }
   // Let a slow or blocked browser database coexist with live reads.
   const refreshWhileOpening = setTimeout(() => { void refresh(current); }, 600);
   try {
-    [current.key, current.store] = await Promise.all([connectionKey(memberMode ? {...config,token:config.profile.id} : config), storeReady]);
+    [current.key, current.store] = await Promise.all([connectionKey(memberMode ? {...config,token:config.profile.id+(config.profile.accessRevision?'@'+config.profile.accessRevision:'')} : config), storeReady]);
     if (session !== current) return;
     if (current.store) {
       const cached = !memberMode && await current.store.snapshot(current.key);
@@ -742,8 +742,9 @@ async function pollVersion(){
   if (checking || (s?.draining&&s.records.length) || s?.refreshing || !s?.api || document.hidden || !navigator.onLine || !s.snapshot?.teamEnabled) return;
   checking = true;
   try {
-    const {version,scope} = await s.api.call('teamVersion');
-    if(memberMode&&session===s&&scope&&s.snapshot?.scope&&scope!==s.snapshot.scope){exitMember();return;}
+    const {version,scope,profile} = await s.api.call('teamVersion');
+    if(memberMode&&session===s&&profile&&profile.revision!==s.config.profile.revision){reloadMember();return;}
+    if(memberMode&&session===s&&scope&&s.snapshot?.scope&&scope!==s.snapshot.scope){reloadMember();return;}
     if (session === s && !s.draining && (s.checkExtras || !s.live || (version && version !== s.seenVersion))) {
       await refresh(s);
       if (s.live && s.snapshot?.syncVersion===undefined) s.seenVersion = version;

@@ -12,6 +12,7 @@ export function createApi(config, fetcher = globalThis.fetch) {
   async function call(action, payload = {}, requestId) {
     const { url, token, spreadsheetId, driveRootId } = config;
     const body = { action, payload, token, spreadsheetId, driveRootId };
+    if(config.profile)body.memberRevision=config.profile.revision||0;
     if (requestId) { body.client_request_id = requestId; body.delta = true; }
     let response;
     let result;
