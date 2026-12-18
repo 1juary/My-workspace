@@ -182,7 +182,10 @@ function reminderRow(ctx,e){
   const meta=el('div','','pm-meta');
   const time=el('time',stamp(e.at));
   time.title=new Date(e.at).toLocaleString();
-  meta.append(el('strong',e.purpose||'重点提醒'),time);
+  const self=ctx.member?.name||(ctx.snapshot.activity.self==='admin'?'管理员':'我');
+  const from=e.actor?.name||(sent?self:'未知成员');
+  const to=sent?e.receipts.map(r=>r.name||'未知成员').join('、'):self;
+  meta.append(el('strong',[from,e.purpose||'重点提醒',to].join(' ')),time);
   content.append(meta);
   if(e.note)content.append(el('div',e.note,'pm-note'));
   if(sent){
@@ -194,7 +197,6 @@ function reminderRow(ctx,e){
     }
     content.append(people);
   }else{
-    meta.prepend(el('strong',e.actor.name));
     content.append(el('small','点击头像确认已阅'));
   }
   row.append(content);
