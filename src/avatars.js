@@ -19,6 +19,21 @@ const animals = {
   seal:['海豹','#d5e5fa','#edf3f6','#a9bdd3',[
     '     #####','   ##aaaaa','  #aaaaaaa','  #aaawaaa',' #aaaaaaaa',' #aaa##aaa',' #aaaw#aaa',
     ' #appwww##','###wwwwww#',' #a##www#w','##swwwwwww','  #sswwwww','   ##sswww','     #####']],
+  cat:['橘猫','#bee3db','#ffa852','#c66732',[
+    ' ##',' #a##',' #apa## ##',' #appa##as',' #aaaaaaas',' #aaaaaaas',' #saaaaaaa',
+    ' #aaa##aaa',' #saa##aaa',' #appawww#','##awwwwww#',' #wwwaww#w','##wwwwwwww','  ##wwwwww','    ######']],
+  frog:['青蛙','#f9e3ac','#88c859','#579342',[
+    '   ####','  #wwww#',' #ww##ww##',' #ww##wwaa',' #awwwwaaa',' #aaaaaaaa',
+    '#aaaaaaa#a','#appaaaaaa','#aaa#aaaaa','#wwwa#####',' #wwwwwwww','  #swwwwww','   ##sswww','     #####']],
+  koala:['考拉','#e4d6f6','#a2afc4','#7486a2',[
+    '  ###  ###',' #aaa##aaa','#aww#aaaaa','#aw#aaaaaa','#as#aaaaaa',' ##aaa#aaa',
+    '  #aaa#a##','  #appwa#w','  #aaww###','  #aaww###','  #sawww##','   #swwwww','    ##wwww','      ####']],
+  tiger:['老虎','#c6dff7','#ffaf36','#da7228',[
+    '  ###',' #aaa# ###',' #app##aaa',' #aa#aaa##','  #aaaaaaa',' #aaa#aa##',' ###aaaaaa',
+    ' #aaa##aaa','###aa##aaa','#aaaaawww#','###ppwwww#','#aawwwwww#',' #awwww##w','  #swwwwww','   ##sswww','     #####']],
+  chick:['小鸡','#f7cfd0','#ffdc53','#f38b27',[
+    '       ##','       #a#','     ###aa','   ##aaaaa','  #aaaaaaa',' #aaaaaaaa',' #aaaaaaaa',
+    '#aaaa##aaa','#aaaa##a##','#aappaa#ss','#aaaaaaa#s',' #aaaaaaaa','  #aawwwww','   ##wwwww','     #####']],
   penguin:['企鹅','#f8da91','#344763','#ec952e',[
     '     #####','   ##aaaaa','  #aaaaaaa','  #aawwwaa',' #aawwwwwa',' #awwwwwww',' #aww##www',
     ' #awww#www',' #appwwwss',' #awwwwwws',' #awwwwwww','  #awwwwww','  ##awwwww','    ######']],
@@ -54,7 +69,7 @@ export function avatar(profile) {
 export function avatarPicker() {
   const group=el('fieldset','','avatar-picker');
   group.append(el('legend','成员头像 · 创建后不可更改'));
-  for(const key of ['panda','redPanda','rabbit','dolphin','seal']){
+  for(const key of ['panda','redPanda','rabbit','dolphin','seal','cat','frog','koala','tiger','chick']){
     const label=el('label'), radio=el('input');
     radio.type='radio';radio.name='avatar';radio.value=key;
     radio.defaultChecked=key==='panda';
