@@ -525,7 +525,18 @@ function linkedResources(ctx, resources, update) {
   const list = resourceList(resources, ctx.readOnly || (ctx.member && ctx.member.project !== '*') ? null : row => {
     const actions = el('div', '', 'actions');
     actions.append(button('编辑资源', () => update ? ctx.openUpdateEditor(update,'resource',row) : ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
-    return actions;
+    if (!update) return actions;
+    const menu=el('details','','resource-more');
+    const toggle=el('summary','···');
+    toggle.title='资源操作';
+    toggle.setAttribute('aria-label','资源操作 · '+row.Resource_Name);
+    menu.append(toggle,actions);
+    menu.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&menu.open){
+        event.preventDefault();event.stopPropagation();menu.open=false;toggle.focus();
+      }
+    });
+    return menu;
   });
   if (resources.length) list.classList.add('records-linked-resources');
   return list;
@@ -724,7 +735,23 @@ export function taskDetails(ctx, task) {
     if(update._sync)header.append(syncIndicator(update));
     const meta = [update.Update_Type, update.Publish_Status].map(value => UPDATE_LABELS[value] || value);
     if (!ctx.readOnly && update.Created_By && update.Created_By !== 'WebWorkbench') meta.push(update.Created_By);
-    header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
+    if(index===0) header.append(el('p', [update.Update_Date, ...meta].filter(Boolean).join(' · '), 'muted'));
+    else {
+      entry.dataset.type=update.Update_Type;
+      const line=el('p','','muted');
+      const date=String(update.Update_Date||'');
+      const short=date.startsWith(new Date().getFullYear()+'-')?date.slice(5,10).replace('-','月')+'日':date;
+      const stamp=el('time',short);
+      stamp.title=date;
+      line.append(stamp,el('span',meta[0]||'动态','history-type'));
+      if(update.Publish_Status!=='Published'&&meta[1])line.append(el('span',meta[1],'history-status'));
+      if(meta[2]){
+        const author=el('span',meta[2]==='Admin'?'管理员':meta[2].split('@')[0],'history-author');
+        author.title=meta[2];
+        line.append(author);
+      }
+      header.prepend(line);
+    }
     if (!ctx.readOnly && ctx.openUpdateEditor) {
       const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');
       edit.title = '编辑动态';
@@ -735,7 +762,9 @@ export function taskDetails(ctx, task) {
       header.append(tools);
     }
     entry.append(header);
-    markers(entry,ctx,task,update.Update_ID);
+    const thread=el('div','','history-thread');
+    markers(index?thread:entry,ctx,task,update.Update_ID);
+    if(thread.querySelector('.pm-marker.gold'))entry.append(thread);
     const details = el('div', '', 'update-details');
     for (const [kind, label, value] of [
       ['fact', '客观事实', update.Fact],
@@ -751,11 +780,25 @@ export function taskDetails(ctx, task) {
       details.append(section);
     }
     if (details.childElementCount) entry.append(details);
-    if (update.Image_URL) entry.append(imagePreview(update.Image_URL, '动态截图', { drawer: true, idle: true,
-      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
     const resources = model.related('Update', update.Update_ID);
-    if (update.Image_Description) entry.append(el('p', update.Image_Description, 'muted'));
-    if (resources.length) entry.append(linkedResources(ctx, resources, update));
+    const media=el('section','','history-media');
+    const count=resources.length+Number(!!update.Image_URL);
+    if(count||update.Image_Description){
+      media.append(el('h3','相关资料'+(count?' · '+count:'')));
+      entry.append(media);
+    }
+    if (update.Image_URL) media.append(imagePreview(update.Image_URL, '动态截图', { drawer: true, idle: true,
+      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
+    if (update.Image_Description) media.append(el('p', update.Image_Description, 'muted'));
+    if (resources.length) media.append(linkedResources(ctx, resources, update));
+    for(const link of media.querySelectorAll('.linked-resource-name a'))link.title=link.href;
+    const preview=media.querySelector('.drawer-image-button');
+    if(preview){
+      preview.setAttribute('aria-label','查看图片');
+      preview.title='查看图片';
+      if(preview.lastChild?.nodeType===Node.TEXT_NODE)preview.lastChild.remove();
+    }
+    if(thread.childElementCount&&!thread.parentNode)entry.append(thread);
     if (!ctx.readOnly) {
       const tools = el('div', '', 'update-actions');
       tools.append(
@@ -763,6 +806,13 @@ export function taskDetails(ctx, task) {
         button('编辑动态图片', () => ctx.openUpdateEditor(update,'image')),
         button('挂接动态报告', () => ctx.openUpdateEditor(update,'attach'), 'update-attach')
       );
+      if(index){
+        ['邮件通知','图片','挂接报告'].forEach((title,i)=>{
+          const action=tools.children[i];
+          action.title=action.textContent;
+          action.textContent=title;
+        });
+      }
       pinButton(ctx,task,update,tools);
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);

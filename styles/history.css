@@ -1,0 +1,66 @@
+/* Reading view only. Keep the in-place editor and its scroll anchor intact. */
+.task-updates .past-update:not(.editing-entry){
+  position:relative;margin:0 0 14px 16px;padding:12px 14px;
+  border:1px solid #e5e2da;border-radius:7px;background:#fefdfb;
+  --node:#587a69;min-width:0;overflow-wrap:anywhere
+}
+.past-update:not(.editing-entry)::before{
+  content:"";position:absolute;left:-13px;top:-15px;bottom:-1px;width:1px;background:#ccd5cd
+}
+.past-update:last-child::before{bottom:auto;height:41px}
+.past-update:not(.editing-entry)::after{
+  content:"";position:absolute;left:-17px;top:22px;width:9px;height:9px;
+  background:var(--node);border-radius:50%;box-shadow:0 0 0 3px var(--bg-canvas)
+}
+.task-updates .past-update[data-type=Risk]:not(.editing-entry){--node:#ac6927}
+.task-updates .past-update[data-type=Blocker]:not(.editing-entry){--node:#a45143}
+.task-updates .past-update[data-type=Decision]:not(.editing-entry){--node:#49638d}
+.past-update:is([data-type=Decision],[data-type=Risk])::after{transform:rotate(45deg);border-radius:2px}
+.past-update[data-type=Blocker]::after{border-radius:1px}
+.past-update:has(.update-tools [aria-pressed=true]):not(.editing-entry)::after{
+  background:#aa7915;width:13px;height:13px;left:-19px;top:20px;
+  clip-path:polygon(50% 0,62% 34%,100% 38%,71% 62%,80% 100%,50% 80%,20% 100%,29% 62%,0 38%,38% 34%);transform:none
+}
+.task-updates .past-update .update-entry-header{gap:6px;flex-wrap:wrap;min-height:28px}
+.past-update .update-entry-header p::before{display:none}
+.past-update .update-entry-header p{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;flex:1 1 145px}
+.past-update .update-entry-header time{color:#353532;font-size:14px;font-weight:600}
+.history-type,.history-status{font-size:12px;border-radius:4px;padding:1px 5px;color:var(--node);background:#f3f3ef}
+.history-status{color:#815a22;background:#fbf3df}
+.history-author{max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-updates .past-update .update-details{--section-gap:10px;margin:10px 0}
+.past-update .update-label-en{display:none}
+.task-updates .past-update .update-detail-label{display:block;font-size:12px;font-weight:600;line-height:24px;color:#494b47}
+.past-update .update-detail-label::before{content:"▪";margin-right:5px}
+.task-updates .past-update [data-kind=impact] .update-detail-label{color:#a45143}
+.past-update [data-kind=impact] .update-detail-label::before{content:"●"}
+.task-updates .past-update [data-kind=next] .update-detail-label{color:#365f89}
+.past-update [data-kind=next] .update-detail-label::before{content:"▸"}
+.task-updates .past-update .update-detail>p{font-size:13.5px;line-height:1.8;color:#353532}
+.history-media{margin:10px 0;padding-top:10px;border-top:1px dashed #dedcd5;min-width:0}
+.history-media h3{margin:0 0 6px;font-size:12px;color:#426b61}
+.history-media .drawer-image-button{position:relative;padding:3px;width:min(12rem,100%)}
+.history-media .drawer-image-button::after{content:"⤢";position:absolute;right:5px;top:5px;border-radius:4px;padding:1px 4px;background:#fff;color:#35546b}
+.task-details .history-media .records-linked-resources li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border:none;padding:3px 0}
+.history-media li>.muted{display:none}
+.task-details .history-media .linked-resource-name>a:first-child{
+  display:block;padding:4px 9px;border-radius:13px;background:#eef3f8;color:#315b80;
+  border:1px solid #dae4ef;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere
+}
+.history-media .linked-resource-name>a:first-child::after{content:" ↗"}
+.resource-more summary{cursor:pointer;list-style:none;padding:3px 8px;font-weight:700;color:#65655e}
+.resource-more summary:hover,.resource-more[open] summary{background:#eeeae2;border-radius:4px}
+.resource-more[open]{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end}
+.resource-more[open] summary{float:right}
+.history-thread{margin:10px 0;font-size:12px}
+.history-thread :is(.pm-receipt,.pm-marker.gold){border-radius:5px;padding:8px 10px;background:#fbf7ed;border-left:2px solid #dcc798}
+.history-thread .pm-marker.gold{border-left-color:#bb8a22;background:#fff5da}
+.task-updates .past-update .update-actions{border-top:1px solid #eceae4;padding-top:6px;margin-top:10px;gap:4px;flex-wrap:wrap}
+.task-updates .past-update .update-actions>button{font-size:12px;color:#686964;padding:4px 6px}
+.past-update .update-actions>button:nth-child(1)::before{content:"✉  "}
+.past-update .update-actions>button:nth-child(2)::before{content:"▧  "}
+.past-update .update-actions>button:nth-child(3)::before{content:"↗  "}
+@media(max-width:600px){
+  .task-updates .past-update:not(.editing-entry){padding:10px;margin-left:14px}
+  .task-updates .past-update .update-detail{grid-template-columns:minmax(0,1fr);gap:2px}
+}
