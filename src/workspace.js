@@ -1,3 +1,4 @@
+import {hasShipping,contactText,shippingCards} from './items.js';
 import {compactUpdate} from './compact.js';
 import {locate} from './guide.js';
 import { observe } from './activity.js';
@@ -158,6 +159,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     recipients.envelope.append(subject.wrapper);
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
     const consent = field(update.Task_ID ? '确认分享任务、关联资源、已发布动态及本次选中的动态' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
+    const shipping=hasShipping(update)?field('邮件正文包含本条收货电话及地址（外链仍隐藏）','includeShipping',{type:'checkbox'}):null;
     const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
     const follow = update.Task_ID ? field('链接同步后续已发布的动态', 'followPublished', { type: 'checkbox' }) : null;
     if (follow) follow.input.checked = true;
@@ -173,7 +175,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     quoted.append(el('strong', '本次动态 · ' + (update.Update_Date || '')),
       el('p', update.Fact || ''));
     const options = el('div', '', 'options-strip');
-    for (const option of [images, follow, consent].filter(Boolean)) {
+    for (const option of [images, follow, shipping, consent].filter(Boolean)) {
       option.wrapper.classList.add('opt-check');
       options.append(option.wrapper);
     }
@@ -201,7 +203,9 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       previewTab.classList.toggle('active', open);
       if (!open) return;
       previewMeta.textContent = '主题  ' + subject.input.value + ' ｜ ' + recipients.summary();
-      frame.srcdoc = mentionEmailHtml(subject.input.value, update.Fact || '', message.input.value, '');
+      const paint=cards=>frame.srcdoc=mentionEmailHtml(subject.input.value,contactText(update.Fact,cards),message.input.value,'');
+      paint({});
+      if(shipping?.input.checked)shippingCards([update]).then(paint).catch(e=>status.textContent=e.message);
     }
     const editTab = button('编辑邮件', () => showPreview(false), 'header-tab-btn active');
     const previewTab = button('邮件效果预览', () => showPreview(true), 'header-tab-btn');
@@ -232,12 +236,16 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         return;
       }
       const payload = { updateId: update.Update_ID, toIds, ccIds, subject: subject.input.value, message: message.input.value,
-        confirmShare: true, includeImages: images.input.checked, followPublished: follow?.input.checked };
+        confirmShare: true, ...(shipping?.input.checked?{includeShipping:true}:{}), includeImages: images.input.checked, followPublished: follow?.input.checked };
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
+      if(shipping?.input.checked&&!confirm('本次邮件将向全部收件人和抄送人发送完整收货信息，确认发送？')){
+        send.disabled=false;recipients.setDisabled(false);message.input.readOnly=subject.input.readOnly=false;return;
+      }
+      if(shipping)shipping.input.disabled=true;
       images.input.disabled = true;
       if (follow) follow.input.disabled = true;
       status.textContent = '正在发送邮件…';
@@ -251,6 +259,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         send.disabled = false;
         recipients.setDisabled(false);
         message.input.readOnly = subject.input.readOnly = false;
+        if(shipping)shipping.input.disabled=false;
         images.input.disabled = false;
         if (follow) follow.input.disabled = false;
       }

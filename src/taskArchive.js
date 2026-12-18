@@ -1,3 +1,4 @@
+import {hasShipping,shippingCards,contactText} from './items.js';
 import {pmBlocks,summaryOf,widths} from './gridCodec.js';
 import {archivePdf} from './archivePdf.js';
 import {STATUS_LABEL,percent,today,yes} from './model.js';
@@ -95,7 +96,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
         w+=cw;
       }
     }
-    const s=String(value||'').replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
+    const s=contactText(value,ctx.shippingCards).replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
     let pos=0;
     for(const m of s.matchAll(/〔(ITM-\d+)｜([^〔〕\r\n]+)〕|https?:\/\/[^\s<>"，。；、！？【】（）〔〕]+/gi)){
       const raw=m[0].replace(/[.,;:!?)\]]+$/,'');
@@ -389,13 +390,18 @@ export function exportPanel(ctx,task){
   const idle=items.length+' 条已载入动态 · '+(internal?'含团队内部记录 · ':'')+'按时间顺序';
   status.textContent=idle;
   status.setAttribute('role','status');
+  const include=el('input');include.type='checkbox';
+  if(!ctx.readOnly&&items.some(hasShipping)){
+    const option=el('label','','shipping-export');option.append(include,'含完整收货电话和地址');panel.append(option);
+  }
   const run=button('导出 PDF',async()=>{
     if(run.disabled)return;
     if(ctx.syncPending?.(task.Task_ID)){status.textContent='此任务有待同步或冲突的修改，请核对后再导出。';return;}
     run.disabled=true;
     status.textContent='整理记录…';
     try{
-      const {blob,failed}=await buildTaskPdf(ctx,task,s=>status.textContent=s);
+      const cards=include.checked?await shippingCards(items):{};
+      const {blob,failed}=await buildTaskPdf({...ctx,shippingCards:cards},task,s=>status.textContent=s);
       if(failed.length&&!confirm(failed.length+' 张图片无法读取（'+failed.slice(0,4).join('、')+'）。仍要导出标明缺图的 PDF 吗？')){
         status.textContent='已取消，未下载缺图版本。';
         return;

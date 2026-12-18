@@ -9,4 +9,21 @@
 .item-menu button.item-option{display:block;width:100%;text-align:left;padding:6px 9px;margin:0;border:0;box-shadow:none;background:transparent}
 .item-menu .item-option[aria-selected=true],.item-menu button.item-option:hover{background:#edf3f1;color:#315e52}
 .item-menu em{font-style:normal;font-size:11px;margin-right:6px}
+.reference-tabs{position:sticky;top:-9px;background:#fffefa;padding:4px 0;display:flex;gap:4px;z-index:1;border-bottom:1px solid #ece8e2}
+.reference-tabs button{border:0;background:none;color:#726a61}
+.reference-tabs button[aria-pressed=true]{background:#edeae3;color:#292723;font-weight:600}
+.contact-choice{display:flex;align-items:center;gap:4px}
+.item-menu .contact-choice .item-option{min-width:0;flex:1;overflow-wrap:anywhere}
+.item-menu .contact-choice .item-option:is(:hover,[aria-selected=true]),.contact-chip{background:#f1eff6;color:#55476d}
+.item-menu button.shipping-action,.shipping-export{font-size:11px;color:#5a5170}
+.contact-chip{display:inline;padding:1px 5px;border:1px solid #ddd8e9;border-radius:4px;font-size:.95em;box-decoration-break:clone;-webkit-box-decoration-break:clone;overflow-wrap:anywhere}
+.contact-chip[role=button]{cursor:pointer}
+.contact-chip[role=button]:hover{background:#e7e2f0}
+.shipping-chip small{font-size:10px;margin:0 4px;color:#6b5e85}
+.update-detail .shipping-chip{display:flex;align-items:center;flex-wrap:wrap;margin:5px 0;padding:7px 5px;border-left:3px solid #86769d;gap:6px}
+.shipping-chip small:last-child:not(:first-child){margin-left:auto}
+.shipping-info{padding:8px 10px;background:#f7f5f9;border-radius:5px;line-height:1.7;overflow-wrap:anywhere;margin:6px 0}
+.contact-info summary{color:#946020;cursor:pointer}
+.shipping-export{display:flex;align-items:center;gap:4px}
+
 

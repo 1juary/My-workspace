@@ -1,23 +1,156 @@
 // Human-readable fallback survives export, offline use and catalog renames.
 export const token = r=>'〔'+r.Item_ID+'｜'+r.Item_Name+'〕';
 const pattern=/〔(ITM-\d+)｜([^〔〕\r\n]+)〕/g;
-const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s_./()\-]+/g,'');
+const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s_./()\-，,、;；·：:]+/g,'');
+const aliases=r=>String(r.Alias_Names||'').split(/[/／,，、;；|\n]+/).map(x=>x.trim()).filter(Boolean);
+const numbers=s=>s.match(/\d+/g)||[];
+function rank(q,fields){
+  const words=String(q).normalize('NFKC').split(/[\s,，、]+/).map(norm).filter(Boolean);
+  if(!words.length)return 0;
+  const values=fields.filter(Boolean).map(norm);
+  let total=0;
+  for(const w of words){
+    let best=Infinity;
+    for(const v of values){
+      if(v===w)best=0;
+      else if(v.startsWith(w))best=Math.min(best,1);
+      else if(v.includes(w))best=Math.min(best,2);
+      else if(w.length>=2&&numbers(w).every(n=>v.includes(n))){
+        let end=-1,start=-1;
+        for(const c of w){end=v.indexOf(c,end+1);if(end<0)break;if(start<0)start=end;}
+        if(end>=0&&end-start<Math.max(14,w.length*4))best=Math.min(best,4);
+      }
+    }
+    if(!Number.isFinite(best))return Infinity;
+    total+=best;
+  }
+  return total;
+}
 export function searchItems(rows,q,project){
-  const words=q.trim().split(/\s+/).map(norm);
   const ranked=[];
   for(const r of rows){
-    const fields=[r.Item_ID,r.Part_Number,r.Item_Name,r.Alias_Names].map(norm);
-    if(!words.every(w=>fields.some(v=>v.includes(w))))continue;
-    const score=(r.Status==='Deprecated'?100:0)+(norm(q)&&fields.includes(norm(q))?-20:0)
-      +(project&&project===r.Project_Code?0:r.Project_Code==='Common'?2:4)
-      +(fields.some(v=>v.startsWith(words[0]))?0:1);
-    ranked.push({r,score});
+    const names=aliases(r);
+    const fields=[r.Item_ID,r.Part_Number,r.Item_Name,...names];
+    const score=rank(q,fields);
+    if(!Number.isFinite(score))continue;
+    ranked.push({r,score:(r.Status==='Deprecated'?10000:0)+score*5+
+      (project&&project===r.Project_Code?0:r.Project_Code==='Common'?1:2)});
   }
   return ranked.sort((a,b)=>a.score-b.score).map(x=>x.r);
 }
+export function searchContacts(rows,q){
+  return rows.map(r=>{
+    const address=r.Shipping_Address||'';
+    const fields=[r.Contact_ID,r.Contact_Name,r.Partner_Name,r.Role_Title,address,
+      address.replace(/[省市区县镇街道号楼室]/g,''),r.Partner_Name+r.Contact_Name];
+    const score=rank(q,fields);
+    return {r,score:score*2+(/^true$/i.test(r.Is_Default)?0:1)};
+  }).filter(x=>Number.isFinite(x.score)).sort((a,b)=>a.score-b.score).map(x=>x.r);
+}
+
+
+// Contact data stays in this authenticated tab. Only the reference goes into prose.
+const contactPattern=/〔(CNT-\d+)(@[a-f0-9]{20})?｜([^〔〕\r\n]+)〕/g;
+let directory=[],loading=null,expires=0,contactError='',filter='all';
+function resetContacts(){
+  directory=[];loading=null;expires=0;contactError='';filter='all';
+}
+async function contacts(s,force=false){
+  if(!s?.api||s!==owner||s.config?.profile?.role==='Viewer')return;
+  if(loading)return loading;
+  if(!force&&Date.now()<expires)return;
+  loading=s.api.call('contactCatalog').then(result=>{
+    if(s!==owner)return;
+    if(!Array.isArray(result.contacts))throw Error();
+    directory=result.contacts;contactError='';expires=Date.now()+300000;
+  }).catch(e=>{
+    if(s!==owner)return;
+    directory=[];expires=Date.now()+30000;
+    contactError=e.code==='CONFIGURATION'?e.message:'联系人暂不可用，请刷新或检查 GAS 版本';
+  }).finally(()=>{if(s===owner){loading=null;if(input)show(input,popup?.dataset.tab);}});
+  return loading;
+}
+const personLabel=r=>[r.Partner_Name,r.Contact_Name].filter(Boolean).join(' · ').replace(/[〔〕\r\n|｜]/g,' ');
+const recipientText=c=>[c.Contact_Name,c.Phone||'电话未填写',c.Shipping_Address||'地址未填写'].join('\n');
+const cardKey=c=>c.Contact_ID+'@'+c.stamp;
+export const hasShipping=u=>[u.Fact,u.Impact,u.Next_Step].some(x=>/〔CNT-\d+@[a-f0-9]{20}｜/.test(x||''));
+export function contactText(value,cards={}){
+  return String(value??'').replace(contactPattern,(_,id,stamp,label)=>{
+    if(!stamp)return label;
+    const c=cards[id+stamp];
+    return c?personLabel(c)+' · '+(c.Phone||'电话未填写')+' · '+(c.Shipping_Address||'地址未填写'):'【收货人 · '+label+'】';
+  });
+}
+export async function shippingCards(rows){
+  const s=getSession?.();
+  const keys=[...new Set(rows.flatMap(u=>[u.Fact,u.Impact,u.Next_Step].flatMap(v=>
+    Array.from(String(v||'').matchAll(contactPattern),m=>m[2]?m[1]+m[2]:null).filter(Boolean))))];
+  const cards={};
+  for(let i=0;i<keys.length;i+=50){
+    const result=await s.api.call('contactHistory',{keys:keys.slice(i,i+50)});
+    if(s!==getSession())throw Error('账号已切换');
+    Object.assign(cards,result.cards);
+  }
+  if(keys.some(k=>!cards[k]))throw Error('部分收货信息不可用，请取消勾选完整收货信息后重试');
+  return cards;
+}
+async function contactDetails(el,id,stamp,label){
+  close();
+  const s=getSession(),menu=make('div','','item-menu contact-info');
+  const state=make('small','正在核对联系人…');
+  menu.append(make('strong',label),state);anchor(el,menu);
+  const info=(c,caption)=>{
+    const section=make('div','','shipping-info');
+    section.append(make('small',caption),make('strong',c.Contact_Name+'　'+(c.Phone||'电话未填写')),
+      make('div',c.Shipping_Address||'地址未填写'));
+    const copy=action('复制收货信息',async()=>{
+      try{await navigator.clipboard.writeText(recipientText(c));copy.textContent='已复制';}
+      catch{copy.textContent='请手动复制';}
+    });
+    section.append(copy);return section;
+  };
+  try{
+    const key=id+stamp;
+    const [live,res]=await Promise.all([s.api.call('contactDetail',{id}).catch(()=>({})),stamp?s.api.call('contactHistory',{keys:[key]}):null]);
+    if(s!==owner||popup!==menu)return;
+    const latest=live.contact;
+    const saved=res?.cards?.[key]||(stamp&&latest?.stamp===stamp.slice(1)?latest:null);
+    state.textContent=[id,latest?.Role_Title].filter(Boolean).join(' · ');
+    if(saved)menu.append(info(saved,'记录时的收货信息'));
+    if(stamp&&!saved)menu.append(make('small','历史地址暂不可用或尚未同步'));
+    if(!stamp&&latest)menu.append(info(latest,'当前联系方式'));
+    if(!latest)menu.append(make('small','联系人已归档或当前账号无权查看'));
+    if(stamp&&latest&&cardKey(latest)!==key){
+      const changed=make('details','');
+      changed.append(make('summary','资料已变更 · 查看最新信息'),info(latest,'当前联系方式'));menu.append(changed);
+    }
+  }catch{if(popup===menu)state.textContent='无法读取联系方式，请联网后重试';}
+  if(popup!==menu||s!==owner)return;
+  const data=s.snapshot?.data;
+  if(data){
+    const hits=references(data,id);
+    const rows=data.Task_Master.filter(t=>hits.has(t.Task_ID)&&String(t.Is_Archived).toLowerCase()!=='true');
+    menu.append(make('small','关联任务 · '+rows.length));
+    for(const t of rows)menu.append(action(contactText(t.Task_Name).replace(pattern,'$2'),()=>{close();openTask(t.Task_ID);}));
+  }
+  anchor(el,menu);
+}
+function contactChip(id,stamp,label,interactive){
+  const c=make('span','','contact-chip'+(stamp?' shipping-chip':''));
+  if(stamp)c.append(make('small','收货人'));
+  c.append(label);
+  if(interactive&&getSession&&getSession()?.config?.profile?.role!=='Viewer'){
+    c.tabIndex=0;c.setAttribute('role','button');
+    if(stamp)c.append(make('small','查看地址 ↗'));
+    c.onclick=e=>{e.stopPropagation();void contactDetails(c,id,stamp||'',label);};
+    c.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();c.click();}};
+  }
+  return c;
+}
+
 export function references(data,id){
   const key='〔'+id+'｜',found=new Map();
-  const has=(row,fields)=>fields.some(k=>String(row[k]||'').includes(key));
+  const has=(row,fields)=>fields.some(k=>String(row[k]||'').includes(key)||String(row[k]||'').includes('〔'+id+'@'));
   for(const t of data.Task_Master)if(has(t,['Task_Name','Image_Description']))found.set(t.Task_ID,1);
   for(const u of data.Update_Log||[])if(u.Publish_Status!=='Archived'&&u.Task_ID&&has(u,['Fact','Impact','Next_Step','Image_Description']))
     found.set(u.Task_ID,(found.get(u.Task_ID)||0)+1);
@@ -40,7 +173,7 @@ function accept(rows){
   }
 }
 export function syncItems(s,force=false){
-  if(s!==owner){close();owner=s;accept([]);pending=null;at=0;error='';}
+  if(s!==owner){close();resetContacts();owner=s;accept([]);pending=null;at=0;error='';}
   if(!s?.api||pending||(!force&&Date.now()-at<600000))return pending;
   at=Date.now();
   const key='item-catalog:'+s.key;
@@ -61,7 +194,7 @@ export function syncItems(s,force=false){
     if(['UNAUTHORIZED','FORBIDDEN'].includes(e.code))accept([]);
     error=items.length?'当前使用缓存':e.code==='CONFIGURATION'?e.message:'物料库暂不可用，请检查连接和 GAS 部署';
     at=Date.now()-570000;
-  }).finally(()=>{if(owner===s){pending=null;if(input)show(input);}});
+  }).finally(()=>{if(owner===s){pending=null;if(input)show(input,popup?.dataset.tab);}});
   return pending;
 }
 function make(tag,str,cls){
@@ -130,9 +263,9 @@ function details(el,id,name,guess){
 }
 
 export function paintItems(node,s){
-  if(typeof s!=='string'||!['P','SPAN','DIV','H1','H2','H3','STRONG','BUTTON','LI','TD','SMALL'].includes(node.tagName))return;
+  if(typeof s!=='string'||!['P','SPAN','DIV','H1','H2','H3','STRONG','BUTTON','LI','TD','TH','SMALL'].includes(node.tagName))return;
   const canGuess=node.tagName==='P'&&legacy.size&&s.length<20000;
-  if(!s.includes('〔ITM-')&&!canGuess)return;
+  if(!s.includes('〔ITM-')&&!s.includes('〔CNT-')&&!canGuess)return;
   const frag=document.createDocumentFragment();
   function chip(id,name,guess=false){
     const r=items.find(x=>x.Item_ID===id);
@@ -146,6 +279,15 @@ export function paintItems(node,s){
     frag.append(c);
   }
   function plain(t){
+    let offset=0;
+    for(const m of t.matchAll(contactPattern)){
+      legacyText(t.slice(offset,m.index));
+      frag.append(contactChip(m[1],m[2],m[3],node.tagName!=='BUTTON'));
+      offset=m.index+m[0].length;
+    }
+    legacyText(t.slice(offset));
+  }
+  function legacyText(t){
     if(!canGuess){frag.append(t);return;}
     let pos=0;
     for(const match of t.matchAll(/https?:\/\/\S+|[A-Za-z0-9][A-Za-z0-9._-]{4,}/g)){
@@ -173,11 +315,12 @@ function highlight(){
   options.forEach((b,i)=>b.setAttribute('aria-selected',String(i===idx)));
   options[idx]?.scrollIntoView({block:'nearest'});
 }
-function show(el){
+function show(el,selected){
   if(!el?.matches?.(selector)||!el.isConnected||el.hidden)return;
+  const previous=input===el&&popup?.dataset.tab;
   close();
   const end=el.selectionStart;
-  const match=el.value.slice(0,end).match(/[#＃]([^#＃\n〔〕，。；]{0,65})$/);
+  const match=el.value.slice(0,end).match(/([#＃]{1,2})([^#＃\n〔〕，。；]{0,65})$/);
   if(!match||end!==el.selectionEnd||/https?:\/\/\S*$/i.test(el.value.slice(0,end)))return;
   const s=getSession();
   if(!s?.config)return;
@@ -187,31 +330,75 @@ function show(el){
   const project=s.snapshot?.data.Project_Master.find(p=>p.Project_ID===pid)?.Project_Code;
   const menu=make('div','','item-menu');
   menu.onmousedown=e=>e.preventDefault();
-  const results=searchItems(items,match[1],project);
-  menu.append(make('small',error||(pending&&!items.length?'正在读取物料…':results.length?'物料 · '+results.length+'　↑↓ 选择　回车插入':'未找到物料，请试试料号或别名')));
-  choose=r=>{
-    if(!r||s!==getSession()||el.value.slice(match.index,end)!==match[0])return;
-    const value=token(r);
+  const query=match[2],only=match[1].length===2;
+  filter=selected||(only&&match[2]===''?'contacts':previous)||(only?'contacts':'all');
+  if(selected||previous)menu.dataset.tab=filter;
+  const allow=el.name!=='Task_Name'&&el.name!=='Image_Description';
+  if(!allow)filter='items';
+  else if(filter!=='items')void contacts(s);
+  const results=filter==='contacts'?[]:searchItems(items,query,project);
+  const people=allow&&filter!=='items'?searchContacts(directory,query):[];
+  const status=make('small','');
+  const tabs=make('div','','reference-tabs');
+  for(const [id,label] of [['all','全部'],['items','物料'],['contacts','联系人']]){
+    const tab=action(label,()=>show(el,id));tab.setAttribute('aria-pressed',String(filter===id));tabs.append(tab);
+  }
+  if(allow)menu.append(tabs);
+  menu.append(status);
+  status.textContent=results.length||people.length?
+    [results.length?'物料 '+results.length:'',people.length?'联系人 '+people.length:'',people.length?'Shift+回车 插入收货卡':'↑↓ 选择　回车插入'].filter(Boolean).join(' · '):
+    (loading&&allow||pending&&filter!=='contacts'?'正在查询…':filter==='contacts'?contactError||'没有匹配的联系人，请试试公司、姓名或街道':error||'没有匹配项');
+  function insert(value){
+    if(s!==getSession()||el.value.slice(match.index,end)!==match[0])return;
     if(el.maxLength>0&&el.value.length-match[0].length+value.length>el.maxLength){
-      menu.firstChild.textContent='超出字段长度限制，请精简正文';return;
+      status.textContent='超出字段长度限制，请精简正文';return;
     }
     close();el.focus();el.setRangeText(value,match.index,end,'end');
     el.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  choose=r=>{if(r)insert(token(r));};
+  const addPerson=r=>{
+    const line=make('div','','contact-choice');
+    const name=personLabel(r);
+    const b=action('',()=>insert('〔'+r.Contact_ID+'｜'+name+'〕'));b.className='item-option';
+    b.append(make('strong',name),make('small',[r.Role_Title,r.Shipping_Address||'地址未填写',!r.hasPhone?'缺电话':''].filter(Boolean).join(' · ')));
+    const ship=action('收货卡',async()=>{
+      ship.disabled=true;ship.textContent='核对中…';
+      try{
+        const {contact:c}=await s.api.call('contactDetail',{id:r.Contact_ID});
+        if(popup!==menu||getSession()!==s)return;
+        if(!c?.Shipping_Address||!c.stamp)throw Error();
+        if(confirm('请核对收货信息\n\n'+c.Partner_Name+'\n'+recipientText(c)+'\n\n保存动态时将保留这份收货资料。'))
+          insert('〔'+cardKey(c)+'｜'+personLabel(c)+'〕');
+      }catch{status.textContent='未获取到收货地址，请刷新目录后重试';}
+      finally{ship.disabled=false;ship.textContent='收货卡';}
+    });
+    ship.className='shipping-action';ship.disabled=!r.Shipping_Address;
+    b.ship=ship;line.append(b,ship);menu.append(line);options.push(b);
   };
-  for(const r of results){
+  const addItem=r=>{
     const b=action('',()=>choose?.(r));b.className='item-option';
-    b.append(make('strong',r.Item_Name),make('small',[r.Item_ID,r.Part_Number,r.Project_Code].filter(Boolean).join(' · ')));
+    const matchAlias=norm(query)&&aliases(r).find(n=>rank(query,[n])<rank(query,[r.Item_ID,r.Part_Number,r.Item_Name]));
+    b.append(make('strong',r.Item_Name),make('small',[r.Item_ID,r.Part_Number,r.Project_Code,matchAlias?'别名 '+matchAlias:''].filter(Boolean).join(' · ')));
     if(r.Status==='Deprecated')b.prepend(make('em','已弃用 '));
     menu.append(b);options.push(b);
-  }
-  const retry=action('刷新物料',()=>{syncItems(s,true);menu.firstChild.textContent='正在刷新…';});
-  menu.append(retry);
+  };
+  const first=query&&people.length&&(!results.length||rank(query,[people[0].Contact_Name,people[0].Partner_Name])===0)?0:query?3:5;
+  results.slice(0,first).forEach(addItem);
+  people.slice(0,4).forEach(addPerson);
+  results.slice(first).forEach(addItem);
+  people.slice(4).forEach(addPerson);
+  if(contactError&&filter==='all'&&allow)menu.append(make('small',contactError));
+  menu.append(action(allow?'刷新目录':'刷新物料',()=>{
+    if(allow)void contacts(s,true);syncItems(s,true);status.textContent='正在刷新…';
+  }));
+  menu.dataset.pending=String(!options.length&&!!(loading||pending));
   anchor(el,menu);highlight();
 }
 export function installItems(session,open){
   getSession=session;openTask=open;
   document.addEventListener('focusin',e=>{
-    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 # 搜索物料名称、料号或别名';
+    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 # 搜索物料，## 搜索联系人';
   });
   document.addEventListener('input',e=>{if(!e.isComposing)show(e.target);});
   document.addEventListener('compositionend',e=>show(e.target));
@@ -223,6 +410,8 @@ export function installItems(session,open){
     if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
     if(!input)return;
     if(e.target!==input||['Tab','ArrowLeft','ArrowRight','Home','End'].includes(e.key)){close();return;}
+    if(e.shiftKey&&e.key==='Enter'&&options[idx]?.ship){e.preventDefault();e.stopImmediatePropagation();options[idx].ship.click();return;}
+    if(e.key==='Enter'&&popup.dataset.pending==='true'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopImmediatePropagation();return;}
     if(!options.length||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||e.shiftKey||e.ctrlKey||e.metaKey)return;
     e.preventDefault();e.stopImmediatePropagation();
     if(e.key==='Enter')options[idx].click();
