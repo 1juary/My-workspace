@@ -4,11 +4,15 @@
   border:1px solid #e5e2da;border-radius:7px;background:#fefdfb;
   --node:#587a69;min-width:0;overflow-wrap:anywhere
 }
-.past-update:not(.editing-entry)::before{
-  content:"";position:absolute;left:-13px;top:-15px;bottom:-1px;width:1px;background:#ccd5cd
+.task-updates .past-update.editing-entry{
+  position:relative;margin:0 0 14px 16px;--node:#587a69
 }
-.past-update:last-child::before{bottom:auto;height:41px}
-.past-update:not(.editing-entry)::after{
+/* Connect each node to its successor across the 14px gap and both borders. */
+.task-updates .past-update:not(:last-child)::before{
+  content:"";position:absolute;left:-13px;top:26px;bottom:-43px;
+  width:2px;height:auto;border-radius:0;background:#b5c7be;pointer-events:none
+}
+.task-updates .past-update::after{
   content:"";position:absolute;left:-17px;top:22px;width:9px;height:9px;
   background:var(--node);border-radius:50%;box-shadow:0 0 0 3px var(--bg-canvas)
 }
@@ -30,7 +34,11 @@
 .history-author{max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-updates .past-update .update-details{--section-gap:10px;margin:10px 0}
 .past-update .update-label-en{display:none}
-.task-updates .past-update .update-detail-label{display:block;font-size:12px;font-weight:600;line-height:24px;color:#494b47}
+.task-updates .past-update .update-detail-label{display:block;white-space:nowrap;font-size:12px;font-weight:600;line-height:24px;color:#494b47}
+.task-updates .past-update .update-detail{grid-template-columns:86px minmax(0,1fr)}
+@container updates (max-width:400px){
+  .task-updates .past-update .update-detail{grid-template-columns:minmax(0,1fr);gap:2px}
+}
 .past-update .update-detail-label::before{content:"▪";margin-right:5px}
 .task-updates .past-update [data-kind=impact] .update-detail-label{color:#a45143}
 .past-update [data-kind=impact] .update-detail-label::before{content:"●"}
@@ -61,6 +69,6 @@
 .past-update .update-actions>button:nth-child(2)::before{content:"▧  "}
 .past-update .update-actions>button:nth-child(3)::before{content:"↗  "}
 @media(max-width:600px){
-  .task-updates .past-update:not(.editing-entry){padding:10px;margin-left:14px}
+  .task-updates .past-update:not(.editing-entry){padding:10px}
   .task-updates .past-update .update-detail{grid-template-columns:minmax(0,1fr);gap:2px}
 }
