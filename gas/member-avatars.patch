@@ -1,0 +1,5 @@
+--- a/gas/Code.gs
++++ b/gas/Code.gs
+@@ -114 +114 @@
+-      const avatar = enum_(p.avatar ?? 'panda', ['panda','redPanda','rabbit','dolphin','seal'], '成员头像');
++      const avatar = enum_(p.avatar ?? 'panda', ['panda','redPanda','rabbit','dolphin','seal','cat','frog','koala','tiger','chick'], '成员头像');
