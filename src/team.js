@@ -96,7 +96,26 @@ export function teamManager(api, config, projects) {
   link.target = '_blank';
   link.rel = 'noopener';
   form.append(name.wrapper,email.wrapper,role.wrapper,project.wrapper,avatarPicker(),submit);
-  submit.disabled=true;
+  const picker=form.querySelector('.avatar-picker');
+  let currentRows=[],ready=false;
+  function availability(){
+    const used=new Set(currentRows.filter(m=>m.enabled).map(m=>m.avatar));
+    const radios=[...picker.querySelectorAll('input')];
+    for(const radio of radios){
+      const taken=used.has(radio.value);
+      radio.disabled=taken;
+      radio.parentElement.title=taken?'已被其他成员使用':'';
+      radio.parentElement.classList.toggle('taken',taken);
+      if(taken)radio.checked=false;
+    }
+    const free=radios.filter(r=>!r.disabled);
+    if(free.length&&!free.some(r=>r.checked))free[0].checked=true;
+    picker.disabled=!ready;
+    submit.disabled=!ready||!free.length;
+    picker.querySelector('legend').textContent=!ready?'正在确认可用头像…':free.length?
+      '成员头像 · 灰色已占用 · 创建后不可更改':'所有头像均已占用，暂无可用头像';
+  }
+  availability();
   const history = el('div','','view-stack');
   const audit = button('查看最近操作',async()=>{
     try {
@@ -141,10 +160,15 @@ export function teamManager(api, config, projects) {
         status.textContent='新密钥仅显示一次，请私下发送给本人。';
         secret.focus();secret.select();
       }else status.textContent=action==='teamDisable'?'已停用':'已保存，成员下次同步时更新权限。';
-    }catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'});}
+    }catch(e){
+      if(action==='teamAdd'&&e.code==='CONFLICT'){
+        try{draw((await api.call('teamList')).members);}catch{ready=false;}
+      }
+      status.textContent=e.message;status.scrollIntoView({block:'nearest'});}
     finally{
       busy=false;
       box.querySelectorAll('button,input,select').forEach(x=>x.disabled=false);
+      availability();
     }
   }
   function edit(m,card){
@@ -183,6 +207,7 @@ export function teamManager(api, config, projects) {
     editor.scrollIntoView({block:'nearest'});
   }
   function draw(rows){
+    currentRows=rows;
     editing=null;members.replaceChildren();
     heading.textContent='在用成员 · '+rows.filter(m=>m.enabled).length;
     for(const m of rows){
@@ -213,7 +238,8 @@ export function teamManager(api, config, projects) {
   api.call('teamList').then(r=>{
     editable=!!r.memberEditing;
     draw(r.members);
-    submit.disabled=!r.avatarPicker;
+    ready=!!r.avatarPicker;
+    availability();
     if(!editable)status.textContent='请先更新 GAS 部署，再编辑现有成员权限。';
   }).catch(e=>{status.textContent=e.message;});
 }

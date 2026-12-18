@@ -16,3 +16,9 @@
   .team-admin .team-row button:first-of-type{grid-column:2;justify-self:end}
   .team-admin .team-editor,.team-admin .team-create form{grid-template-columns:1fr}
 }
+
+.avatar-picker label.taken,.avatar-picker label.taken:hover{background:#f1f1ef;color:#646462;cursor:not-allowed}
+.avatar-picker .taken canvas{filter:grayscale(1);opacity:.48}
+.avatar-picker .taken input{cursor:not-allowed}
+.avatar-picker .taken span::after{content:" · 已用";font-size:10px}
+@media(max-width:520px){.avatar-picker .taken span::after{display:block;content:"已用"}}
