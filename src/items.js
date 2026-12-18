@@ -311,12 +311,21 @@ export function matchMaterial(value){
   if(matches.length===1)return matches[0];
 }
 const selector='textarea[data-material],input[name=Task_Name],textarea[name=Fact],textarea[name=Impact],textarea[name=Next_Step],textarea[name=Image_Description]';
+const positions=new Map();
 function highlight(){
   options.forEach((b,i)=>b.setAttribute('aria-selected',String(i===idx)));
-  options[idx]?.scrollIntoView({block:'nearest'});
+  const active=options[idx];
+  if(!active||!popup)return;
+  const bounds=popup.getBoundingClientRect(),row=active.getBoundingClientRect();
+  const top=popup.querySelector('.reference-tabs')?.getBoundingClientRect().bottom||bounds.top;
+  if(row.bottom>bounds.bottom-7)popup.scrollTop+=row.bottom-bounds.bottom+7;
+  else if(row.top<top)popup.scrollTop-=top-row.top+4;
 }
 function show(el,selected){
   if(!el?.matches?.(selector)||!el.isConnected||el.hidden)return;
+  const same=input===el&&popup?.dataset.lookup===el.value.slice(0,el.selectionStart);
+  if(same)positions.set(filter,{idx,scroll:popup.scrollTop,key:options[idx]?.dataset.key});
+  else positions.clear();
   const previous=input===el&&popup?.dataset.tab;
   close();
   const end=el.selectionStart;
@@ -329,6 +338,7 @@ function show(el,selected){
   const pid=el.form?.elements.Project_ID?.value;
   const project=s.snapshot?.data.Project_Master.find(p=>p.Project_ID===pid)?.Project_Code;
   const menu=make('div','','item-menu');
+  menu.dataset.lookup=el.value.slice(0,end);
   menu.onmousedown=e=>e.preventDefault();
   const query=match[2],only=match[1].length===2;
   filter=selected||(only&&match[2]===''?'contacts':previous)||(only?'contacts':'all');
@@ -343,7 +353,10 @@ function show(el,selected){
   for(const [id,label] of [['all','全部'],['items','物料'],['contacts','联系人']]){
     const tab=action(label,()=>show(el,id));tab.setAttribute('aria-pressed',String(filter===id));tabs.append(tab);
   }
-  if(allow)menu.append(tabs);
+  if(allow){
+    tabs.append(make('small','← → 分类　↑ ↓ 选择　↵ 插入','reference-keys'));
+    menu.append(tabs);
+  }
   menu.append(status);
   status.textContent=results.length||people.length?
     [results.length?'物料 '+results.length:'',people.length?'联系人 '+people.length:'',people.length?'Shift+回车 插入收货卡':'↑↓ 选择　回车插入'].filter(Boolean).join(' · '):
@@ -374,10 +387,12 @@ function show(el,selected){
       finally{ship.disabled=false;ship.textContent='收货卡';}
     });
     ship.className='shipping-action';ship.disabled=!r.Shipping_Address;
+    b.dataset.key=r.Contact_ID;
     b.ship=ship;line.append(b,ship);menu.append(line);options.push(b);
   };
   const addItem=r=>{
     const b=action('',()=>choose?.(r));b.className='item-option';
+    b.dataset.key=r.Item_ID;
     const matchAlias=norm(query)&&aliases(r).find(n=>rank(query,[n])<rank(query,[r.Item_ID,r.Part_Number,r.Item_Name]));
     b.append(make('strong',r.Item_Name),make('small',[r.Item_ID,r.Part_Number,r.Project_Code,matchAlias?'别名 '+matchAlias:''].filter(Boolean).join(' · ')));
     if(r.Status==='Deprecated')b.prepend(make('em','已弃用 '));
@@ -393,7 +408,14 @@ function show(el,selected){
     if(allow)void contacts(s,true);syncItems(s,true);status.textContent='正在刷新…';
   }));
   menu.dataset.pending=String(!options.length&&!!(loading||pending));
-  anchor(el,menu);highlight();
+  anchor(el,menu);
+  const saved=positions.get(filter);
+  if(saved){
+    const byKey=options.findIndex(o=>o.dataset.key===saved.key);
+    idx=byKey>=0?byKey:Math.max(0,Math.min(saved.idx,options.length-1));
+    menu.scrollTop=saved.scroll;
+  }
+  highlight();
 }
 export function installItems(session,open){
   getSession=session;openTask=open;
@@ -409,10 +431,16 @@ export function installItems(session,open){
     if(!popup||e.isComposing||e.keyCode===229)return;
     if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
     if(!input)return;
-    if(e.target!==input||['Tab','ArrowLeft','ArrowRight','Home','End'].includes(e.key)){close();return;}
+    const horizontal=e.key==='ArrowLeft'||e.key==='ArrowRight';
+    if(e.target===input&&horizontal&&popup.querySelector('.reference-tabs')&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+      const tabs=['all','items','contacts'];
+      e.preventDefault();e.stopImmediatePropagation();
+      show(input,tabs[(tabs.indexOf(filter)+(e.key==='ArrowRight'?1:2))%3]);return;
+    }
+    if(e.target!==input||horizontal||['Tab','Home','End'].includes(e.key)){close();return;}
     if(e.shiftKey&&e.key==='Enter'&&options[idx]?.ship){e.preventDefault();e.stopImmediatePropagation();options[idx].ship.click();return;}
     if(e.key==='Enter'&&popup.dataset.pending==='true'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopImmediatePropagation();return;}
-    if(!options.length||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||e.shiftKey||e.ctrlKey||e.metaKey)return;
+    if(!options.length||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return;
     e.preventDefault();e.stopImmediatePropagation();
     if(e.key==='Enter')options[idx].click();
     else{idx=(idx+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}

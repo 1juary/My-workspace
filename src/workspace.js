@@ -1,3 +1,4 @@
+import {drawerLayout} from './drawerEdit.js';
 import {hasShipping,contactText,shippingCards} from './items.js';
 import {compactUpdate} from './compact.js';
 import {locate} from './guide.js';
@@ -89,12 +90,61 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       selectProject: id => { project.value = id; project.dispatchEvent(new Event('change')); } };
   }
 
-  function openUpdateEditor(update) {
-    const form = updateEditor(update, async (action, payload) => {
-      if (action) await submit(action, payload);
-      shell.close();
-    }, snapshot.activity);
-    const shell = dialog('编辑动态', form);
+  function beginEditor(d,form,cancel){
+    d.cancelEdit=cancel;
+    d.layout(true);
+    form.addEventListener('input',()=>{d.dirty=true;});
+    form.addEventListener('change',()=>{d.dirty=true;});
+    form.addEventListener('keydown',event=>{
+      if(event.isComposing||event.keyCode===229||event.key!=='Enter'||!(event.ctrlKey||event.metaKey))return;
+      event.preventDefault();form.requestSubmit();
+    });
+    form.querySelector('[type=submit]').before(button('取消编辑',()=>cancel(false),'cancel-inline'));
+  }
+  function openUpdateEditor(update){
+    const d=drawer;
+    if(!d?.shell.open||current().readOnly)return;
+    if(d.cancelEdit&&!d.cancelEdit(false))return;
+    const id=update.Update_ID;
+    const entryFor=()=>[...d.body.querySelectorAll('[data-update-id]')].find(x=>x.dataset.updateId===id);
+    const entry=entryFor();
+    const original=taskContext(d.id).model.updates.find(u=>u.Update_ID===id&&u.Task_ID===d.id);
+    if(!entry||!original)return notify('这条动态已不可用，请刷新查看');
+    const offset=entry.getBoundingClientRect().top;
+    const accept=d.shell.acceptImage;
+    const form=updateEditor(original,async(action,payload)=>{
+      if(action)await submit(action,payload);
+      finish(true);
+    },snapshot.activity);
+    function finish(saved){
+      if(drawer!==d||!d.shell.open)return false;
+      if(!saved&&form.querySelector('[type=submit]').disabled&&warning.hidden)return false;
+      if(!saved&&d.dirty&&!window.confirm('放弃尚未保存的动态修改？'))return false;
+      d.dirty=false;d.cancelEdit=null;d.editing=null;d.shell.acceptImage=accept;
+      entry.classList.remove('editing-entry');form.remove();d.layout(false);
+      refreshDrawer();
+      const restore=()=>{
+        if(drawer!==d||d.cancelEdit)return;
+        const row=entryFor();
+        if(!row)return;
+        d.shell.scrollTop+=row.getBoundingClientRect().top-offset;
+        row.querySelector('.update-pencil')?.focus({preventScroll:true});
+      };
+      restore();
+      const after=d.shell.scrollTop;
+      setTimeout(()=>{if(Math.abs(d.shell.scrollTop-after)<2&&document.activeElement===entryFor()?.querySelector('.update-pencil'))restore();},240);
+      return true;
+    }
+    d.editing=original;
+    d.shell.acceptImage=()=>notify('请用「编辑动态图片」修改图片');
+    const warning=el('small','','edit-conflict');warning.hidden=true;warning.setAttribute('role','status');
+    form.prepend(warning);
+    entry.classList.add('editing-entry');
+    entry.append(form);
+    beginEditor(d,form,finish);
+    const top=d.shell.querySelector('.dialog-heading').getBoundingClientRect().bottom+8;
+    d.shell.scrollTop+=entry.getBoundingClientRect().top-top;
+    form.querySelector('textarea:not([hidden])')?.focus({preventScroll:true});
   }
 
   function openCapture(kind, options = {}) {
@@ -310,31 +360,32 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   function inlineUpdate(host, task) {
     const ctx = current();
     const editor = drawer;
+    if(editor.cancelEdit&&!editor.cancelEdit(false))return;
+    host=editor.body.querySelector('.inline-update');
     task = ctx.model.allTasks.get(task.Task_ID);
     if (!task) return notify('该任务已不可用');
     const form = captureForm(ctx, 'Update', { task, onSaved: () => {
+      if(drawer!==editor)return;
+      editor.cancelEdit=null;editor.layout(false);
       editor.dirty = false;
       host.replaceChildren();
       editor.shell.scrollTop=0;
       editor.shell.acceptImage = file => openCapture('Update', { task, defaultImage: file });
       render();
     } });
-    form.addEventListener('keydown', event => {
-      if (event.isComposing || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
-      event.preventDefault();
-      form.requestSubmit();
-    });
     const accept = editor.shell.acceptImage;
     editor.shell.acceptImage = file => { editor.dirty = true; return form.acceptImage(file); };
     compactUpdate(form);
     host.replaceChildren(form);
-    form.querySelector('[type=submit]').before(button('取消编辑', () => {
-      if (editor.dirty && !window.confirm('放弃尚未保存的动态？')) return;
+    beginEditor(editor,form,()=>{
+      if(form.querySelector('[type=submit]').disabled)return false;
+      if (editor.dirty && !window.confirm('放弃尚未保存的动态？')) return false;
+      editor.cancelEdit=null;editor.layout(false);
       editor.dirty = false;
       editor.shell.acceptImage = accept;
       host.replaceChildren();
-      render();
-    }));
+      render();return true;
+    });
     form.querySelector('[name="Fact"]')?.focus();
   }
   function markSelectedTask(scroll = false) {
@@ -436,8 +487,19 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const { shell, body, id } = drawer;
     const ctx = taskContext(id);
     const task = ctx.model.allTasks.get(id);
-    if (!task) return shell.close();
-    if (body.querySelector('.inline-update form')) {
+    if(drawer.editing){
+      const old=drawer.editing;
+      const row=ctx.model.updates.find(u=>u.Update_ID===old.Update_ID&&u.Task_ID===id);
+      const warning=body.querySelector('.edit-conflict');
+      if(warning){
+        const changed=!task||!row||['Fact','Impact','Next_Step','Update_Type','Update_Date','Publish_Status','Boss_Attention'].some(k=>old[k]!==row[k]);
+        warning.hidden=!changed;
+        warning.textContent=!changed?'':!task||!row?'原记录已不可用，请复制正文后取消编辑。':'同事已更新这条动态。你的输入已保留，保存时会核对冲突字段。';
+        if(!task||!row)body.querySelector('.update-editor [type=submit]').disabled=true;
+      }
+    }
+    if (!task&&!drawer.dirty&&!drawer.editing) return shell.close();
+    if (drawer.editing || body.querySelector('.inline-update form')) {
       // Keep unsaved input mounted while refreshing the independent stars.
       const rows = new Map(ctx.model.updates.filter(u => u.Task_ID === id).map(u => ['editUpdate:' + u.Update_ID, u]));
       rows.set('updateTask:' + id, task);
@@ -513,7 +575,15 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
           (!split || !window.getSelection()?.toString()) && canClose()) shell.close();
       startedOnBackdrop = false;
     }, pointerOptions);
-    drawer = { id, shell, body, key: drawerKey(ctx, task) };
+    drawer = { id, shell, body, key: drawerKey(ctx, task),layout:drawerLayout(shell,pointerListeners.signal) };
+    const activeDrawer=drawer;
+    shell.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||event.isComposing||event.keyCode===229||event.defaultPrevented||!activeDrawer.cancelEdit)return;
+      event.preventDefault();event.stopPropagation();activeDrawer.cancelEdit(false);
+    });
+    window.addEventListener('beforeunload',event=>{
+      if(activeDrawer.dirty&&shell.open){event.preventDefault();event.returnValue='';}
+    },pointerOptions);
     observe(drawer,ctx,!compose&&!hit);
     locate(body,hit,query);
     document.body.classList.toggle('records-split-open', split);
@@ -534,7 +604,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if (drawer?.shell !== shell) return;
       const position = split && route() === 'records' && host.querySelector('.records-table-view') && recordsScroll();
       drawer = undefined;
-      document.body.classList.remove('records-split-open');
+      document.body.classList.remove('records-split-open','drawer-hide-latest','drawer-resizing');
+      document.body.style.removeProperty('--pm-drawer-width');
       for (const property of ['--records-filter-height', '--records-toolbar-height']) {
         workspace.style.removeProperty(property);
       }

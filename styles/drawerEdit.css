@@ -1,0 +1,48 @@
+.reference-tabs .reference-keys{margin-inline-start:auto;align-self:center;font-size:10px;white-space:nowrap;color:#746f67}
+.reference-tabs{flex-wrap:wrap;gap:2px}
+.reference-tabs button{padding-inline:7px}
+.task-drawer>.dialog-heading{z-index:5}
+.task-drawer.drawer-editing{overflow-anchor:none;scroll-padding-block:5rem}
+.task-updates .update-entry.editing-entry{margin-left:0;padding:12px;border:1px solid var(--border-hairline);border-left:3px solid #547775;background:var(--bg-elevated);border-radius:6px}
+.editing-entry>:not(.update-entry-header,.update-editor),.editing-entry .update-tools,.editing-entry .update-entry-header h2{display:none!important}
+.editing-entry>.update-entry-header{justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+.editing-entry>.update-entry-header::before{content:'编辑动态';font-size:14px;color:#305951;font-weight:650}
+.editing-entry .update-entry-header p::before{display:none}
+.task-drawer .editing-entry .update-editor{min-width:0;gap:12px}
+.editing-entry .update-editor .field,.editing-entry .update-meta{min-width:0;gap:6px}
+.editing-entry .update-editor :is(select,input,textarea){min-width:0;max-width:100%}
+.editing-entry .update-editor .update-meta{gap:9px}
+.editing-entry .update-editor .edit-conflict:not([hidden]){padding:8px 10px;background:#fff5dd;color:#835016;border-radius:4px;line-height:1.6}
+.task-drawer.drawer-editing :is(.update-editor,.compact-update) .field>textarea:is([name=Fact],[name=Impact],[name=Next_Step]){
+  width:100%;height:auto;field-sizing:content;min-height:4.7rem;max-height:min(52vh,29rem);line-height:1.65;resize:vertical;scroll-margin-block:5rem;font-weight:400;padding:9px 10px
+}
+.task-drawer.drawer-editing :is(.update-editor,.compact-update) .field>textarea[name=Fact]{min-height:7rem}
+.task-drawer.drawer-editing :is(.update-editor,.compact-update) .dialog-actions{
+  display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;position:sticky;bottom:-1rem;z-index:3;background:var(--bg-elevated);margin:0;padding:10px 0 13px;border-top:1px solid var(--border-hairline)
+}
+.editing-entry .dialog-actions button{width:auto;min-height:34px}
+.task-drawer.drawer-editing .update-entry:not(.editing-entry):not(:hover,:focus-within){opacity:.78}
+.drawer-resize{display:none}
+@media(min-width:1180px){
+  body.records-split-open{--records-drawer-width:var(--pm-drawer-width,30vw)}
+  body.records-split-open .records-drawer{max-width:100%;width:var(--records-drawer-width)}
+  .records-split-open .drawer-resize{display:block;position:fixed;inset:0 auto 0 calc(100vw - var(--records-drawer-width) - 6px);width:12px;touch-action:none;cursor:col-resize;z-index:9}
+  .drawer-resize:is(:hover,:focus-visible)::after,.drawer-resizing .drawer-resize::after{content:'';position:absolute;top:0;bottom:0;left:5px;width:2px;background:#6085aa}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table :is(th,td):nth-child(9){display:none}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table table{min-width:43rem}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table th:nth-child(2){width:auto}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table th:is(:nth-child(3),:nth-child(5)){width:9%}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table th:nth-child(4){width:12%}
+  body.records-split-open.drawer-hide-latest .records-table-view .records-table th:nth-child(7){width:10%}
+  body.records-split-open.drawer-resizing{cursor:col-resize;user-select:none}
+}
+@media(prefers-reduced-motion:no-preference) and (min-width:1180px){
+  .records-split-open:not(.drawer-resizing) .records-drawer{transition:width 200ms ease-out}
+  .records-split-open:not(.drawer-resizing) .workspace{transition:padding-inline-end 200ms ease-out}
+}
+@media(max-width:600px){
+  .task-updates .update-entry.editing-entry{padding:8px}
+  .editing-entry .dialog-actions .save-impact{flex-basis:100%}
+  .task-drawer.drawer-editing{width:100vw}
+}
+
