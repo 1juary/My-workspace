@@ -525,18 +525,7 @@ function linkedResources(ctx, resources, update) {
   const list = resourceList(resources, ctx.readOnly || (ctx.member && ctx.member.project !== '*') ? null : row => {
     const actions = el('div', '', 'actions');
     actions.append(button('编辑资源', () => update ? ctx.openUpdateEditor(update,'resource',row) : ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
-    if (!update) return actions;
-    const menu=el('details','','resource-more');
-    const toggle=el('summary','···');
-    toggle.title='资源操作';
-    toggle.setAttribute('aria-label','资源操作 · '+row.Resource_Name);
-    menu.append(toggle,actions);
-    menu.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&menu.open){
-        event.preventDefault();event.stopPropagation();menu.open=false;toggle.focus();
-      }
-    });
-    return menu;
+    return actions;
   });
   if (resources.length) list.classList.add('records-linked-resources');
   return list;

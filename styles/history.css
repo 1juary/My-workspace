@@ -56,10 +56,11 @@
   border:1px solid #dae4ef;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere
 }
 .history-media .linked-resource-name>a:first-child::after{content:" ↗"}
-.resource-more summary{cursor:pointer;list-style:none;padding:3px 8px;font-weight:700;color:#65655e}
-.resource-more summary:hover,.resource-more[open] summary{background:#eeeae2;border-radius:4px}
-.resource-more[open]{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end}
-.resource-more[open] summary{float:right}
+.history-media .linked-resource-name{align-items:center}
+.history-media .records-linked-resources .actions{grid-column:2}
+@container task-resources (max-width: 18rem){
+  .history-media .records-linked-resources .actions{grid-column:1/-1}
+}
 .history-thread{margin:10px 0;font-size:12px}
 .history-thread :is(.pm-receipt,.pm-marker.gold){border-radius:5px;padding:8px 10px;background:#fbf7ed;border-left:2px solid #dcc798}
 .history-thread .pm-marker.gold{border-left-color:#bb8a22;background:#fff5da}
