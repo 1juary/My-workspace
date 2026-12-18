@@ -121,7 +121,6 @@ export function inView(view,t,latest,guide,day) {
     case 'slow':return active && days>=0 && days<=3 && percent(t.Progress)<50;
     case 'idle':return t.Status==='In Progress' && (Date.parse(day)-Date.parse(last))>=7*86400000;
     case 'missing':return active && (!t.DRI?.trim()||!due);
-    case 'waiting':return active && guide?.waits.some(x=>x.task===t.Task_ID && x.value);
     default:return true;
   }
 }
@@ -130,7 +129,8 @@ export function quickViews(count,ctx,state,draw) {
   const guide=ctx.snapshot?.activity?.guide;
   const choices=[['','全部任务'],...(guide?[['mine','我负责的'],['partner','我参与的']]:[]),
     ['today','今日到期'],['late','已逾期'],['soon','3 天内到期'],['slow','3 天内到期且进度不足 50%'],
-    ['idle','进行中 · 7 天未更新'],['missing','缺负责人或截止日'],...(guide?[['waiting','待外部反馈']]:[])];
+    ['idle','进行中 · 7 天未更新'],['missing','缺负责人或截止日']];
+  if(!choices.some(([id])=>id===state.quick))state.quick='';
   const select=el('select','','quick-view');
   select.setAttribute('aria-label','任务快捷视图');
   for(const [id,label] of choices) select.add(new Option(label,id));
@@ -167,21 +167,6 @@ export function quickViews(count,ctx,state,draw) {
 export function taskGuide(ctx,task,summary,overview,history) {
   const guide=ctx.snapshot?.activity?.guide;
   if(!guide)return;
-  const waiting=guide.waits.find(x=>x.task===task.Task_ID);
-  if(ctx.readOnly) {
-    if(waiting?.value) summary.append(el('span','等待'+waiting.value));
-  } else {
-    const control=el('select','','quick-view');
-    control.setAttribute('aria-label','待外部反馈，选择后同步给团队');
-    for(const x of ['','客户','供应商','其他部门']) control.add(new Option(x?'等待'+x:'无外部等待',x));
-    control.value=waiting?.value||'';
-    control.onchange=async()=>{
-      control.disabled=true;
-      try {await ctx.activityCall('setWaiting',{Task_ID:task.Task_ID,expected:waiting?.version||'',value:control.value});}
-      catch(e){control.disabled=false;control.value=waiting?.value||'';ctx.notify(e.message);}
-    };
-    summary.append(control);
-  }
   const pin=guide.pins.find(x=>x.task===task.Task_ID);
   const u=history.find(x=>x.Update_ID===pin?.value);
   if(u){
