@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>PM Workbench · 项目记录</title>
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/views.css">
+  <link rel="stylesheet" href="./styles/workbench.css">
+  <script type="module" src="./src/viewer.js"></script>
+</head>
+<body class="viewer-page">
+  <div class="workspace">
+    <header class="toolbar">
+      <strong>PM Workbench · 只读</strong>
+      <div class="actions">
+        <button id="viewer-sign-in" type="button" disabled>使用 Google 登录</button>
+        <button id="viewer-refresh" type="button" hidden>刷新</button>
+        <button id="viewer-logout" type="button" hidden>退出</button>
+      </div>
+    </header>
+    <main>
+      <p id="viewer-status" role="status">正在加载登录配置…</p>
+      <div id="viewer-content"></div>
+    </main>
+  </div>
+  <dialog id="viewer-task" class="task-drawer" aria-labelledby="viewer-task-title">
+    <div class="heading dialog-heading">
+      <h2 id="viewer-task-title"></h2>
+      <form method="dialog"><button type="submit">关闭</button></form>
+    </div>
+    <div id="viewer-task-body"></div>
+  </dialog>
+</body>
+</html>

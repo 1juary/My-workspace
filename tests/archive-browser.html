@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><output id="pdf"></output><script type="module">
+import {buildTaskPdf} from '../src/taskArchive.js';
+const out=document.getElementById('pdf');
+const channel=new MessageChannel();
+let remaining=50000;
+channel.port1.onmessage=()=>{if(--remaining>0&&!/^(JVBER|ERROR)/.test(out.textContent))channel.port2.postMessage(1);};
+channel.port2.postMessage(1);
+try{
+ const base={Task_ID:'TASK-001',Project_ID:'DEMO'};
+ const task={...base,Task_Name:'腕部相机 · 样机同步验证（演示）',DRI:'验证小组',Category:'系统联调',Status:'In Progress',Progress:.71,
+ Due_Date:'2026-12-22',Image_URL:'https://drive.google.com/file/d/secret-image/view',Image_Description:'图 1　同步采样波形示意'};
+ const c=document.createElement('canvas');c.width=1200;c.height=340;
+ const g=c.getContext('2d');g.fillStyle='#f6f3ed';g.fillRect(0,0,c.width,c.height);
+ g.font='28px sans-serif';
+ for(let i=0;i<3;i++){
+   g.strokeStyle=g.fillStyle=['#395978','#366b59','#af7530'][i];
+   const y=90+i*100;
+   g.fillText(['CAM 01','CAM 02','IMU'][i],30,y-18);
+   g.beginPath();g.lineWidth=4;
+   for(let j=0;j<6;j++){
+     const x=180+j*161+i*6;
+     g.lineTo(x,y);g.lineTo(x,y-51);g.lineTo(x+62,y-51);g.lineTo(x+62,y);
+   }
+   g.lineTo(1150,y);g.stroke();
+ }
+ out.textContent='getting jpg';
+ const jpeg=await (await fetch(c.toDataURL('image/jpeg',.92))).blob();
+ out.textContent='jpg ready';
+ const updates=[{...base,Update_ID:'U2',Update_Date:'2026-12-16',Fact:'实测验证中，详见 https://example.org/verify?case=1&test=abc。',Next_Step:'核对编码器时间戳。',Publish_Status:'Published',Update_Type:'Progress',Image_URL:c.toDataURL(),Image_Description:'图 2　相位对比'},
+ {...base,Update_ID:'U1',Update_Date:'2026-12-10',Publish_Status:'Draft',Update_Type:'Risk',Fact:'前期方案评估，确认同步接口与编码器输入。',Impact:'存在相位偏差风险',Next_Step:'安排联调。'}];
+ if(location.hash) updates.push({...base,Update_ID:'U3',Update_Date:'2026-12-17',Publish_Status:'Published',Fact:'长段落测试。'.repeat(800)+Array.from({length:600},(_,i)=>String.fromCharCode(0x4e00+i)).join('')+'测试结束'});
+ const ctx={fetchDrawerImage:async(kind,id,url,original)=>{if(!original)throw Error('thumbnail');return jpeg;},model:{updates,projectById:new Map([['DEMO',{Project_Code:'EVT',Project_Name:'多传感器验证'}]]),
+ related:(kind,id)=>id==='U2'?[]:[{Link:'https://example.org/'+id,Resource_Name:kind==='Task'?'任务规格书':'阶段报告',Parent_Folder_URL:'https://example.org/files'}]}};
+ const {blob,failed}=await buildTaskPdf(ctx,task,m=>out.textContent=m);
+ if(failed.length)throw Error(failed);
+ const reader=new FileReader();reader.onload=()=>out.textContent=reader.result.split(',')[1];reader.readAsDataURL(blob);
+}catch(e){out.textContent='ERROR '+e.message}
+</script>

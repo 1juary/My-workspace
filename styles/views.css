@@ -1,4 +1,5 @@
 body { display: grid; grid-template-columns: 12rem minmax(0, 1fr); min-height: 100vh; }
+body.viewer-page { grid-template-columns: minmax(0, 1fr); }
 .sidebar { background: var(--bg-carbon); color: var(--paper); padding: 1.5rem 1rem; }
 .brand { display: block; padding: 0 0.6rem 1.4rem; font-size: 1.12rem; }
 .sidebar nav { display: grid; gap: 0.3rem; }

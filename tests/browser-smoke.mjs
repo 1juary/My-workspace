@@ -11,6 +11,10 @@ import { TABLE_NAMES } from '../src/schema.js';
 const fixture = { schemaVersion: '1.2', ok: true, taskRevisions: {}, data: Object.fromEntries(TABLE_NAMES.map(name => [name, []])) };
 let offline = false;
 const writes = [];
+const viewerData = structuredClone(fixture.data);
+viewerData.Project_Master.push({ Project_ID: 'P001', Project_Code: 'Demo' });
+viewerData.Task_Master.push({ Project_ID: 'P001', Task_ID: 'T001', Task_Name: 'Viewer test task', Status: 'In Progress' });
+viewerData.Update_Log.push({ Project_ID: 'P001', Task_ID: 'T001', Update_ID: 'U001', Publish_Status: 'Published', Fact: 'Published test update' });
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   if (pathname === '/stub' && req.method === 'POST') {
@@ -19,7 +23,16 @@ const server = createServer(async (req, res) => {
     const request = JSON.parse(raw);
     assert.equal(req.headers['content-type'], 'text/plain;charset=utf-8');
     res.setHeader('Content-Type', 'application/json');
-    if (request.action === 'getBootstrapData') {
+    if (request.action.startsWith('viewer')) {
+      assert.equal(request.token, undefined);
+      const replies = {
+        viewerConfig: { clientId: 'demo', origin: url },
+        viewerLogin: { session: 'browser-test', email: 'viewer@example.test' },
+        viewerRead: { data: viewerData },
+        viewerLogout: {}
+      };
+      res.end(JSON.stringify({ ok: true, ...replies[request.action] }));
+    } else if (request.action === 'getBootstrapData') {
       res.end(JSON.stringify(offline ? { ok: false, code: 'BUSY', error: '模拟离线' } : fixture));
     } else {
       writes.push(request);
@@ -29,8 +42,18 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+  if (pathname === '/viewer-config.json') {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ url: 'https://script.google.com/macros/s/MockDeployment/exec' }));
+    return;
+  }
+  if (pathname === '/mock-google.js') {
+    res.setHeader('Content-Type', 'text/javascript');
+    res.end("window.google = {accounts: {oauth2: {initCodeClient: options => ({requestCode: () => options.callback({code: 'test-code'})})}}};");
+    return;
+  }
   const file = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!/^(index\.html|(?:src(?:\/views)?|styles)\/[\w.-]+)$/.test(file)) { res.writeHead(404).end(); return; }
+  if (!/^((?:index|viewer)\.html|(?:src(?:\/views)?|styles)\/[\w.-]+)$/.test(file)) { res.writeHead(404).end(); return; }
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   try {
     let content = await readFile(new URL('../' + file, import.meta.url), 'utf8');
@@ -106,6 +129,13 @@ try {
   await cdp('Runtime.enable');
   await cdp('Page.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const append = document.head ? document.head.append : Element.prototype.append;
+    Element.prototype.append = function (...nodes) {
+      for (const node of nodes) {
+        if (node?.src === 'https://accounts.google.com/gsi/client') node.src = '/mock-google.js';
+      }
+      return append.apply(this, nodes);
+    };
     const actualFetch = window.fetch.bind(window);
     window.fetch = (target, options) => actualFetch(
       String(target).startsWith('https://script.google.com/') ? '/stub' : target, options
@@ -125,13 +155,15 @@ try {
     'document.getElementById("settings-form").requestSubmit()');
   await form({ 'gas-url': 'https://script.google.com/macros/s/MockDeployment/exec', 'api-token': 'fixture-only' },
     'document.getElementById("settings-form").requestSubmit()');
-  await until('document.getElementById("mode").textContent.includes("已连接 GAS")');
+  await until('document.getElementById("mode").textContent === "已同步"');
+  assert.ok(await page('document.getElementById("sync-state").textContent.includes("已连接 GAS")'));
   assert.equal(await page('document.getElementById("projects").textContent.includes("DEMO4")'), false);
 
   offline = true;
   await page('document.getElementById("open-project").click()');
   await form({ 'project-code': 'OFFLINE', 'project-name': '离线项目' }, 'document.getElementById("project-form").requestSubmit()');
   await until('document.getElementById("queue-items").textContent.includes("模拟离线")');
+  assert.match(await page('document.getElementById("mode").textContent'), /提交失败.*待提交/);
   const first = writes[0];
   assert.equal(first.spreadsheetId, 'MockSheet123');
   assert.equal(first.driveRootId, 'MockFolder123');
@@ -142,6 +174,7 @@ try {
   await until('document.getElementById("projects").textContent.includes("OFFLINE")');
   assert.equal(writes.at(-1).client_request_id, first.client_request_id);
   assert.equal(await page('document.getElementById("queue-items").children.length'), 0);
+  await until('document.getElementById("mode").textContent === "已同步"');
 
   const projectId = fixture.data.Project_Master[0].Project_ID;
   const tasks = fixture.data.Task_Master;
@@ -199,12 +232,13 @@ try {
         const { cells } = recordRow('T1');
         const title = cells[1].querySelector('button');
         const status = cells[5].querySelector('select');
-        const date = cells[7].querySelector('.badge');
+        const date = cells[7].querySelector('time');
         const available = cell => cell.clientWidth - parseFloat(getComputedStyle(cell).paddingLeft) -
           parseFloat(getComputedStyle(cell).paddingRight);
         return title.scrollWidth > title.clientWidth && title.title === title.textContent &&
           status.selectedOptions[0].text === '进行中' && status.getBoundingClientRect().width < available(cells[5]) &&
-          date.textContent === '2025-12-31' && date.getBoundingClientRect().width <= available(cells[7]);
+          date.textContent === '2025-12-31' && date.getBoundingClientRect().width <= available(cells[7]) &&
+          cells[7].textContent.includes('逾期');
       })()
     `), true, `readable task, status and date at ${width}px`);
     assert.deepEqual(await page('[recordGeometry("T0"), recordGeometry("T1")]'), geometry, `open at ${width}px`);
@@ -257,6 +291,16 @@ try {
   await page('document.getElementById("open-settings").click(); document.getElementById("use-mock").click()');
   await until('document.getElementById("mode").textContent.includes("本地演示")');
   assert.equal(await page('document.getElementById("projects").textContent.includes("OFFLINE")'), false);
+  await cdp('Page.navigate', { url: url + '/viewer.html' });
+  await until('document.querySelector("#viewer-sign-in")?.disabled === false');
+  await page('document.querySelector("#viewer-sign-in").click()');
+  await until('document.querySelector("#viewer-content").textContent.includes("Viewer test task")');
+  await page('document.querySelector("#viewer-content .text-button").click()');
+  await until('document.querySelector("#viewer-task[open]").textContent.includes("Published test update")');
+  assert.equal(await page('document.querySelectorAll("#viewer-task-body button").length'), 0);
+  assert.equal(await page('document.querySelector("#viewer-content .heading .primary") === null'), true);
+  await page('document.querySelector("#viewer-task").close(); document.querySelector("#viewer-logout").click()');
+  await until('document.querySelector("#viewer-content").childElementCount === 0');
   assert.equal(errors.length, 0, JSON.stringify(errors));
   console.log('Browser smoke passed: mock/GAS switch, validation, real IndexedDB reload, UUID retry, records split layout, 390px, no JS console errors.');
 } finally {

@@ -6,7 +6,55 @@ import { dataModel, riskRows, reportSnapshot, timelineEvents, driLoads } from '.
 import { shareUrl, parseReport } from '../src/share.js';
 import { createMarkdown, createWorkbook } from '../src/export.js';
 import { calendarEvents } from '../src/views/timelineView.js';
+import { bossShareSnapshot } from '../src/views/bossView.js';
+import { recordTiming } from '../src/views/recordsView.js';
 import { driveImage } from '../src/attachments.js';
+
+test('records distinguish due today, ordinary overdue and overdue with a week of inactivity', () => {
+  const day = '2026-12-13';
+  const late = { Status: 'In Progress', Due_Date: '2026-12-12' };
+  for (const [date, label] of [[day, '今日'], ['2026-12-12', '昨日'], ['2026-12-07', '6天前'], [undefined, '暂无动态']]) {
+    const timing = recordTiming(late, date, day);
+    assert.equal(timing.label, '逾期');
+    assert.equal(timing.tone, 'overdue');
+    assert.equal(timing.age.label, label);
+  }
+  const stale = '2026-12-06';
+  assert.deepEqual(recordTiming(late, stale, day), {
+    age: { label: '7天未更', tone: 'stale' }, label: '逾期', tone: 'overdue-stale'
+  });
+  const today = recordTiming({ ...late, Due_Date: day }, stale, day);
+  assert.equal(today.tone, 'today');
+  assert.equal(today.label, '今日');
+  for (const Due_Date of ['', '2026-12-14']) {
+    const normal = recordTiming({ ...late, Due_Date }, stale, day);
+    assert.equal(normal.label, '');
+    assert.equal(normal.tone, 'normal');
+    assert.equal(normal.age.label, '7天未更');
+  }
+});
+
+test('blocked tasks keep the overdue label and age without another highlighted date', () => {
+  const task = { Status: 'Blocked', Due_Date: '2026-12-10' };
+  const timing = recordTiming(task, '2026-12-04', '2026-12-13');
+  assert.equal(timing.label, '逾期');
+  assert.equal(timing.tone, 'normal');
+  assert.equal(timing.age.label, '9天未更');
+});
+
+test('closed records show neutral history, even when overdue or due today', () => {
+  for (const Status of ['Done', 'Cancelled']) {
+    for (const Due_Date of ['2026-12-01', '2026-12-13']) {
+      const task = { Status, Due_Date };
+      const timing = recordTiming(task, '2026-11-30', '2026-12-13');
+      assert.equal(timing.tone, 'closed');
+      assert.equal(timing.label, '');
+      assert.equal(timing.age.label, '13天前');
+      assert.notEqual(timing.age.tone, 'stale');
+      assert.equal(recordTiming(task, undefined, '2026-12-13').age.label, '暂无动态');
+    }
+  }
+});
 
 test('dashboard and share snapshot include published prose only and scoped project counts', () => {
   const snapshot = mockSnapshot();
@@ -38,6 +86,30 @@ test('BOSS attention requires an explicit flag and a published update', () => {
   const report = reportSnapshot(dataModel(snapshot.data, 'MOCK-P01'), '2026-12-06');
   assert.deepEqual(report.risks.map(row => row[3]), ['Flagged progress', 'Flagged risk']);
   assert.equal(report.updates.length, 4);
+});
+
+test('watched tasks retain only the latest published summary across shares and exports', () => {
+  const { data } = mockSnapshot();
+  data.Task_Master[0].Boss_Attention = true;
+  data.Task_Master[1].Boss_Attention = 'TRUE';
+  data.Task_Master[2].Boss_Attention = 'FALSE';
+  data.Update_Log.push({ ...data.Update_Log[1], Publish_Status: 'Draft', Update_Date: '2099-01-01', Fact: 'private' });
+  const model = dataModel(data);
+  const report = reportSnapshot(model);
+  assert.deepEqual(report.watched.map(row => row[7]), ['', '完成样机检查项初审']);
+  assert.equal(report.risks.length, 1);
+  const brief = bossShareSnapshot(model, report);
+  const url = new URL(shareUrl(brief, 'https://example.com/'));
+  assert.deepEqual(parseReport(url.hash), brief);
+  assert.doesNotMatch(JSON.stringify(brief), /private|供应商待确认|MOCK-T/);
+  assert.match(createMarkdown(report), /核对工装到货时间/);
+  const book = createWorkbook({ utils: { book_new: () => [], aoa_to_sheet: rows => rows,
+    book_append_sheet: (book, sheet) => book.push(sheet) } }, report);
+  assert.deepEqual(book[4].slice(1), report.watched);
+  data.Task_Master[0].Boss_Attention = false;
+  const scoped = reportSnapshot(dataModel(data, 'MOCK-P01'));
+  assert.equal(scoped.watched.length, 0);
+  assert.equal(scoped.risks.length, 1);
 });
 
 test('risk flow uses latest project-level transition and links task signals', () => {

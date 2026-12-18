@@ -20,7 +20,11 @@
 Project_ID	Project_Code	Project_Name	Customer	Project_Owner	Planned_Start_Date	Actual_Start_Date	Drive_Root_Folder_ID	Drive_Root_URL	Project_Phase	Project_Status	Target_Date	Actual_Close_Date	Active	Created_At	Created_By	Updated_At	Updated_By	Record_Version	Is_Archived
 ```
 
-### Task_Master（23 列）
+### Task_Master（23 列，首次开启任务关注后为 24 列）
+
+先将新版 Code.gs 部署到原 Web 应用，再刷新工作台。旧表可继续使用。首次将任务标为 BOSS 关注时，GAS 在同一笔写入中自动添加 X 列 Boss_Attention。空白和 FALSE 表示未关注，TRUE 表示持续关注。请勿在 X 列另放数据，也不要在加列后切回仅支持 23 列的旧后端。
+
+持续关注任务会在汇报、导出和新生成的分享快照中展示任务名称、负责人、状态、进度、截止日期及最新已发布动态摘要。动态层的 Boss_Attention 只控制单条已发布动态是否进入重点动态。两种标记独立，取消其中一个不改变另一个。已生成的汇报链接保留生成时的内容。
 
 ```tsv
 Task_ID	Project_ID	Parent_Task_ID	Category	Task_Name	Task_Type	DRI	Priority	Start_Date	Due_Date	Status	Progress	Completion_Date	Sort_Order	Created_At	Created_By	Updated_At	Updated_By	Record_Version	Is_Archived	Image_URL	DRI_ID	Collaborators
@@ -174,7 +178,7 @@ if (!result.ok) throw new Error(result.error);
 
 ## 一致性与实测
 
-- Sheets 批次包含主表、动态、资源、关联和请求回执。回执使用工作簿开发者元数据，快速重放走 CacheService。元数据占用工作簿配额，长期运行需监测容量。
+- GAS 在首次成功写入时创建隐藏的 `_PM_Journal` 工作表，并在同一次 Sheets 批处理中迁移有效的历史请求回执和任务指派，再按 ID 删除对应的旧元数据。回执与业务写入一起提交，任务通知在提交后才发送。请保留该工作表，以便离线重试去重及查询历史指派。
 - GAS 锁可串行化同一脚本的写请求。版本与快照可发现保存前已发生的 Sheets 编辑。Sheets 界面编辑与 GAS 批次没有跨客户端锁，读取与提交之间仍可能发生并发人工写入。
 - Drive 与 Sheets 是两个服务。若图片上传后 Sheets 批次失败，同载荷重试复用同一文件。放弃重试后，已经创建的文件可留在原目录等待人工处理。
 - 本地测试执行 `node --test tests/gas.test.mjs`。上线前在测试副本验证浏览器跨域、GAS 鉴权、任务公式计算、截图预览及真实批次失败重试。
@@ -198,6 +202,12 @@ if (!result.ok) throw new Error(result.error);
 
 在 Apps Script 编辑器更新代码并部署新版本。部署账号需要授权 MailApp 发信。
 收件人从人员目录中选择，人员记录需填写有效邮箱。任务通知链接打开整项任务的只读快照，且定位到被提及的动态。
-任务快照含关联资源和全部未归档动态（含草稿）。持有链接的人可以查看，图片需勾选后才加入。
-任务快照 JSON 保存到配置的 Drive 根目录，原图及资源仍沿用其自身访问权限。
-将该分享快照文件移入垃圾桶或移出根目录可撤回链接。项目级动态继续使用单条快照。若页面无法确认发送结果，请先向收件人核实。
+新版任务侧栏会按动态和收件人显示指派。点击「标记完成」仅更新这条指派；过去发送的通知没有指派记录，升级后新发送的通知会开始记录。部署时先更新现有 Apps Script Web 应用，再发布新版网页。
+新任务分享包含关联资源、已发布动态和本次点名的动态。点名草稿时，仅该条草稿随链接分享。邮件留言显示在高亮动态旁边，且随本次分享单独保存。
+发送时默认勾选「链接同步后续已发布的动态」。收件人重新打开或刷新原链接时即可看到已发布进展，首次点名的动态和留言仍取发送时的内容。取消勾选可发送固定快照。持有链接的人可以查看，图片需勾选后才加入。
+任务快照 JSON 保存到配置的 Drive 根目录下的 `_PM_Task_Shares`，原图及资源仍沿用其自身访问权限。
+旧版快照仍可从根目录读取。更新现有 Web 应用部署后，在编辑器运行 `organizeTaskShareSnapshots`，
+即可将根目录的旧快照移入专用文件夹，保留文件 ID 和旧邮件链接。
+如需让一条旧任务链接同步后续进展，在 Apps Script 的脚本属性中将该完整链接填写到 `TASK_SHARE_TO_SYNC`，然后在编辑器运行 `enableExistingTaskShareSync`。成功后脚本会清除该临时属性，原链接继续使用。
+部署留言功能时先发布报告网页，再更新现有 Web 应用部署，以便报告页能读取新格式，且原邮件里的 Web 应用地址继续可用。
+将该分享快照文件移入垃圾桶或移出这两个受支持的位置可撤回链接。项目级动态继续使用单条快照。若页面无法确认发送结果，请先向收件人核实。

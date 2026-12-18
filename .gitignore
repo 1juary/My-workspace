@@ -4,6 +4,7 @@
 .clasprc.json
 .clasp.json
 .local/
+/viewer-config.json
 exports/
 /Gemini*.md
 /Google Apps Script *.md

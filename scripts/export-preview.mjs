@@ -21,7 +21,7 @@ const imports = Object.fromEntries(await Promise.all(paths.map(async path => {
   return ['preview/' + path, 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')];
 })));
 
-const styles = await Promise.all(['base', 'views', 'workbench'].map(name => read('styles/' + name + '.css')));
+const styles = await Promise.all(['base', 'views', 'workbench', 'items', 'updateTables'].map(name => read('styles/' + name + '.css')));
 const html = (await read('index.html'))
   .replace(/  <link rel="stylesheet" href="\.\/styles\/[^"]+">\r?\n/g, '')
   .replace(/  <script type="module" src="\.\/src\/app\.js(?:\?[^\"]*)?"><\/script>/, () =>

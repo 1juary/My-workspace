@@ -106,3 +106,44 @@ test('queue stops on a server rejection and keeps rejected data for review', asy
   assert.equal(store.records.size, 2);
 });
 
+test('a task conflict leaves its later edits queued while independent writes finish', async () => {
+  const store = memoryStore();
+  const ids = [];
+  for (const [action, payload] of [
+    ['updateTask', { Task_ID: 'T1' }], ['updateTask', { Task_ID: 'T1', DRI: 'Later' }],
+    ['updateTask', { Task_ID: 'T2' }], ['createUpdate', { Project_ID: 'P1' }]
+  ]) {
+    const id = await enqueue(store, 'A', action, payload);
+    store.records.get(id).addedAt = ids.length;
+    ids.push(id);
+  }
+  const calls = [];
+  const queue = createQueue({ store, connection: 'A', api: { call: async (_, payload, id) => {
+    calls.push(id);
+    if (id === ids[0]) throw new ApiError('changed', 'VERSION_CONFLICT');
+  } } });
+  assert.equal(await queue.flush(), 2);
+  const blocked = store.records.get(ids[0]);
+  assert.deepEqual(calls, [ids[0], ids[2], ids[3]]);
+  assert.equal(blocked.errorCode, 'VERSION_CONFLICT');
+  assert.equal(store.records.get(ids[1]).state, 'pending');
+  assert.equal(await queue.resolve(blocked, { Task_ID: 'T1', DRI: 'Reviewed' }), true);
+  const resolvedId = store.records.get(ids[0]).requestId;
+  assert.notEqual(resolvedId, ids[0]);
+  assert.equal(await queue.flush(), 2);
+  assert.deepEqual(calls.slice(-2), [resolvedId, ids[1]]);
+});
+
+
+test('progress conflict queues only the proposed task change after saving text',async()=>{
+  const store=memoryStore();
+  const id=await enqueue(store,'A','createUpdate',{Task_ID:'T',Fact:'saved',Progress_After_Update:0.5,baseTask:{Progress:0}});
+  const q=createQueue({store,connection:'A',api:{call:async()=>({pendingProgress:true})}});
+  assert.equal(await q.flush(),1);
+  const item=store.records.get(id);
+  assert.equal(item.state,'blocked');
+  assert.equal(item.action,'updateTask');
+  assert.equal(item.payload.Progress,0.5);
+  assert.equal(item.payload.Fact,undefined);
+  assert.equal(await q.flush(),0);
+});
