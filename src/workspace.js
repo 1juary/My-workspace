@@ -268,11 +268,11 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       el('p', update.Fact || ''));
     const options = el('div', '', 'options-strip');
     const sensitive = el('div','','options-strip mail-sensitive');
-    for (const [key,,standard] of mailOptions) {
+    for (const [key,,,needsConfirmation] of mailOptions) {
       const {wrapper,input}=checks[key];
       wrapper.classList.add('opt-check');
       wrapper.prepend(input);
-      (standard?options:sensitive).append(wrapper);
+      (needsConfirmation?sensitive:options).append(wrapper);
     }
     const hint=el('small','邮件不含工作台入口。历史仅含已发布摘要，图片和资源取自任务及本次动态。请核对手写内容、@姓名、图片及资源中的敏感信息。','muted');
     function updateOptions(){
@@ -291,7 +291,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       checks.includeMaterials.wrapper.hidden=!refs.some(s=>/〔ITM-/.test(s));
       checks.includeContacts.wrapper.hidden=!refs.some(s=>/〔CNT-/.test(s));
       checks.includeShipping.wrapper.hidden=!enabled||!hasShipping(update);
-      for(const {input,wrapper} of Object.values(checks))if(wrapper.hidden)input.checked=false;
+      if(checks.includeShipping.wrapper.hidden)checks.includeShipping.input.checked=false;
       sensitive.hidden=Array.from(sensitive.children).every(w=>w.hidden);
       const scope=scopeValues();
       if(!customSubject)subject.input.value=subjectFor(scope);
@@ -388,7 +388,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       }
       // Older GAS requires confirmShare. Never let it silently send a public link.
       const payload = {...draft(),toIds,ccIds,confirmStatic:true};
-      const sensitiveFields=mailOptions.filter(([key,,standard])=>!standard&&payload[key]).map(([,label])=>label);
+      const sensitiveFields=mailOptions.filter(([key,,,needsConfirmation])=>needsConfirmation&&payload[key]).map(([,label])=>label);
       if(sensitiveFields.length&&!confirm('以下信息将发给全部主送和抄送人，确认发送？\n'+sensitiveFields.join('\n')))return;
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };

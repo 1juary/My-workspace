@@ -2,14 +2,15 @@ import { button, el } from './ui.js';
 
 const QUICK_PICK_LIMIT = 20;
 
+// Key, label, checked by default, requires disclosure confirmation.
 export const mailOptions = [
   ['includeCurrent','包含本次动态及留言',true],
   ['includeHistory','包含历史已发布动态',true],
   ['includeImages','包含关联图片',true],
   ['includeResources','包含关联资源',true],
-  ['includeMaterials','显示引用的物料名称',false],
-  ['includeContacts','显示引用的联系人及公司',false],
-  ['includeShipping','包含本次收货人、公司、电话及地址',false]
+  ['includeMaterials','显示引用的物料名称',true,true],
+  ['includeContacts','显示引用的联系人及公司',true,true],
+  ['includeShipping','包含本次收货人、公司、电话及地址',false,true]
 ];
 
 export function mailLabels(value,scope) {
