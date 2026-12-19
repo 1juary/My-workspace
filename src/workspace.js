@@ -252,8 +252,24 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     recipients.envelope.append(subject.wrapper);
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
     const checks = Object.fromEntries(mailOptions.map(([key,label,value])=>[key,field(label,key,{type:'checkbox',value})]));
-    const history = task ? ctx.snapshot.data.Update_Log.filter(r=>r.Task_ID===task.Task_ID &&
-      r.Project_ID===update.Project_ID && r.Publish_Status==='Published' && r.Update_ID!==update.Update_ID) : [];
+    const published=task?ctx.snapshot.data.Update_Log.filter(r=>r.Task_ID===task.Task_ID&&
+      r.Publish_Status==='Published'&&r.Update_ID!==update.Update_ID):[];
+    const localHistory=published.filter(r=>r.Project_ID===update.Project_ID);
+    const extraBox=el('div','','options-strip mail-sensitive');
+    const extra=(ctx.member?[]:published).filter(r=>r.Project_ID!==update.Project_ID&&ctx.model.projectById.has(r.Project_ID)).map(row=>{
+      const project=ctx.model.projectById.get(row.Project_ID);
+      const label='附带 '+row.Update_Date+' · '+(project.Project_Code||row.Project_ID)+' 的动态';
+      const entry=field(label,'extra-'+row.Update_ID,{type:'checkbox',value:false});
+      entry.wrapper.classList.add('opt-check');
+      entry.wrapper.prepend(entry.input);
+      entry.wrapper.title=String(row.Fact||'').slice(0,120);
+      extraBox.append(entry.wrapper);
+      entry.input.onchange=()=>updateOptions();
+      return {row,label,input:entry.input};
+    });
+    if(extra.length)extraBox.prepend(el('strong','以下动态归属其他项目，默认不发送'));
+    const selectedExtra=()=>extra.filter(e=>e.input.checked&&checks.includeHistory.input.checked);
+    let history=localHistory;
     const scopeValues=()=>Object.fromEntries(Object.entries(checks).map(([key,{input,wrapper}])=>[key,!wrapper.hidden&&input.checked]));
     const form = el('form', '', 'view-stack');
     const status = el('p', '', 'muted mail-status');
@@ -282,9 +298,12 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       updateOptions();
     },'mail-full');
     full.setAttribute('aria-pressed','false');
-    full.hidden=!history.length;
+    full.hidden=!published.length;
     full.title='展开已发布历史动态，不改变收件人或直接发送';
     function updateOptions(){
+      extraBox.hidden=!extra.length||!checks.includeHistory.input.checked;
+      if(extraBox.hidden)for(const e of extra)e.input.checked=false;
+      history=localHistory.concat(selectedExtra().map(e=>e.row));
       if(!checks.includeHistory.input.checked)full.setAttribute('aria-pressed','false');
       const expanded=full.getAttribute('aria-pressed')==='true';
       full.textContent=expanded?'✓ 全量通知':'全量通知';
@@ -334,10 +353,10 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     message.input.oninput=updateOptions;
     for(const {input} of Object.values(checks))input.onchange=updateOptions;
     updateOptions();
-    body.append(message.wrapper,quoted,options,sensitive,hint);
+    body.append(message.wrapper,quoted,options,extraBox,sensitive,hint);
     function draft(){
       const scope=scopeValues();
-      return {fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
+      return {extraHistoryIds:selectedExtra().map(e=>e.row.Update_ID),fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
     }
     const ruleStatus = el('p', '正在加载默认收件人…', 'mention-rule-status muted');
     ruleStatus.setAttribute('role', 'status');
@@ -379,6 +398,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       try {
         const request=draft();
         const result=await notificationRules('previewStaticMail',request);
+        if(request.extraHistoryIds.length&&!result.extraHistoryIds)throw Error('请先部署支持跨项目历史的 GAS');
         if(request.fullHistory&&!result.fullHistory)throw Error('请先部署支持全量通知的 GAS');
         if(version!==previewVersion||!shell.open)return;
         if(!result.html)throw Error('请更新 GAS 后再预览');
@@ -419,12 +439,19 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       // Older GAS requires confirmShare. Never let it silently send a public link.
       const payload = {...draft(),toIds,ccIds,confirmStatic:true};
       if(payload.fullHistory){delete payload.confirmStatic;payload.confirmFullHistory=true;}
+      if(payload.extraHistoryIds.length){
+        delete payload.confirmStatic;
+        delete payload.confirmFullHistory;
+        payload.confirmExtraHistory=true;
+      }
       const sensitiveFields=mailOptions.filter(([key,,,needsConfirmation])=>needsConfirmation&&payload[key]).map(([,label])=>label);
+      sensitiveFields.push(...selectedExtra().map(e=>e.label));
       if(payload.fullHistory)sensitiveFields.unshift("全量通知 · "+history.length+" 条已发布历史动态");
       if(sensitiveFields.length&&!confirm('以下信息将发给全部主送和抄送人，确认发送？\n'+sensitiveFields.join('\n')))return;
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
+      for(const e of extra)e.input.disabled=true;
       clearList.disabled=full.disabled=true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
@@ -439,6 +466,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       } catch (error) {
         status.textContent = error.message==='请确认分享此条动态'?'请先更新并重新部署静态邮件版 GAS。邮件未发送。':error.message;
         send.disabled = false;
+        for(const e of extra)e.input.disabled=false;
         clearList.disabled=full.disabled=false;
         recipients.setDisabled(false);
         message.input.readOnly = subject.input.readOnly = false;
