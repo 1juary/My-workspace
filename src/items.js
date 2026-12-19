@@ -247,7 +247,6 @@ function details(el,id,name,guess){
   menu.setAttribute('role','dialog');
   menu.append(make('strong',name));
   for(const line of itemCardLines(r))menu.append(make('small',line));
-  menu.append(make('small',[id,r?.Part_Number,r?.Project_Code,r?.Status==='Deprecated'?'已弃用':r?.Status==='Active'?'正常':''].filter(Boolean).join(' · ')));
   if(guess)menu.append(make('small','历史文本匹配，未绑定'));
   if(!r)menu.append(make('small','保留记录时的名称，当前目录未找到此项'));
   if(r&&name!==r.Item_Name)menu.append(make('small','当前名称 · '+r.Item_Name));
