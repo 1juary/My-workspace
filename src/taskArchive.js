@@ -203,7 +203,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
       }
     }
     if(!links.length)return;
-    if(inside)heading(blocks,'相关资料  (RESOURCES)',blue,null,32);
+
     const start=inside?42:111;
     let x=start,group=[];
     function flush(){
@@ -224,7 +224,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     flush();
   }
   async function media(row,blocks,inside){
-    resources(row,blocks,inside);
+    const start=blocks.length;
     for(const url of String(row.Image_URL||'').split('\n').filter(Boolean)){
       if(!images.has(url)){
         progress('读取原图 '+(images.size+1)+' / '+sources.size);
@@ -250,6 +250,12 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     }
     for(const line of lines(row.Image_Description,760,12)){
       blocks.push({h:20,draw:t=>drawLine(line,inside?52:35,t+13,12,'696969')});
+    }
+    resources(row,blocks,inside);
+    if(inside&&blocks.length>start){
+      const content=blocks.splice(start);
+      heading(blocks,'相关资料  (RESOURCES)',blue,null,content[0].h);
+      blocks.push(...content);
     }
   }
   function plain(value){
