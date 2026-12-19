@@ -1,3 +1,4 @@
+import { isArchived } from './schema.js';
 // Human-readable fallback survives export, offline use and catalog renames.
 export const token = r=>'〔'+r.Item_ID+'｜'+r.Item_Name+'〕';
 const pattern=/〔(ITM-\d+)｜([^〔〕\r\n]+)〕/g;
@@ -37,6 +38,15 @@ export function searchItems(rows,q,project){
       (project&&project===r.Project_Code?0:r.Project_Code==='Common'?1:2)});
   }
   return ranked.sort((a,b)=>a.score-b.score).map(x=>x.r);
+}
+export function searchDris(rows,q){
+  return rows.filter(r=>!isArchived(r)&&String(r.Active).trim().toLowerCase()!=='false'&&String(r.DRI_Name||'').trim())
+    .map(r=>({r,score:rank(q,[r.DRI_Name,r.Organization,r.Department_Role,r.DRI_ID])}))
+    .filter(x=>Number.isFinite(x.score)).sort((a,b)=>a.score-b.score).map(x=>x.r);
+}
+export function driTrigger(prefix){
+  if(/https?:\/\/\S*$/i.test(prefix))return null;
+  return prefix.match(/(?<![a-zA-Z0-9._%+@＠-])[@＠]([^@＠#＃\s〔〕，。；、：！？,;:!?]{0,65})$/u);
 }
 export function searchContacts(rows,q){
   return rows.map(r=>{
@@ -329,17 +339,34 @@ function show(el,selected){
   const previous=input===el&&popup?.dataset.tab;
   close();
   const end=el.selectionStart;
-  const match=el.value.slice(0,end).match(/([#＃]{1,2})([^#＃\n〔〕，。；]{0,65})$/);
+  const dri=driTrigger(el.value.slice(0,end));
+  const match=dri||el.value.slice(0,end).match(/([#＃]{1,2})([^#＃\n〔〕，。；]{0,65})$/);
   if(!match||end!==el.selectionEnd||/https?:\/\/\S*$/i.test(el.value.slice(0,end)))return;
   const s=getSession();
-  if(!s?.config)return;
-  syncItems(s);
+  if(!s||(!dri&&!s.config))return;
+  if(!dri)syncItems(s);
   input=el;
   const pid=el.form?.elements.Project_ID?.value;
-  const project=s.snapshot?.data.Project_Master.find(p=>p.Project_ID===pid)?.Project_Code;
   const menu=make('div','','item-menu');
   menu.dataset.lookup=el.value.slice(0,end);
   menu.onmousedown=e=>e.preventDefault();
+  const status=make('small','');
+  if(dri){
+    filter='dri';
+    const rows=searchDris(s.snapshot?.data?.DRI_Master||[],dri[1]);
+    status.textContent=rows.length?'负责人 · ↑↓ 选择　回车插入　仅引用，不发通知':'没有匹配的负责人';
+    menu.append(status);
+    for(const r of rows){
+      const name=String(r.DRI_Name).trim();
+      const b=action('',()=>insert('@'+name+' '));
+      b.className='item-option';
+      b.dataset.key=r.DRI_ID;
+      b.append(make('strong','@'+name),make('small',[r.Organization,r.Department_Role,r.DRI_ID].filter(Boolean).join(' · ')));
+      menu.append(b);options.push(b);
+    }
+    anchor(el,menu);highlight();return;
+  }
+  const project=s.snapshot?.data.Project_Master.find(p=>p.Project_ID===pid)?.Project_Code;
   const query=match[2],only=match[1].length===2;
   filter=selected||(only&&match[2]===''?'contacts':previous)||(only?'contacts':'all');
   if(selected||previous)menu.dataset.tab=filter;
@@ -348,7 +375,6 @@ function show(el,selected){
   else if(filter!=='items')void contacts(s);
   const results=filter==='contacts'?[]:searchItems(items,query,project);
   const people=allow&&filter!=='items'?searchContacts(directory,query):[];
-  const status=make('small','');
   const tabs=make('div','','reference-tabs');
   for(const [id,label] of [['all','全部'],['items','物料'],['contacts','联系人']]){
     const tab=action(label,()=>show(el,id));tab.setAttribute('aria-pressed',String(filter===id));tabs.append(tab);
@@ -420,7 +446,7 @@ function show(el,selected){
 export function installItems(session,open){
   getSession=session;openTask=open;
   document.addEventListener('focusin',e=>{
-    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 # 搜索物料，## 搜索联系人';
+    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 @ 搜索负责人，# 搜索物料，## 搜索联系人';
   });
   document.addEventListener('input',e=>{if(!e.isComposing)show(e.target);});
   document.addEventListener('compositionend',e=>show(e.target));
