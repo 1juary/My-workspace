@@ -1144,3 +1144,15 @@ test('preview uses embedded image data without external delivery and disabling i
   assert.equal(h.mail[1].inlineImages,undefined);
   assert.doesNotMatch(h.mail[1].body+h.mail[1].htmlBody,/image-1|current\.png|cid:/);
 });
+
+test('adjacent mail references use three colors without disclosing IDs or marking email addresses',()=>{
+  const {h,p}=staticFixture();
+  const message='〔ITM-003｜Widget〕〔CNT-003｜VendorB · Sam〕@Demo test@Demo.com';
+  const data={...p,message,includeMaterials:true,includeContacts:true};
+  const preview=h.call('previewStaticMail',data);
+  assert.match(preview.html,/#edf3f1[^>]*>Widget<\/span><span[^>]+#f1eff6[^>]*>VendorB · Sam<\/span><span[^>]+#eaf2ff[^>]*>@Demo<\/span> test@Demo.com/);
+  h.call('notifyUpdateGroup',data);
+  assert.equal(h.mail[0].htmlBody,preview.html);
+  assert.doesNotMatch(JSON.stringify(h.mail[0]),/ITM-003|CNT-003|[\uE000-\uE003]/);
+  assert.match(h.mail[0].body,/WidgetVendorB · Sam@Demo/);
+});

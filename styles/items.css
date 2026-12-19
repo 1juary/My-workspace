@@ -27,3 +27,5 @@
 .shipping-export{display:flex;align-items:center;gap:4px}
 
 
+
+.item-ref.dri-ref,.item-ref.dri-ref:hover{background:#eaf2ff;color:#285588;border-color:#cbdcf4;outline:none;font-family:inherit}

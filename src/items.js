@@ -1,3 +1,4 @@
+import { pinyinKeys } from './driPinyin.js';
 import { isArchived } from './schema.js';
 // Human-readable fallback survives export, offline use and catalog renames.
 export const token = r=>'〔'+r.Item_ID+'｜'+r.Item_Name+'〕';
@@ -41,7 +42,11 @@ export function searchItems(rows,q,project){
 }
 export function searchDris(rows,q){
   return rows.filter(r=>!isArchived(r)&&String(r.Active).trim().toLowerCase()!=='false'&&String(r.DRI_Name||'').trim())
-    .map(r=>({r,score:rank(q,[r.DRI_Name,r.Organization,r.Department_Role,r.DRI_ID])}))
+     .map(r=>{
+      const direct=rank(q,[r.DRI_Name,r.Organization,r.Department_Role,r.DRI_ID]);
+      const py=/[a-z]/i.test(q)?rank(q,[...pinyinKeys(r.DRI_Name),...pinyinKeys(r.Organization),...pinyinKeys(r.Department_Role)]):Infinity;
+      return {r,score:Math.min(direct,py+5)};
+    })
     .filter(x=>Number.isFinite(x.score)).sort((a,b)=>a.score-b.score).map(x=>x.r);
 }
 export function driTrigger(prefix){
@@ -275,7 +280,7 @@ function details(el,id,name,guess){
 export function paintItems(node,s){
   if(typeof s!=='string'||!['P','SPAN','DIV','H1','H2','H3','STRONG','BUTTON','LI','TD','TH','SMALL'].includes(node.tagName))return;
   const canGuess=node.tagName==='P'&&legacy.size&&s.length<20000;
-  if(!s.includes('〔ITM-')&&!s.includes('〔CNT-')&&!canGuess)return;
+  if(!s.includes('〔ITM-')&&!s.includes('〔CNT-')&&!canGuess&&!s.includes('@'))return;
   const frag=document.createDocumentFragment();
   function chip(id,name,guess=false){
     const r=items.find(x=>x.Item_ID===id);
@@ -298,6 +303,20 @@ export function paintItems(node,s){
     legacyText(t.slice(offset));
   }
   function legacyText(t){
+    if(!t.includes('@'))return addText(t);
+    const names=(getSession?.()?.snapshot?.data?.DRI_Master||[]).map(r=>String(r.DRI_Name||'').trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
+    let pos=0;
+    for(const m of t.matchAll(/@/g)){
+      if(m.index<pos||/[a-z0-9._%+-]/i.test(t[m.index-1]||'')||/https?:\/\/\S*$/i.test(t.slice(0,m.index)))continue;
+      const name=names.find(n=>t.startsWith(n,m.index+1)&&!/[a-z0-9_]/i.test(t[m.index+1+n.length]||''));
+      if(!name)continue;
+      addText(t.slice(pos,m.index));
+      frag.append(make('span','@'+name,'item-ref dri-ref'));
+      pos=m.index+name.length+1;
+    }
+    addText(t.slice(pos));
+  }
+  function addText(t){
     if(!canGuess){frag.append(t);return;}
     let pos=0;
     for(const match of t.matchAll(/https?:\/\/\S+|[A-Za-z0-9][A-Za-z0-9._-]{4,}/g)){
@@ -354,7 +373,7 @@ function show(el,selected){
   if(dri){
     filter='dri';
     const rows=searchDris(s.snapshot?.data?.DRI_Master||[],dri[1]);
-    status.textContent=rows.length?'负责人 · ↑↓ 选择　回车插入　仅引用，不发通知':'没有匹配的负责人';
+    status.textContent=rows.length?'负责人 · 姓名 / 拼音 / 首字母 · ↑↓ 选择　回车插入　仅引用，不发通知':'没有匹配的负责人';
     menu.append(status);
     for(const r of rows){
       const name=String(r.DRI_Name).trim();

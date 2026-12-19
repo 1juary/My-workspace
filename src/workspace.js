@@ -305,7 +305,11 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         }
       }
       lastScope=scope;
-      quoted.querySelector('p').textContent=mailLabels(update.Fact,scope);
+      const quote=String(update.Fact||'').replace(/〔(?:ITM|CNT)-[^〔〕]+〕/g,t=>{
+        const label=mailLabels(t,scope);
+        return label.startsWith('【')?label:t;
+      });
+      quoted.querySelector('p').replaceWith(el('p',quote));
     }
     let customSubject=false,lastScope;
     subject.input.oninput=()=>{customSubject=true;updateOptions();};

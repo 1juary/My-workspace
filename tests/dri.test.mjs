@@ -41,3 +41,8 @@ test('composition and Enter insert just the name at the cursor without API calls
   handlers.keydown({target,key:'Enter',preventDefault(){},stopImmediatePropagation(){}});
   assert.equal(target.value,'请@小李 核对');assert.ok(!menu);
 });
+
+test('DRI lookup supports pinyin, initials and partial spellings',()=>{
+  const rows=[{DRI_Name:'王小明'},{DRI_Name:'李工'}];
+  for(const q of ['wxm','wangxiaoming','xiaom'])assert.deepEqual(searchDris(rows,q),[rows[0]]);
+});

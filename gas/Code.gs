@@ -2020,12 +2020,17 @@ function staticMail_(db,p) {
   const allowImages=p.includeImages===true, allowResources=p.includeResources!==false;
   const shipping=current && p.includeShipping===true
     ? key=>savedShipping_(db.ss,PropertiesService.getScriptProperties(),db.member,key):null;
+  const names=db.tables.DRI_Master.rows.map(({data:r})=>String(r.DRI_Name||'').trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
+  const plain=value=>String(value).replace(/[\uE000-\uE003]/g,'');
   function clean(value,lookup=null){
-    const text=String(value??'')
-      .replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕/g,(_,name)=>p.includeMaterials===true?name:'【物料已隐藏】')
-      .replace(/〔CNT-\d+(@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g,(token,stamp)=>
-        ((stamp && lookup) || p.includeContacts===true) ? token : '【联系人已隐藏】');
-    return contactMail_(text,lookup);
+    return plain(value??'').replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕|〔CNT-\d+(@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g,(token,item,stamp)=>{
+      if(item)return p.includeMaterials===true?'\uE000'+item+'\uE003':'【物料已隐藏】';
+      if(token.startsWith('〔')){
+        if(!(stamp&&lookup)&&p.includeContacts!==true)return '【联系人已隐藏】';
+        return '\uE001'+plain(contactMail_(token,lookup))+'\uE003';
+      }
+      return token;
+    });
   }
   const resources=(kind,id)=>allowResources?taskShareResources_(db,kind,id)
     .filter(([,href])=>/^https?:\/\//i.test(href)&&href.length<=1500&&!/\/report\.html[?#]/i.test(href))
@@ -2043,17 +2048,18 @@ function staticMail_(db,p) {
     image:image(task),resources:task?resources('Task',task.Task_ID):[],updates:focused?[focused,...prior]:prior};
   if(!current&&!prior.length&&!mailSnapshot.resources.length&&!mailSnapshot.image.length)
     fail_('INVALID_INPUT','请至少选择一项有内容的邮件范围');
+  mailSnapshot.driNames=names;
   const message=current?clean(str_(p.message,'留言',false,2000)):'';
-  const subject=(clean(str_(p.subject,'邮件主题',false,160)).trim()||
+  const subject=plain(clean(str_(p.subject,'邮件主题',false,160)).trim()||
     '[PM 工作台] '+mailSnapshot.project+' · '+mailSnapshot.title).replace(/[\r\n]+/g,' ').slice(0,160);
-  const body=[mailSnapshot.project+' · '+mailSnapshot.title,message,
+  const body=plain([mailSnapshot.project+' · '+mailSnapshot.title,message,
     ...mailSnapshot.details.filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,160)),
     ...[['客观事实',focused?.fact],['影响',focused?.impact],['下一步',focused?.next]]
       .filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,4500)),
     ...[...mailSnapshot.resources,...(focused?.resources||[])].slice(0,8).map(([label,href])=>label+'：'+href),
     ...[mailSnapshot.image,focused?.image].filter(row=>row?.[0]).map(([url,caption])=>(caption||'图片')+'：'+url),
     ...prior.map(r=>[r.date,r.type,r.fact.slice(0,Math.min(350,Math.floor(12000/prior.length)))].filter(Boolean).join(' · ')),
-    MAIL_NOTICE].filter(Boolean).join('\n\n');
+    MAIL_NOTICE].filter(Boolean).join('\n\n'));
   const inlineImages = {};
   const images = { task: [], update: [] };
   const added = new Set();
@@ -2229,10 +2235,24 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
     const text = String(value == null ? '' : value);
     return text.length > max ? text.slice(0, max) + '…' : text;
   };
+  const badge=(label,bg,fg,border)=>'<span style="display:inline;padding:1px 5px;border-radius:5px;border:1px solid '+border+';background-color:'+bg+';color:'+fg+';font-weight:500;overflow-wrap:anywhere">'+esc(label)+'</span>';
+  function decorated(text){
+    let out='',pos=0;
+    for(const m of text.matchAll(/[\uE000\uE001]([^\uE003]*)\uE003|https?:\/\/[^\s\uE000\uE001]+|@/gi)){
+      if(m.index<pos)continue;
+      out+=esc(text.slice(pos,m.index));pos=m.index+m[0].length;
+      if(m[1]!==undefined)out+=m[0][0]==='\uE000'?badge(m[1],'#edf3f1','#315e52','#d1e2dc'):badge(m[1],'#f1eff6','#55476d','#ded6ee');
+      else if(m[0]==='@'&&!/[a-z0-9._%+-]/i.test(text[m.index-1]||'')){
+        const name=(snap.driNames||[]).find(n=>text.startsWith(n,pos)&&!/[a-z0-9_]/i.test(text[pos+n.length]||''));
+        out+=name?badge('@'+name,'#eaf2ff','#285588','#cbdcf4'):'@';
+        if(name)pos+=name.length;
+      }else out+=esc(m[0]);
+    }
+    return (out+esc(text.slice(pos))).replace(/[\uE000-\uE003]/g,'').replace(/\r\n|\r|\n/g,'<br>');
+  }
   const prose = function (value, max) {
     const cap = (typeof max === 'number' && Number.isFinite(max)) ? max : textLimit;
-    const safeCell = cell=>esc(clip(contactMail_(cell,null), cap)).replace(/〔(ITM-\d+)｜([^〔〕\r\n]+)〕/g,
-      '<span style="background:#edf3f1;color:#315e52;border:1px solid #d1e2dc;border-radius:4px;padding:1px 4px;font-family:monospace" title="$1">$2</span>').replace(/\r\n|\r|\n/g, '<br>');
+    const safeCell = cell=>decorated(clip(contactMail_(cell,null),cap));
     return mailGrid(value,safeCell,cap);
   };
   const safe = function (value) {
