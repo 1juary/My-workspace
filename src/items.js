@@ -141,13 +141,6 @@ async function contactDetails(el,id,stamp,label){
     }
   }catch{if(popup===menu)state.textContent='无法读取联系方式，请联网后重试';}
   if(popup!==menu||s!==owner)return;
-  const data=s.snapshot?.data;
-  if(data){
-    const hits=references(data,id);
-    const rows=data.Task_Master.filter(t=>hits.has(t.Task_ID)&&String(t.Is_Archived).toLowerCase()!=='true');
-    menu.append(make('small','关联任务 · '+rows.length));
-    for(const t of rows)menu.append(action(contactText(t.Task_Name).replace(pattern,'$2'),()=>{close();openTask(t.Task_ID);}));
-  }
   anchor(el,menu);
 }
 function contactChip(id,stamp,label,interactive){
@@ -171,7 +164,7 @@ export function references(data,id){
     found.set(u.Task_ID,(found.get(u.Task_ID)||0)+1);
   return found;
 }
-let owner,items=[],pending,at=0,error='',getSession,openTask,popup,input,choose,idx=0,options=[],legacy=new Map();
+let owner,items=[],pending,at=0,error='',getSession,popup,input,choose,idx=0,options=[],legacy=new Map();
 export function itemKeywords(text){
   if(typeof text!=='string'||!text.includes('〔ITM-'))return '';
   return Array.from(text.matchAll(pattern),m=>{
@@ -278,13 +271,6 @@ function details(el,id,name,guess){
     }
     finally{b.disabled=false;}
   }));
-  const data=getSession()?.snapshot?.data;
-  if(data){
-    const hits=references(data,id);
-    const rows=data.Task_Master.filter(t=>hits.has(t.Task_ID)&&String(t.Is_Archived).toLowerCase()!=='true');
-    menu.append(make('small','关联任务 · '+rows.length));
-    for(const t of rows)menu.append(action(t.Task_Name.replace(pattern,'$2'),()=>{close();openTask(t.Task_ID);}));
-  }
   anchor(el,menu);
 }
 
@@ -473,8 +459,8 @@ function show(el,selected){
   }
   highlight();
 }
-export function installItems(session,open){
-  getSession=session;openTask=open;
+export function installItems(session){
+  getSession=session;
   document.addEventListener('focusin',e=>{
     if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 @ 搜索负责人，# 搜索物料，## 搜索联系人';
   });
