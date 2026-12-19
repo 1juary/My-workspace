@@ -224,7 +224,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
     flush();
   }
   async function media(row,blocks,inside){
-    const start=blocks.length;
+    const start=blocks.length,photos=[];
     for(const url of String(row.Image_URL||'').split('\n').filter(Boolean)){
       if(!images.has(url)){
         progress('读取原图 '+(images.size+1)+' / '+sources.size);
@@ -235,18 +235,32 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
         }
       }
       const img=images.get(url);
-      if(!img){
-        failed.push(row.Update_Date||'任务');
-        blocks.push({h:26,draw:t=>text('原图未能嵌入，请核对访问权限或文件大小。',44,t+18,12,red)});
-      }else{
-        const scale=Math.min(1,(inside?754:790)/img.w,(inside?340:260)/img.h);
-        const w=img.w*scale,h=img.h*scale;
-        blocks.push({h:h+38,draw:t=>{
-          const x=inside?42:24;
-          rect(x,t+6,860-2*x,h+22,8,white,'e5e5e5');
-          pdf.draw(p,img,X((860-w)/2),Y(t+17),w*k,h*k);
-        }});
-      }
+      if(!img)failed.push(row.Update_Date||'任务');
+      photos.push(img);
+    }
+    // Each row is a single pagination block. Wide screenshots get more space.
+    const columns=photos.length===4?2:3;
+    const left=inside?42:24,gap=9,pad=7;
+    for(let i=0;i<photos.length;i+=columns){
+      const group=photos.slice(i,i+columns);
+      const ratios=group.map(img=>img?Math.max(.8,Math.min(2.2,img.w/img.h)):1);
+      const available=860-2*left-gap*(group.length-1)-2*pad*group.length;
+      const maxHeight=photos.length===1?224:photos.length===2?196:photos.length===3?180:156;
+      const height=Math.min(maxHeight,available/ratios.reduce((a,b)=>a+b,0));
+      const widths=ratios.map(r=>r*height+2*pad);
+      blocks.push({h:height+2*pad+gap,draw:t=>{
+        let x=left;
+        group.forEach((img,n)=>{
+          const width=widths[n],top=t+4;
+          rect(x,top,width,height+2*pad,6,white,'e5e5e5');
+          if(img){
+            const scale=Math.min(1,(width-2*pad)/img.w,height/img.h);
+            const w=img.w*scale,h=img.h*scale;
+            pdf.draw(p,img,X(x+(width-w)/2),Y(top+pad+(height-h)/2),w*k,h*k);
+          }else text('图片未能嵌入',x+pad,top+height/2+10,12,red);
+          x+=width+gap;
+        });
+      }});
     }
     for(const line of lines(row.Image_Description,760,12)){
       blocks.push({h:20,draw:t=>drawLine(line,inside?52:35,t+13,12,'696969')});
