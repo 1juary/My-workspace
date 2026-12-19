@@ -2492,3 +2492,11 @@ dialog:not(.task-drawer,.lightbox,.mail-modal) .view-stack {grid-template-column
 .task-archive button::before{content:'↓';font-size:16px;line-height:1}
 .task-archive button:hover:not(:disabled){background:var(--cobalt-soft);border-color:var(--cobalt)}
 
+
+.mail-rule-bar,.mail-scope-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mail-rule-bar{padding:6px 16px;justify-content:space-between}
+.mail-rule-bar .mention-rule-status{padding:0;margin:0}
+.mail-scope-bar .options-strip{flex:1 1 380px;min-width:0}
+.mail-modal .mail-clear,.mail-modal .mail-full{font-size:12px;white-space:nowrap;padding:5px 9px}
+.mail-modal .mail-full[aria-pressed="true"]{background:#fff3bd;color:#493a08;border-color:#d8ae36}
+.mail-modal .mail-full[hidden]{display:none}

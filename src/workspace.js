@@ -274,11 +274,24 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       wrapper.prepend(input);
       (needsConfirmation?sensitive:options).append(wrapper);
     }
-    const hint=el('small','邮件不含工作台入口。历史仅含已发布摘要，图片和资源取自任务及本次动态。请核对手写内容、@姓名、图片及资源中的敏感信息。','muted');
+    const hint=el('small','','muted');
+    const full=button('全量通知',()=>{
+      const next=full.getAttribute('aria-pressed')!=='true';
+      full.setAttribute('aria-pressed',String(next));
+      if(next)checks.includeHistory.input.checked=true;
+      updateOptions();
+    },'mail-full');
+    full.setAttribute('aria-pressed','false');
+    full.hidden=!history.length;
+    full.title='展开已发布历史动态，不改变收件人或直接发送';
     function updateOptions(){
+      if(!checks.includeHistory.input.checked)full.setAttribute('aria-pressed','false');
+      const expanded=full.getAttribute('aria-pressed')==='true';
+      full.textContent=expanded?'✓ 全量通知':'全量通知';
+      hint.textContent=(expanded?'历史 '+history.length+' 条已发布动态将展示事实、影响和下一步。图片和关联资源按上方勾选范围附带。':'历史仅含已发布摘要，图片和资源取自任务及本次动态。')+'邮件不含工作台入口，请核对收件人及敏感信息。';
       const enabled=checks.includeCurrent.input.checked;
       checks.includeHistory.wrapper.hidden=!task;
-      checks.includeHistory.wrapper.title='已发布摘要 '+history.length+' 条';
+      checks.includeHistory.wrapper.title='已发布历史动态 '+history.length+' 条';
       message.wrapper.hidden=quoted.hidden=!enabled;
       const refs=[projectName,taskTitle,subject.input.value];
       if(enabled)refs.push(update.Fact,update.Impact,update.Next_Step,message.input.value);
@@ -287,6 +300,11 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if(checks.includeResources.input.checked){
         if(task)refs.push(...ctx.model.related('Task',task.Task_ID).map(r=>r.Resource_Name));
         if(enabled)refs.push(...ctx.model.related('Update',update.Update_ID).map(r=>r.Resource_Name));
+      }
+      if(expanded)for(const row of history){
+        refs.push(row.Impact,row.Next_Step);
+        if(checks.includeImages.input.checked)refs.push(row.Image_Description);
+        if(checks.includeResources.input.checked)refs.push(...ctx.model.related('Update',row.Update_ID).map(r=>r.Resource_Name));
       }
       checks.includeMaterials.wrapper.hidden=!refs.some(s=>/〔ITM-/.test(s));
       checks.includeContacts.wrapper.hidden=!refs.some(s=>/〔CNT-/.test(s));
@@ -319,11 +337,21 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     body.append(message.wrapper,quoted,options,sensitive,hint);
     function draft(){
       const scope=scopeValues();
-      return {updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
+      return {fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
     }
     const ruleStatus = el('p', '正在加载默认收件人…', 'mention-rule-status muted');
     ruleStatus.setAttribute('role', 'status');
-    compose.append(ruleStatus, recipients.envelope, recipients.quick, body);
+    const clearList=button('清空主送和抄送',()=>{
+      recipients.clearRecipients();
+      status.textContent='';
+      ruleStatus.textContent='请手动选择收件人，默认名单不变。';
+    },'mail-clear');
+    const ruleBar=el('div','','mail-rule-bar');
+    ruleBar.append(ruleStatus,clearList);
+    const scopeBar=el('div','','mail-scope-bar');
+    scopeBar.append(full,options);
+    sensitive.before(scopeBar);
+    compose.append(ruleBar, recipients.envelope, recipients.quick, body);
     const preview = el('div', '', 'mail-body-wrap');
     preview.hidden = true;
     const frame = el('iframe', '', 'mail-preview-frame');
@@ -349,7 +377,9 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if (!open) return;
       previewMeta.textContent='正在生成静态邮件预览…';
       try {
-        const result=await notificationRules('previewStaticMail',draft());
+        const request=draft();
+        const result=await notificationRules('previewStaticMail',request);
+        if(request.fullHistory&&!result.fullHistory)throw Error('请先部署支持全量通知的 GAS');
         if(version!==previewVersion||!shell.open)return;
         if(!result.html)throw Error('请更新 GAS 后再预览');
         previewMeta.textContent='主题  '+result.subject+' ｜ '+recipients.summary();
@@ -388,11 +418,14 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       }
       // Older GAS requires confirmShare. Never let it silently send a public link.
       const payload = {...draft(),toIds,ccIds,confirmStatic:true};
+      if(payload.fullHistory){delete payload.confirmStatic;payload.confirmFullHistory=true;}
       const sensitiveFields=mailOptions.filter(([key,,,needsConfirmation])=>needsConfirmation&&payload[key]).map(([,label])=>label);
+      if(payload.fullHistory)sensitiveFields.unshift("全量通知 · "+history.length+" 条已发布历史动态");
       if(sensitiveFields.length&&!confirm('以下信息将发给全部主送和抄送人，确认发送？\n'+sensitiveFields.join('\n')))return;
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
+      clearList.disabled=full.disabled=true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
       for(const {input} of Object.values(checks))input.disabled=true;
@@ -406,6 +439,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       } catch (error) {
         status.textContent = error.message==='请确认分享此条动态'?'请先更新并重新部署静态邮件版 GAS。邮件未发送。':error.message;
         send.disabled = false;
+        clearList.disabled=full.disabled=false;
         recipients.setDisabled(false);
         message.input.readOnly = subject.input.readOnly = false;
         for(const {input} of Object.values(checks))input.disabled=false;

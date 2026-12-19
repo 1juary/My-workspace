@@ -150,6 +150,19 @@ export function mentionRecipients(people, task, { onChange, showReply = true } =
   draw();
   return { envelope, quick, counts, ids, summary,
     hasEdited: () => edited,
+    clearRecipients(){
+      if(disabled)return;
+      edited=true;
+      selected.clear();
+      for(const row of Object.values(rows)){
+        row.input.value='';
+        row.index=0;
+      }
+      active='to';
+      draw();
+      onChange?.();
+      rows.to.input.focus();
+    },
     prefill(rule) {
       selected.clear();
       let missing = 0;
