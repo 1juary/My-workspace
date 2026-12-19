@@ -1794,6 +1794,9 @@ dialog.mail-modal {
 }
 .mail-modal > form { margin: 0; background: var(--bg-paper); }
 .mail-modal .mail-status { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.mail-modal .mail-sensitive { background:#fff9e8; border-color:#e7dcb9; }
+.mail-modal :is(.opt-check,.options-strip,.quoted-card,.field,.mail-body-wrap)[hidden] {display:none!important}
+.mail-modal .options-strip .opt-check {flex-direction:row;align-items:center;white-space:normal}
 .mail-modal .mail-status:empty { display: none; }
 .mail-modal .dialog-heading { display: none; }
 .mail-modal .env-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); }

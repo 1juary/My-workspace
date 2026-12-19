@@ -1,19 +1,21 @@
-import {mailGrid} from './gridCodec.js';
 import { button, el } from './ui.js';
 
 const QUICK_PICK_LIMIT = 20;
 
-export function mentionEmailHtml(subject, fact, message, url) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-  const prose = value => escape(value).replace(/\r?\n/g, '<br>');
-  return '<div style="font:15px Arial,sans-serif;color:#24211d;background:#eee9e1;padding:20px">' +
-    '<div style="max-width:620px;margin:auto;background:#faf7f0;border:1px solid #d8d0c4;border-radius:10px;overflow:hidden">' +
-    '<div style="background:#201e1a;color:white;padding:18px;font-weight:bold">' + escape(subject) + '</div>' +
-    '<div style="padding:18px"><p>请查看这条项目动态。</p>' + (message ? '<p>' + prose(message) + '</p>' : '') +
-    '<div style="padding:14px;border-left:3px solid #e4b92e;background:#f1ebe0"><strong>本次动态</strong><div>' + mailGrid(fact,prose,4500) + '</div></div>' +
-    '<p><a style="display:inline-block;background:#f3cf4b;color:#24211d;padding:10px 16px;border-radius:5px;text-decoration:none"' +
-    (url ? ' href="' + escape(url) + '"' : '') + '>打开动态页面 ↗</a></p></div></div></div>';
+export const mailOptions = [
+  ['includeCurrent','包含本次动态及留言',true],
+  ['includeHistory','包含历史已发布动态',true],
+  ['includeImages','包含关联图片',true],
+  ['includeResources','包含关联资源',true],
+  ['includeMaterials','显示引用的物料名称',false],
+  ['includeContacts','显示引用的联系人及公司',false],
+  ['includeShipping','包含本次收货人、公司、电话及地址',false]
+];
+
+export function mailLabels(value,scope) {
+  return String(value??'')
+    .replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕/g,(_,name)=>scope.includeMaterials?name:'【物料已隐藏】')
+    .replace(/〔CNT-\d+(?:@[a-f0-9]{20})?｜([^〔〕\r\n]+)〕/g,(_,name)=>scope.includeContacts?name:'【联系人已隐藏】');
 }
 
 export function mentionPeople(people) {

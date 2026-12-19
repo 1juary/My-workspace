@@ -1,9 +1,9 @@
 import {drawerLayout} from './drawerEdit.js';
-import {hasShipping,contactText,shippingCards} from './items.js';
+import {hasShipping} from './items.js';
 import {compactUpdate,compactHistory} from './compact.js';
 import {locate} from './guide.js';
 import { observe } from './activity.js';
-import { mentionRecipients, mentionEmailHtml, mentionPeople } from './mentionComposer.js';
+import { mentionRecipients, mailOptions, mailLabels, mentionPeople } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel, today } from './model.js';
@@ -243,18 +243,18 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const projectName = project?.Project_Code?.trim() || project?.Project_Name?.trim() || update.Project_ID;
     const taskTitle = task?.Task_Name || '项目动态';
     const recipients = mentionRecipients(people, task);
+    const subjectFor=scope=>mailLabels('['+projectName+'] '+taskTitle+' · 进展同步',scope).slice(0,160);
     const subject = field('主题', 'subject', {
-      value: ('[' + projectName + '] ' + taskTitle + ' · 进展同步').slice(0, 160), maxLength: 160, required: true
+      value: subjectFor({}), maxLength: 160, required: true
     });
     subject.wrapper.classList.add('env-row');
     subject.input.classList.add('subject-input');
     recipients.envelope.append(subject.wrapper);
     const message = field('通知留言（可选）', 'message', { type: 'textarea', maxLength: 2000 });
-    const consent = field(update.Task_ID ? '确认分享任务、关联资源、已发布动态及本次选中的动态' : '确认分享这条动态的正文、影响及下一步', 'confirm', { type: 'checkbox', required: true });
-    const shipping=hasShipping(update)?field('邮件正文包含本条收货电话及地址（外链仍隐藏）','includeShipping',{type:'checkbox'}):null;
-    const images = field('同时分享范围内的图片和图片描述', 'includeImages', { type: 'checkbox' });
-    const follow = update.Task_ID ? field('链接同步后续已发布的动态', 'followPublished', { type: 'checkbox' }) : null;
-    if (follow) follow.input.checked = true;
+    const checks = Object.fromEntries(mailOptions.map(([key,label,value])=>[key,field(label,key,{type:'checkbox',value})]));
+    const history = task ? ctx.snapshot.data.Update_Log.filter(r=>r.Task_ID===task.Task_ID &&
+      r.Project_ID===update.Project_ID && r.Publish_Status==='Published' && r.Update_ID!==update.Update_ID) : [];
+    const scopeValues=()=>Object.fromEntries(Object.entries(checks).map(([key,{input,wrapper}])=>[key,!wrapper.hidden&&input.checked]));
     const form = el('form', '', 'view-stack');
     const status = el('p', '', 'muted mail-status');
     status.setAttribute('role', 'status');
@@ -267,11 +267,56 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     quoted.append(el('strong', '本次动态 · ' + (update.Update_Date || '')),
       el('p', update.Fact || ''));
     const options = el('div', '', 'options-strip');
-    for (const option of [images, follow, shipping, consent].filter(Boolean)) {
-      option.wrapper.classList.add('opt-check');
-      options.append(option.wrapper);
+    const sensitive = el('div','','options-strip mail-sensitive');
+    for (const [key,,standard] of mailOptions) {
+      const {wrapper,input}=checks[key];
+      wrapper.classList.add('opt-check');
+      wrapper.prepend(input);
+      (standard?options:sensitive).append(wrapper);
     }
-    body.append(message.wrapper, quoted, options);
+    const hint=el('small','邮件不含工作台入口。历史仅含已发布摘要，图片和资源取自任务及本次动态。请核对手写内容、@姓名、图片及资源中的敏感信息。','muted');
+    function updateOptions(){
+      const enabled=checks.includeCurrent.input.checked;
+      checks.includeHistory.wrapper.hidden=!task;
+      checks.includeHistory.wrapper.title='已发布摘要 '+history.length+' 条';
+      message.wrapper.hidden=quoted.hidden=!enabled;
+      const refs=[projectName,taskTitle,subject.input.value];
+      if(enabled)refs.push(update.Fact,update.Impact,update.Next_Step,message.input.value);
+      if(checks.includeHistory.input.checked)refs.push(...history.map(row=>row.Fact));
+      if(checks.includeImages.input.checked)refs.push(task?.Image_Description,enabled&&update.Image_Description);
+      if(checks.includeResources.input.checked){
+        if(task)refs.push(...ctx.model.related('Task',task.Task_ID).map(r=>r.Resource_Name));
+        if(enabled)refs.push(...ctx.model.related('Update',update.Update_ID).map(r=>r.Resource_Name));
+      }
+      checks.includeMaterials.wrapper.hidden=!refs.some(s=>/〔ITM-/.test(s));
+      checks.includeContacts.wrapper.hidden=!refs.some(s=>/〔CNT-/.test(s));
+      checks.includeShipping.wrapper.hidden=!enabled||!hasShipping(update);
+      for(const {input,wrapper} of Object.values(checks))if(wrapper.hidden)input.checked=false;
+      sensitive.hidden=Array.from(sensitive.children).every(w=>w.hidden);
+      const scope=scopeValues();
+      if(!customSubject)subject.input.value=subjectFor(scope);
+      else {
+        // If a generated title was edited, undo its expanded labels on opt-out too.
+        for(const token of (projectName+' '+taskTitle).match(/〔(?:ITM|CNT)-\d+(?:@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g)||[]){
+          const name=mailLabels(token,{includeMaterials:true,includeContacts:true});
+          const label=mailLabels(token,scope);
+          if(name!==label&&lastScope&&mailLabels(token,lastScope)===name)
+            subject.input.value=subject.input.value.replaceAll(name,()=>label).slice(0,160);
+        }
+      }
+      lastScope=scope;
+      quoted.querySelector('p').textContent=mailLabels(update.Fact,scope);
+    }
+    let customSubject=false,lastScope;
+    subject.input.oninput=()=>{customSubject=true;updateOptions();};
+    message.input.oninput=updateOptions;
+    for(const {input} of Object.values(checks))input.onchange=updateOptions;
+    updateOptions();
+    body.append(message.wrapper,quoted,options,sensitive,hint);
+    function draft(){
+      const scope=scopeValues();
+      return {updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
+    }
     const ruleStatus = el('p', '正在加载默认收件人…', 'mention-rule-status muted');
     ruleStatus.setAttribute('role', 'status');
     compose.append(ruleStatus, recipients.envelope, recipients.quick, body);
@@ -288,16 +333,26 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     title.append(el('h2', '邮件通知 · 发送动态邮件', 'mail-title'), el('div', [projectName, update.Task_ID, taskTitle].filter(Boolean).join(' · '), 'mail-sub'));
     heading.append(el('span', '@', 'mail-icon-badge'), title);
     const nav = el('div', '', 'mail-header-actions');
-    function showPreview(open) {
+    let previewVersion=0;
+    async function showPreview(open) {
+      const version=++previewVersion;
+      frame.srcdoc='';
+      status.textContent='';
       compose.hidden = open;
       preview.hidden = !open;
       editTab.classList.toggle('active', !open);
       previewTab.classList.toggle('active', open);
       if (!open) return;
-      previewMeta.textContent = '主题  ' + subject.input.value + ' ｜ ' + recipients.summary();
-      const paint=cards=>frame.srcdoc=mentionEmailHtml(subject.input.value,contactText(update.Fact,cards),message.input.value,'');
-      paint({});
-      if(shipping?.input.checked)shippingCards([update]).then(paint).catch(e=>status.textContent=e.message);
+      previewMeta.textContent='正在生成静态邮件预览…';
+      try {
+        const result=await notificationRules('previewStaticMail',draft());
+        if(version!==previewVersion||!shell.open)return;
+        if(!result.html)throw Error('请更新 GAS 后再预览');
+        previewMeta.textContent='主题  '+result.subject+' ｜ '+recipients.summary();
+        frame.srcdoc=result.html;
+      } catch(error) {
+        if(version===previewVersion)previewMeta.textContent='预览失败，请确认已部署静态邮件版 GAS。'+error.message;
+      }
     }
     const editTab = button('编辑邮件', () => showPreview(false), 'header-tab-btn active');
     const previewTab = button('邮件效果预览', () => showPreview(true), 'header-tab-btn');
@@ -327,19 +382,17 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         status.textContent = '请至少选择一位主送，每封邮件最多 50 位收件人。';
         return;
       }
-      const payload = { updateId: update.Update_ID, toIds, ccIds, subject: subject.input.value, message: message.input.value,
-        confirmShare: true, ...(shipping?.input.checked?{includeShipping:true}:{}), includeImages: images.input.checked, followPublished: follow?.input.checked };
+      // Older GAS requires confirmShare. Never let it silently send a public link.
+      const payload = {...draft(),toIds,ccIds,confirmStatic:true};
+      const sensitiveFields=mailOptions.filter(([key,,standard])=>!standard&&payload[key]).map(([,label])=>label);
+      if(sensitiveFields.length&&!confirm('以下信息将发给全部主送和抄送人，确认发送？\n'+sensitiveFields.join('\n')))return;
       const signature = JSON.stringify(payload);
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
-      if(shipping?.input.checked&&!confirm('本次邮件将向全部收件人和抄送人发送完整收货信息，确认发送？')){
-        send.disabled=false;recipients.setDisabled(false);message.input.readOnly=subject.input.readOnly=false;return;
-      }
-      if(shipping)shipping.input.disabled=true;
-      images.input.disabled = true;
-      if (follow) follow.input.disabled = true;
+      for(const {input} of Object.values(checks))input.disabled=true;
+      editTab.disabled=previewTab.disabled=true;
       status.textContent = '正在发送邮件…';
       try {
         const result = await sendMention(payload, pending.id);
@@ -347,13 +400,12 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
           ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
         if (result.notificationStatus === 'sent') recipients.remember();
       } catch (error) {
-        status.textContent = error.message;
+        status.textContent = error.message==='请确认分享此条动态'?'请先更新并重新部署静态邮件版 GAS。邮件未发送。':error.message;
         send.disabled = false;
         recipients.setDisabled(false);
         message.input.readOnly = subject.input.readOnly = false;
-        if(shipping)shipping.input.disabled=false;
-        images.input.disabled = false;
-        if (follow) follow.input.disabled = false;
+        for(const {input} of Object.values(checks))input.disabled=false;
+        editTab.disabled=previewTab.disabled=false;
       }
     });
     if (ctx.member) form.prepend(el('p', '工作台代发 · 回复至 ' + ctx.member.email,'muted'));

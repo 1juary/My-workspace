@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import {mailOptions,mailLabels} from '../src/mentionComposer.js';
 
 function harness(mailQuota = 1, gmailAuthorized = true) {
   const sheets = new Map();
@@ -158,6 +159,11 @@ function harness(mailQuota = 1, gmailAuthorized = true) {
     token: config.API_TOKEN, action, client_request_id: id, payload, ...options
   }) } });
   return { hold:v=>held=v, emailHtml: context.mentionEmailHtml_, call, seed, rows, uuid, sheets, batches, mail, cache, folders, projectFolder, config, metadata, seedMetadata, addSheet, jsonFiles,
+    legacyShare(follow=true) {
+      const db=context.database_(config.SPREADSHEET_ID,config.DRIVE_ROOT_FOLDER_ID);
+      return context.taskShareUrl_(db,db.tables.Task_Master.byId.get('T1').data,db.tables.Project_Master.byId.get('P001').data,
+        'U1',{follow,includeImages:true,comment:{text:'Please review the design'}},'https://example.com/report.html');
+    },
     enableExistingTaskShareSync: () => context.enableExistingTaskShareSync(),
     setGoogleClaims: claims => { googleClaims = claims; }, reject: () => { rejectBatch = true; } };
 }
@@ -455,17 +461,18 @@ test('mentions send only the selected update and reserve the request before send
   assert.equal(h.mail.length, 1);
   const message = h.mail[0];
   assert.equal(message.to, 'reviewer@gmail.com');
-  const encoded = message.body.split('#item.').at(-1);
-  const sharedItem = JSON.parse(Buffer.from(encoded, 'base64url').toString());
-  assert.deepEqual(sharedItem.slice(0, 6), ['Mock Alpha', '', '', 'Check fit', 'Review', '']);
-  assert.equal(sharedItem[10], 'Please review');
+  for(const part of [message.body,message.htmlBody]){
+    assert.match(part,/Check fit/);
+    assert.match(part,/Please review/);
+    assert.match(part,/内含保密资料，未经许可，请勿转发/);
+    assert.doesNotMatch(part,/Private update|image\.png|report\.html|#item\.|qr_code|扫码/);
+  }
   assert.equal(h.call('notifyUpdate', { ...payload, includeImages: true }).notificationStatus, 'sent');
-  const withImage = h.mail[1].body.split('#item.').at(-1);
-  assert.deepEqual(JSON.parse(Buffer.from(withImage, 'base64url').toString()).slice(6, 10),
-    ['https://example.com/image.png', '', '', '']);
+  assert.match(h.mail[1].body,/image\.png/);
+  assert.equal(h.jsonFiles.size,0);
 });
 
-test('task mail opens a token-scoped snapshot with the whole task and highlighted update', () => {
+test('old task links still open a token-scoped snapshot with the whole task and highlighted update', () => {
   const h = harness();
   h.seed('DRI_Master', { DRI_ID: 'D1', DRI_Name: 'Reviewer', Email_or_Contact: 'reviewer@gmail.com', Active: true });
   h.seed('Task_Master', { Task_ID: 'T1', Task_Name: 'Review DFM', Project_ID: 'P001', Image_URL: 'https://example.com/task.png' });
@@ -473,9 +480,7 @@ test('task mail opens a token-scoped snapshot with the whole task and highlighte
   h.seed('Update_Log', { Update_ID: 'U2', Task_ID: 'T1', Project_ID: 'P001', Fact: 'History', Publish_Status: 'Published' });
   h.seed('Update_Log', { Update_ID: 'U3', Task_ID: 'T1', Project_ID: 'P001', Fact: 'Archived', Publish_Status: 'Archived' });
   h.seed('Update_Log', { Update_ID: 'U4', Task_ID: 'T2', Project_ID: 'P001', Fact: 'Other task' });
-  const result = h.call('notifyUpdate', { updateId: 'U1', recipientId: 'D1', confirmShare: true, includeImages: true, message: 'Please review the design' });
-  assert.equal(result.notificationStatus, 'sent');
-  const [, fileId, secret] = /\.([\w-]+)\.([a-f0-9-]{36})$/.exec(h.mail[0].body);
+  const [, fileId, secret] = /\.([\w-]+)\.([a-f0-9-]{36})$/.exec(h.legacyShare());
   const got = h.call('readTaskShare', { fileId, secret }, h.uuid(), { token: '' });
   assert.equal(got.ok, true);
   assert.equal(got.snapshot.highlighted, 'U1');
@@ -489,7 +494,7 @@ test('task mail opens a token-scoped snapshot with the whole task and highlighte
   assert.deepEqual(refreshed.snapshot.updates.map(row => row.id), ['U1', 'U2', 'U6']);
   assert.equal(refreshed.snapshot.highlighted, 'U1');
   assert.deepEqual(refreshed.snapshot.comment, got.snapshot.comment);
-  assert.equal(h.mail.length, 1);
+  assert.equal(h.mail.length, 0);
   assert.equal(h.call('readTaskShare', { fileId, secret: '0'.repeat(36) }).code, 'NOT_FOUND');
 });
 
@@ -533,8 +538,7 @@ test('a fixed link can opt into updates without changing its URL or sending mail
   h.seed('DRI_Master', { DRI_ID: 'D1', DRI_Name: 'Reviewer', Email_or_Contact: 'reviewer@gmail.com', Active: true });
   h.seed('Task_Master', { Task_ID: 'T1', Project_ID: 'P001' });
   h.seed('Update_Log', { Update_ID: 'U1', Task_ID: 'T1', Project_ID: 'P001', Publish_Status: 'Published' });
-  assert.equal(h.call('notifyUpdate', { updateId: 'U1', recipientId: 'D1', confirmShare: true, followPublished: false }).notificationStatus, 'sent');
-  const url = h.mail[0].body.match(/https:\/\/\S+$/)[0];
+  const url = h.legacyShare(false);
   const [, fileId, secret] = /\.([\w-]+)\.([a-f0-9-]{36})$/.exec(url);
   h.seed('Update_Log', { Update_ID: 'U2', Task_ID: 'T1', Project_ID: 'P001', Publish_Status: 'Published' });
   assert.deepEqual(h.call('readTaskShare', { fileId, secret }).snapshot.updates.map(row => row.id), ['U1']);
@@ -542,7 +546,7 @@ test('a fixed link can opt into updates without changing its URL or sending mail
   h.enableExistingTaskShareSync();
   assert.deepEqual(h.call('readTaskShare', { fileId, secret }).snapshot.updates.map(row => row.id), ['U1', 'U2']);
   assert.equal(h.config.TASK_SHARE_TO_SYNC, undefined);
-  assert.equal(h.mail.length, 1);
+  assert.equal(h.mail.length, 0);
 });
 
 test('group notifications send one email and assign tasks only to To recipients', () => {
@@ -578,7 +582,7 @@ test('group notifications send one email and assign tasks only to To recipients'
   assert.match(h.mail[0].htmlBody, /Current fact.*Current impact.*Current next step.*Published prior update/);
   assert.match(h.mail[0].htmlBody, /Published U4/);
   assert.match(h.mail[0].htmlBody, /Published U5/);
-  assert.doesNotMatch(h.mail[0].htmlBody, /Private draft|cid:(?!qr_code["\x27])/);
+  assert.doesNotMatch(h.mail[0].htmlBody, /Private draft|cid:|qr_code|report\.html/);
   assert.deepEqual(h.call('listTaskAssignments', { taskId: 'T1' }).assignments.map(row =>
     [row.recipient, row.delivery]), [['D1', 'sent'], ['D2', 'sent']]);
 });
@@ -1053,4 +1057,90 @@ test('write delta follows the committed sheet, auth scope and deduplication',()=
   const conflict=h.call('createUpdate',{Task_ID:tid,Project_ID:'P001',Fact:'冲突仍保留',keepTextOnConflict:true,
     Progress_After_Update:.75,baseTask:{Project_ID:'P001',Status:'Not Started',Progress:.35,Completion_Date:''}},h.uuid(),opts);
   assert.ok(conflict.pendingProgress);assert.ok(!conflict.delta);
+});
+
+const mailDefaults=Object.fromEntries(mailOptions.map(([key,,enabled])=>[key,enabled]));
+function staticFixture(){
+  const h=harness();
+  const item='〔ITM-003｜HiddenSensor〕',key='CNT-001@0123456789abcdef0123';
+  const ship='〔'+key+'｜VendorA · Alex〕';
+  const contact='〔CNT-003｜VendorB · Sam〕';
+  const base={Task_ID:'T1',Project_ID:'P001'};
+  h.seed('DRI_Master',{DRI_ID:'D1',DRI_Name:'Demo',Email_or_Contact:'demo@example.com'});
+  h.seed('Task_Master',{...base,Task_Name:'Review '+item,Image_URL:'https://example.com/task.png',Image_Description:item});
+  h.seed('Update_Log',{...base,Update_ID:'U1',Fact:'CurrentFact '+item+' '+contact+' '+ship,
+    Impact:'ImpactValue',Next_Step:'NextStep',Image_URL:'https://example.com/current.png',Publish_Status:'Published'});
+  h.seed('Update_Log',{...base,Update_ID:'U2',Fact:'PriorFact '+item+' '+ship,Publish_Status:'Published'});
+  h.seed('Update_Log',{...base,Update_ID:'U3',Fact:'NeverShow',Publish_Status:'Draft'});
+  h.seed('Update_Log',{...base,Update_ID:'U4',Fact:'NeverShow',Publish_Status:'Archived'});
+  for(const kind of ['Task','Update']){
+    h.seed('Resource_Master',{Resource_ID:kind,Resource_Name:kind+'Doc '+item,Link:'https://example.com/'+kind+'Doc'});
+    h.seed(kind+'_Resource_Relation',{Relation_ID:kind,Task_ID:'T1',Update_ID:'U1',Resource_ID:kind});
+  }
+  h.addSheet('_PM_Journal',500,[['Key','Payload'],['PM_SHIP_'+key,JSON.stringify({
+    Partner_Name:'VendorA',Contact_Name:'Alex',Phone:'000-TEST',Shipping_Address:'TestStreet'
+  })]]);
+  return {h,p:{...mailDefaults,confirmStatic:true,updateId:'U1',toIds:['D1'],subject:'Task '+item,message:'Memo '+item}};
+}
+
+test('static mail preview matches delivery and omits sensitive references and task access',()=>{
+  const {h,p}=staticFixture();
+  assert.deepEqual(mailDefaults,{includeCurrent:true,includeHistory:true,includeImages:true,includeResources:true,
+    includeMaterials:false,includeContacts:false,includeShipping:false});
+  const preview=h.call('previewStaticMail',p);
+  assert.equal(preview.ok,true);
+  assert.equal(h.mail.length,0);assert.equal(h.batches.length,0);
+  assert.equal(h.call('notifyUpdateGroup',p).notificationStatus,'sent');
+  const sent=h.mail[0];
+  assert.equal(preview.html,sent.htmlBody);assert.equal(preview.subject,mailLabels(p.subject,p));
+  assert.doesNotMatch(JSON.stringify(sent),/NeverShow|HiddenSensor|VendorA|VendorB|000-TEST|TestStreet|ITM-003|CNT-|report\.html|qr_code|扫码|交互网页/);
+  for(const part of [sent.body,sent.htmlBody]){
+    for(const value of ['CurrentFact','Memo','ImpactValue','NextStep','PriorFact','current.png','task.png','TaskDoc','UpdateDoc','内含保密资料，未经许可，请勿转发'])
+      assert.ok(part.includes(value),value);
+  }
+  assert.equal(h.jsonFiles.size,0);
+});
+test('all 16 combinations of static mail content switches apply to both formats',()=>{
+  for(let mask=0;mask<16;mask++){
+    const {h,p}=staticFixture();
+    const [current,history,images,resources]=[1,2,4,8].map(bit=>!!(mask&bit));
+    const result=h.call('notifyUpdateGroup',{...p,includeCurrent:current,includeHistory:history,includeImages:images,includeResources:resources});
+    if(!mask){assert.equal(result.code,'INVALID_INPUT');assert.equal(h.mail.length,0);continue;}
+    assert.equal(result.notificationStatus,'sent');
+    for(const part of [h.mail[0].body,h.mail[0].htmlBody]){
+      for(const [key,visible] of [['Memo',current],['CurrentFact',current],['NextStep',current],['PriorFact',history],['task.png',images],
+        ['current.png',images&&current],['TaskDoc',resources],['UpdateDoc',resources&&current]])
+        assert.equal(part.includes(key),visible,mask+' '+key);
+      assert.doesNotMatch(part,/NeverShow|HiddenSensor|VendorA|TestStreet/);
+    }
+    assert.equal(h.jsonFiles.size,0);
+  }
+});
+test('shipping cards expand only on the highlighted update with explicit consent',()=>{
+  for(const flag of ['includeMaterials','includeContacts','includeShipping']){
+    const {h,p}=staticFixture();
+    assert.equal(h.call('notifyUpdateGroup',{...p,[flag]:true}).notificationStatus,'sent');
+    for(const part of [h.mail[0].body,h.mail[0].htmlBody]){
+      assert.equal(part.includes('HiddenSensor'),flag==='includeMaterials');
+      assert.equal(part.includes('VendorB'),flag==='includeContacts');
+      assert.equal((part.match(/000-TEST/g)||[]).length,flag==='includeShipping'?1:0);
+      assert.equal(part.includes('TestStreet'),flag==='includeShipping');
+      assert.doesNotMatch(part,/CNT-001|ITM-003/);
+    }
+  }
+});
+test('preview uses embedded image data without external delivery and disabling images removes MIME parts',()=>{
+  const {h,p}=staticFixture();
+  const url='https://drive.google.com/file/d/image-1/view';
+  h.rows('Task_Master')[1][h.rows('Task_Master')[0].indexOf('Image_URL')]=url;
+  h.jsonFiles.set('image-1',{isTrashed:()=>false,getSize:()=>3,getMimeType:()=>'image/png',
+    getParents:()=>({hasNext:()=>true,next:()=>h.folders.get(h.config.DRIVE_ROOT_FOLDER_ID)}),
+    getBlob:()=>({getBytes:()=>[1,2,3],getContentType:()=>'image/png'})});
+  assert.match(h.call('previewStaticMail',p).html,/data:image\/png;base64,AQID/);
+  assert.equal(h.mail.length,0);
+  h.call('notifyUpdateGroup',p);
+  assert.deepEqual(Object.keys(h.mail[0].inlineImages),['thumb_0']);
+  h.call('notifyUpdateGroup',{...p,includeImages:false});
+  assert.equal(h.mail[1].inlineImages,undefined);
+  assert.doesNotMatch(h.mail[1].body+h.mail[1].htmlBody,/image-1|current\.png|cid:/);
 });

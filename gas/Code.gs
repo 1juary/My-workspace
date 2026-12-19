@@ -397,7 +397,7 @@ function markActivity_(req,p,member,props,sheetId,rootId) {
 
 function teamAllowed_(member,action,p) {
   if (!member || ['getBootstrapData','getDrawerImage','teamLogout','teamVersion','markActivity','setMyDri'].includes(action)) return;
-  const allowed = ['setWaiting','setConclusion','sendReminder','createTask','updateTask','createUpdate','editUpdate','attachResource','editImage','notifyUpdateGroup','resolveNotificationRule'];
+  const allowed = ['setWaiting','setConclusion','sendReminder','createTask','updateTask','createUpdate','editUpdate','attachResource','editImage','notifyUpdateGroup','previewStaticMail','resolveNotificationRule'];
   if (member.project === '*') allowed.push('saveResource','removeResourceLink');
   if (member.role !== 'Editor' || !allowed.includes(action)) fail_('FORBIDDEN','无此操作权限，请联系管理员');
   if (p.Image_URL && ['createTask','updateTask','createUpdate','editImage'].includes(action)) fail_('FORBIDDEN','请上传图片文件');
@@ -581,6 +581,16 @@ function dispatch_(req) {
   if (['teamAdd','teamDisable','teamList','teamEdit','teamRotate'].includes(req.action)) return teamAdmin_(req.action, p, props, sheetId);
   if (['saveResourceShare', 'listResourceShares', 'revokeResourceShare'].includes(req.action)) {
     return resourceShareAdmin_(req.action, p, sheetId, rootId);
+  }
+  if (req.action === 'previewStaticMail') {
+    const db=teamScope_(database_(sheetId,rootId),member);
+    db.member=member;
+    const mail=staticMail_(db,p);
+    let html=mail.htmlBody;
+    for(const [cid,blob] of Object.entries(mail.inlineImages||{})){
+      html=html.replace('src="cid:'+cid+'"','src="data:'+blob.getContentType()+';base64,'+Utilities.base64Encode(blob.getBytes())+'"');
+    }
+    return {html,subject:mail.subject};
   }
   if (req.action === 'getDrawerImage') return drawerImage_(teamScope_(database_(sheetId, rootId,'updates'),member), p);
   if (req.action === 'migrateCategoryMaster') return migrateCategoryMaster_(sheetId, rootId, p.dryRun);
@@ -1960,9 +1970,7 @@ function resolveNotificationRule_(db, rules, projectId, taskId) {
 }
 
 function prepareUpdateNotification_(db, p, id) {
-  const update = find_(db, 'Update_Log', p.updateId).data;
-  if (update.Publish_Status === 'Archived') fail_('NOT_FOUND', '动态已归档');
-  if (p.confirmShare !== true) fail_('INVALID_INPUT', '请确认分享此条动态');
+  if (p.confirmStatic !== true && p.confirmShare !== true) fail_('INVALID_INPUT','请确认邮件发送范围');
   const toIds = p.toIds ?? [p.recipientId];
   const ccIds = p.ccIds ?? [];
   if (!Array.isArray(toIds) || !Array.isArray(ccIds) || !toIds.length ||
@@ -1980,16 +1988,6 @@ function prepareUpdateNotification_(db, p, id) {
   }
   const to = toIds.map(resolveRecipient);
   const cc = ccIds.map(resolveRecipient);
-  const project = find_(db, 'Project_Master', update.Project_ID).data;
-  const task = update.Task_ID ? find_(db, 'Task_Master', update.Task_ID).data : null;
-  if (task && task.Project_ID !== update.Project_ID) fail_('INVALID_INPUT', '动态的任务归属已变更，请刷新');
-  const snapshot = [project.Project_Name || project.Project_Code, task?.Task_Name || '',
-    update.Update_Date || '', update.Fact || '', update.Impact || '', update.Next_Step || ''].map(String);
-  if (p.includeImages === true) {
-    snapshot.push(link_(update.Image_URL), String(update.Image_Description || ''),
-      link_(task?.Image_URL), String(task?.Image_Description || ''));
-  }
-
   let remaining;
   try {
     remaining = MailApp.getRemainingDailyQuota();
@@ -1998,55 +1996,64 @@ function prepareUpdateNotification_(db, p, id) {
     fail_('MAIL_UNAVAILABLE', '发信服务不可用。请在 GAS 编辑器运行 checkMailAuthorization 并检查执行日志');
   }
   if (remaining < seen.size) fail_('MAIL_QUOTA', '今日邮件发送额度已用完');
-  const message = str_(p.message, '留言', false, 2000);
-  const comment = message ? { text: message, author: '项目负责人', sentAt: db.now } : null;
-  const base = 'https://1juary.github.io/My-workspace/report.html';
-  let mailSnapshot = task
-    ? taskShareSnapshot_(db, task, project, update.Update_ID, p.includeImages === true)
-    : { project: snapshot[0], title: '项目动态', highlighted: update.Update_ID, details: [], resources: [], image: [],
-      updates: [{ id: update.Update_ID, date: update.Update_Date, type: update.Update_Type,
-        fact: update.Fact, impact: update.Impact, next: update.Next_Step,
-        resources: taskShareResources_(db, 'Update', update.Update_ID),
-        image: p.includeImages === true ? [update.Image_URL, update.Image_Description] : [] }] };
-  let url;
-  if (task) {
-    url = taskShareUrl_(db, task, project, update.Update_ID, { includeImages: p.includeImages === true, follow: p.followPublished !== false, comment, snapshot: mailSnapshot }, base);
-  } else {
-    if (comment) {
-      if (snapshot.length === 6) snapshot.push('', '', '', '');
-      snapshot.push(comment.text, comment.author, comment.sentAt);
-    }
-    const encoded = Utilities.base64EncodeWebSafe(JSON.stringify(snapshot), Utilities.Charset.UTF_8).replace(/=+$/, '');
-    if (encoded.length > 16000) fail_('INVALID_INPUT', '动态内容过长，无法生成网页链接');
-    url = base + '#item.' + encoded;
-  }
+  const mail=staticMail_(db,p);
   db.assignments = [...to.map(item => ({ ...item, role: 'to' })), ...cc.map(item => ({ ...item, role: 'cc' }))]
     .map(({ person, email, role }, index) => ({
-      id: index === 0 ? id : Utilities.getUuid(), taskId: task?.Task_ID || '', updateId: update.Update_ID,
+      id: index === 0 ? id : Utilities.getUuid(), taskId: mail.taskId, updateId: p.updateId,
       recipient: String(person.DRI_Name || email).slice(0, 150), role, assignedAt: db.now,
       completedAt: '', delivery: 'unknown'
     }));
-  const defaultSubject = '[PM 工作台] ' + snapshot[0] + (snapshot[1] ? ' · ' + snapshot[1] : '');
-  const subject = str_(p.subject, '邮件主题', false, 160).replace(/[\r\n]+/g, ' ').trim() ||
-    defaultSubject.replace(/[\r\n]+/g, ' ').slice(0, 160);
-  // Expand only the addressed message, after the external snapshot has been isolated.
-  const lookup=p.includeShipping===true?key=>savedShipping_(db.ss,PropertiesService.getScriptProperties(),db.member,key):null;
-  mailSnapshot={...mailSnapshot,updates:mailSnapshot.updates.map(item=>{
-    const copy={...item};
-    for(const key of ['fact','impact','next'])copy[key]=contactMail_(item[key],item.id===mailSnapshot.highlighted?lookup:null);
-    return copy;
-  })};
-  const focused = mailSnapshot.updates.find(item => item.id === mailSnapshot.highlighted);
-  const body = [snapshot[0] + (snapshot[1] ? ' · ' + snapshot[1] : ''), message,
-    ...mailSnapshot.details.filter(([, value]) => value).map(([label, value]) => label + '：' + String(value).slice(0, 160)),
-    ...[['客观事实', focused?.fact], ['影响', focused?.impact], ['下一步', focused?.next]]
-      .filter(([, value]) => value).map(([label, value]) => label + '：' + String(value).slice(0, 4500)),
-    ...[...mailSnapshot.resources, ...(focused?.resources || [])].slice(0, 8)
-      .filter(([, href]) => /^https?:\/\//i.test(href) && href.length <= 1500).map(([name, href]) => String(name).slice(0, 140) + '：' + href),
-    '打开完整交互网页：' + url].filter(Boolean).join('\n\n');
-  const notification = { to: to.map(item => item.email).join(','), subject, body,
-    ...(cc.length ? { cc: cc.map(item => item.email).join(',') } : {}) };
-  if (!p.toIds) return notification;
+  const {taskId,...content}=mail;
+  return {...content,to:to.map(r=>r.email).join(','),...(cc.length?{cc:cc.map(r=>r.email).join(',')}:{})};
+}
+
+const MAIL_NOTICE = '内含保密资料，未经许可，请勿转发';
+
+// Project only the selected fields before formatting either mail part or loading any images.
+function staticMail_(db,p) {
+  const update=find_(db,'Update_Log',p.updateId).data;
+  if(update.Publish_Status==='Archived')fail_('NOT_FOUND','动态已归档');
+  const project=find_(db,'Project_Master',update.Project_ID).data;
+  const task=update.Task_ID?find_(db,'Task_Master',update.Task_ID).data:null;
+  if(task && task.Project_ID!==update.Project_ID)fail_('INVALID_INPUT','动态的任务归属已变更，请刷新');
+  const current=p.includeCurrent!==false, history=p.includeHistory!==false;
+  const allowImages=p.includeImages===true, allowResources=p.includeResources!==false;
+  const shipping=current && p.includeShipping===true
+    ? key=>savedShipping_(db.ss,PropertiesService.getScriptProperties(),db.member,key):null;
+  function clean(value,lookup=null){
+    const text=String(value??'')
+      .replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕/g,(_,name)=>p.includeMaterials===true?name:'【物料已隐藏】')
+      .replace(/〔CNT-\d+(@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g,(token,stamp)=>
+        ((stamp && lookup) || p.includeContacts===true) ? token : '【联系人已隐藏】');
+    return contactMail_(text,lookup);
+  }
+  const resources=(kind,id)=>allowResources?taskShareResources_(db,kind,id)
+    .filter(([,href])=>/^https?:\/\//i.test(href)&&href.length<=1500&&!/\/report\.html[?#]/i.test(href))
+    .map(([label,href])=>[clean(label),href]):[];
+  const image=row=>allowImages&&row?.Image_URL&&!/\/report\.html[?#]/i.test(row.Image_URL)?[link_(row.Image_URL),clean(row.Image_Description)]:[];
+  const focused=current?{id:update.Update_ID,date:update.Update_Date,type:update.Update_Type,
+    fact:clean(update.Fact,shipping),impact:clean(update.Impact,shipping),next:clean(update.Next_Step,shipping),
+    image:image(update),resources:resources('Update',update.Update_ID)}:null;
+  const prior=history&&task?db.tables.Update_Log.rows.map(r=>r.data)
+    .filter(r=>r.Task_ID===task.Task_ID&&r.Project_ID===project.Project_ID&&r.Update_ID!==update.Update_ID&&r.Publish_Status==='Published')
+    .sort((a,b)=>String(b.Update_Date).localeCompare(String(a.Update_Date))||String(b.Created_At).localeCompare(String(a.Created_At)))
+    .map(r=>({id:r.Update_ID,date:r.Update_Date,type:r.Update_Type,status:'Published',fact:clean(r.Fact)})):[];
+  const mailSnapshot={project:clean(project.Project_Name||project.Project_Code),title:clean(task?.Task_Name||'项目动态'),
+    highlighted:update.Update_ID,details:task?taskDetailsForMail_(task).map(([k,v])=>[k,clean(v)]):[],
+    image:image(task),resources:task?resources('Task',task.Task_ID):[],updates:focused?[focused,...prior]:prior};
+  if(!current&&!prior.length&&!mailSnapshot.resources.length&&!mailSnapshot.image.length)
+    fail_('INVALID_INPUT','请至少选择一项有内容的邮件范围');
+  const message=current?clean(str_(p.message,'留言',false,2000)):'';
+  const subject=(clean(str_(p.subject,'邮件主题',false,160)).trim()||
+    '[PM 工作台] '+mailSnapshot.project+' · '+mailSnapshot.title).replace(/[\r\n]+/g,' ').slice(0,160);
+  const body=[mailSnapshot.project+' · '+mailSnapshot.title,message,
+    ...mailSnapshot.details.filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,160)),
+    ...[['客观事实',focused?.fact],['影响',focused?.impact],['下一步',focused?.next]]
+      .filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,4500)),
+    ...[...mailSnapshot.resources,...(focused?.resources||[])].slice(0,8).map(([label,href])=>label+'：'+href),
+    ...[mailSnapshot.image,focused?.image].filter(row=>row?.[0]).map(([url,caption])=>(caption||'图片')+'：'+url),
+    ...prior.map(r=>[r.date,r.type,r.fact.slice(0,Math.min(350,Math.floor(12000/prior.length)))].filter(Boolean).join(' · ')),
+    MAIL_NOTICE].filter(Boolean).join('\n\n');
   const inlineImages = {};
   const images = { task: [], update: [] };
   const added = new Set();
@@ -2059,20 +2066,15 @@ function prepareUpdateNotification_(db, p, id) {
     if (blob) inlineImages[cid] = blob;
     images[kind].push({ url: source, caption, cid });
   }
-  const qrBlob = mentionEmailQrBlob_(url);
-  if (qrBlob) {
-    inlineImages.qr_code = qrBlob;
-    images.qrCid = 'qr_code';
-  }
-  let htmlBody = mentionEmailHtml_(mailSnapshot, message, url, images);
+  let htmlBody = mentionEmailHtml_(mailSnapshot, message, null, images);
   for (const limit of [2400, 900, 300]) {
     if (Utilities.newBlob(htmlBody).getBytes().length <= 80000) break;
-    htmlBody = mentionEmailHtml_(mailSnapshot, message, url, images, limit);
+    htmlBody = mentionEmailHtml_(mailSnapshot, message, null, images, limit);
   }
   if (Utilities.newBlob(htmlBody).getBytes().length > 80000) {
-    fail_('INVALID_INPUT', '已发布动态过多，完整邮件超过正文大小限制，请改用任务分享链接');
+    fail_('INVALID_INPUT', '邮件过长，请取消历史动态或精简正文');
   }
-  return { ...notification, htmlBody, ...(Object.keys(inlineImages).length ? { inlineImages } : {}) };
+  return { taskId:task?.Task_ID||"", subject, body, htmlBody, ...(Object.keys(inlineImages).length ? { inlineImages } : {}) };
 }
 
 
@@ -2125,262 +2127,6 @@ function mentionEmailImage_(url, rootId) {
   return null;
 }
 
-/**
- * 零外部依赖的本地 ISO/IEC 18004 QR Code 1-bit PNG 生成器（支持 V1~V14，直接编码分享网页链接）。
- * 不调用任何第三方二维码接口，避免分享密钥外泄，单张 PNG 仅约 4~6 KB。
- */
-function mentionEmailQrBlob_(text) {
-  if (typeof text !== 'string' || !text.trim()) return null;
-  try {
-    const rawSigned = Utilities.newBlob(text, 'text/plain', 'u.txt').getBytes();
-    const bytes = rawSigned.map(b => b & 255);
-    const VERSIONS = [
-      null,
-      { ec: 7,  blocks: [[1, 19]], align: [] },
-      { ec: 10, blocks: [[1, 34]], align: [6, 18] },
-      { ec: 15, blocks: [[1, 55]], align: [6, 22] },
-      { ec: 20, blocks: [[1, 80]], align: [6, 26] },
-      { ec: 26, blocks: [[1, 108]], align: [6, 30] },
-      { ec: 18, blocks: [[2, 68]], align: [6, 34] },
-      { ec: 20, blocks: [[2, 78]], align: [6, 22, 38] },
-      { ec: 24, blocks: [[2, 97]], align: [6, 24, 42] },
-      { ec: 30, blocks: [[2, 116]], align: [6, 26, 46] },
-      { ec: 18, blocks: [[2, 68], [2, 69]], align: [6, 28, 50] },
-      { ec: 20, blocks: [[4, 81]], align: [6, 30, 54] },
-      { ec: 24, blocks: [[2, 92], [2, 93]], align: [6, 32, 58] },
-      { ec: 26, blocks: [[4, 107]], align: [6, 34, 62] },
-      { ec: 30, blocks: [[3, 115], [1, 116]], align: [6, 26, 46, 66] }
-    ];
-    let ver = 1;
-    for (; ver < VERSIONS.length; ver++) {
-      const cap = VERSIONS[ver].blocks.reduce((s, [n, k]) => s + n * k, 0);
-      const headerBits = 4 + (ver <= 9 ? 8 : 16);
-      if (headerBits + bytes.length * 8 <= cap * 8) break;
-    }
-    if (ver >= VERSIONS.length) return null;
-    const spec = VERSIONS[ver];
-    const totalData = spec.blocks.reduce((s, [n, k]) => s + n * k, 0);
-
-    const bits = [];
-    const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
-    pushBits(4, 4);
-    pushBits(bytes.length, ver <= 9 ? 8 : 16);
-    for (const b of bytes) pushBits(b, 8);
-    pushBits(0, Math.min(4, totalData * 8 - bits.length));
-    while (bits.length % 8) bits.push(0);
-    const dataCw = [];
-    for (let i = 0; i < bits.length; i += 8) {
-      let v = 0;
-      for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
-      dataCw.push(v);
-    }
-    for (let pad = 0; dataCw.length < totalData; pad++) dataCw.push(pad % 2 === 0 ? 0xEC : 0x11);
-
-    const exp = new Array(512), log = new Array(256);
-    for (let i = 0, x = 1; i < 255; i++) { exp[i] = x; log[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11D; }
-    for (let i = 255; i < 512; i++) exp[i] = exp[i - 255];
-    let gen = [1];
-    for (let i = 0; i < spec.ec; i++) {
-      const next = new Array(gen.length + 1).fill(0);
-      for (let j = 0; j < gen.length; j++) {
-        next[j] ^= gen[j];
-        if (gen[j]) next[j + 1] ^= exp[log[gen[j]] + i];
-      }
-      gen = next;
-    }
-    const dataBlocks = [], ecBlocks = [];
-    let offset = 0;
-    for (const [count, len] of spec.blocks) {
-      for (let b = 0; b < count; b++) {
-        const blk = dataCw.slice(offset, offset + len);
-        offset += len;
-        const rem = new Array(spec.ec).fill(0);
-        for (let i = 0; i < blk.length; i++) {
-          const f = blk[i] ^ rem.shift();
-          rem.push(0);
-          if (f) {
-            const lf = log[f];
-            for (let j = 0; j < spec.ec; j++) if (gen[j + 1]) rem[j] ^= exp[lf + log[gen[j + 1]]];
-          }
-        }
-        dataBlocks.push(blk);
-        ecBlocks.push(rem);
-      }
-    }
-    const stream = [];
-    const maxLen = Math.max(...dataBlocks.map(b => b.length));
-    for (let i = 0; i < maxLen; i++) for (const b of dataBlocks) if (i < b.length) stream.push(b[i]);
-    for (let i = 0; i < spec.ec; i++) for (const b of ecBlocks) stream.push(b[i]);
-
-    const size = 17 + 4 * ver;
-    const mat = Array.from({ length: size }, () => new Array(size).fill(0));
-    const func = Array.from({ length: size }, () => new Array(size).fill(0));
-    const setMod = (r, c, v) => { mat[r][c] = v ? 1 : 0; func[r][c] = 1; };
-
-    const drawFinder = (r0, c0) => {
-      for (let r = -1; r <= 7; r++) {
-        for (let c = -1; c <= 7; c++) {
-          const rr = r0 + r, cc = c0 + c;
-          if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
-          const on = (r >= 0 && r <= 6 && c >= 0 && c <= 6) &&
-            (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
-          setMod(rr, cc, on);
-        }
-      }
-    };
-    drawFinder(0, 0); drawFinder(0, size - 7); drawFinder(size - 7, 0);
-    for (let i = 8; i < size - 8; i++) { setMod(6, i, i % 2 === 0); setMod(i, 6, i % 2 === 0); }
-    for (const r0 of spec.align) {
-      for (const c0 of spec.align) {
-        if (func[r0][c0]) continue;
-        for (let r = -2; r <= 2; r++) for (let c = -2; c <= 2; c++) {
-          setMod(r0 + r, c0 + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
-        }
-      }
-    }
-    for (let i = 0; i <= 8; i++) if (i !== 6) { func[8][i] = 1; func[i][8] = 1; }
-    for (let i = 0; i < 8; i++) { func[8][size - 1 - i] = 1; func[size - 1 - i][8] = 1; }
-    setMod(size - 8, 8, 1);
-
-    if (ver >= 7) {
-      let d = ver << 12;
-      for (let i = 5; i >= 0; i--) if ((d >> (i + 12)) & 1) d ^= 0x1F25 << i;
-      const vBits = (ver << 12) | d;
-      for (let k = 0; k < 18; k++) {
-        const bit = (vBits >> k) & 1;
-        setMod(size - 11 + (k % 3), Math.floor(k / 3), bit);
-        setMod(Math.floor(k / 3), size - 11 + (k % 3), bit);
-      }
-    }
-
-    let bitIdx = 0, dir = -1;
-    for (let col = size - 1; col > 0; col -= 2) {
-      if (col === 6) col--;
-      for (let row = dir === -1 ? size - 1 : 0; dir === -1 ? row >= 0 : row < size; row += dir) {
-        for (let dx = 0; dx < 2; dx++) {
-          const c = col - dx;
-          if (!func[row][c]) {
-            const byteI = bitIdx >> 3;
-            mat[row][c] = byteI < stream.length ? ((stream[byteI] >> (7 - (bitIdx & 7))) & 1) : 0;
-            bitIdx++;
-          }
-        }
-      }
-      dir = -dir;
-    }
-
-    const maskCond = [
-      (r, c) => (r + c) % 2 === 0,
-      (r) => r % 2 === 0,
-      (r, c) => c % 3 === 0,
-      (r, c) => (r + c) % 3 === 0,
-      (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
-      (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
-      (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
-      (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0
-    ];
-    let bestMat = null, bestScore = Infinity;
-    for (let m = 0; m < 8; m++) {
-      const cand = mat.map((row, r) => row.map((v, c) => (!func[r][c] && maskCond[m](r, c)) ? (v ^ 1) : v));
-      let f = ((1 << 3) | m) << 10;
-      for (let i = 4; i >= 0; i--) if ((f >> (i + 10)) & 1) f ^= 0x537 << i;
-      const fmt = (((1 << 3) | m) << 10 | f) ^ 0x5412;
-      for (let i = 0; i < 6; i++) cand[8][i] = (fmt >> (14 - i)) & 1;
-      cand[8][7] = (fmt >> 8) & 1; cand[8][8] = (fmt >> 7) & 1; cand[7][8] = (fmt >> 6) & 1;
-      for (let i = 0; i < 6; i++) cand[5 - i][8] = (fmt >> (5 - i)) & 1;
-      for (let i = 0; i < 7; i++) cand[size - 1 - i][8] = (fmt >> (14 - i)) & 1;
-      for (let i = 0; i < 8; i++) cand[8][size - 8 + i] = (fmt >> (7 - i)) & 1;
-
-      let score = 0, dark = 0;
-      for (let r = 0; r < size; r++) {
-        let runR = 1, runC = 1;
-        for (let c = 0; c < size; c++) {
-          dark += cand[r][c];
-          if (c > 0) {
-            if (cand[r][c] === cand[r][c - 1]) { runR++; if (runR === 5) score += 3; else if (runR > 5) score++; } else runR = 1;
-            if (cand[c][r] === cand[c - 1][r]) { runC++; if (runC === 5) score += 3; else if (runC > 5) score++; } else runC = 1;
-          }
-          if (r > 0 && c > 0 && cand[r][c] === cand[r - 1][c] && cand[r][c] === cand[r][c - 1] && cand[r][c] === cand[r - 1][c - 1]) score += 3;
-        }
-      }
-      score += Math.abs(Math.round((dark * 100) / (size * size)) - 50) * 2;
-      if (score < bestScore) { bestScore = score; bestMat = cand; }
-    }
-
-    const quiet = 3;
-    const total = size + quiet * 2;
-    const scale = Math.max(3, Math.ceil(180 / total));
-    const W = total * scale;
-    const rowBytes = Math.ceil(W / 8);
-    const raw = [];
-    for (let y = 0; y < W; y++) {
-      raw.push(0);
-      const mr = Math.floor(y / scale) - quiet;
-      const line = new Array(rowBytes).fill(0xFF);
-      if (mr >= 0 && mr < size) {
-        for (let mc = 0; mc < size; mc++) {
-          if (!bestMat[mr][mc]) continue;
-          const x0 = (mc + quiet) * scale;
-          for (let dx = 0; dx < scale; dx++) {
-            const x = x0 + dx;
-            line[x >> 3] &= ~(1 << (7 - (x & 7)));
-          }
-        }
-      }
-      for (let i = 0; i < rowBytes; i++) raw.push(line[i]);
-    }
-
-    const zlib = [0x78, 0x01];
-    for (let pos = 0; pos < raw.length; pos += 65535) {
-      const len = Math.min(65535, raw.length - pos);
-      const isLast = pos + len >= raw.length;
-      zlib.push(isLast ? 1 : 0, len & 0xFF, (len >> 8) & 0xFF, (~len) & 0xFF, ((~len) >> 8) & 0xFF);
-      for (let i = 0; i < len; i++) zlib.push(raw[pos + i]);
-    }
-    let s1 = 1, s2 = 0;
-    for (let i = 0; i < raw.length; i++) { s1 = (s1 + raw[i]) % 65521; s2 = (s2 + s1) % 65521; }
-    const adler = ((s2 << 16) | s1) >>> 0;
-    zlib.push((adler >>> 24) & 0xFF, (adler >>> 16) & 0xFF, (adler >>> 8) & 0xFF, adler & 0xFF);
-
-    const crcTable = new Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      crcTable[n] = c >>> 0;
-    }
-    const pushU32 = (arr, v) => arr.push((v >>> 24) & 0xFF, (v >>> 16) & 0xFF, (v >>> 8) & 0xFF, v & 0xFF);
-    const png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    const addChunk = (type, data) => {
-      pushU32(png, data.length);
-      const tBytes = [type.charCodeAt(0), type.charCodeAt(1), type.charCodeAt(2), type.charCodeAt(3)];
-      let crc = 0xFFFFFFFF;
-      for (const b of tBytes) { png.push(b); crc = crcTable[(crc ^ b) & 0xFF] ^ (crc >>> 8); }
-      for (const b of data) { png.push(b); crc = crcTable[(crc ^ b) & 0xFF] ^ (crc >>> 8); }
-      pushU32(png, (crc ^ 0xFFFFFFFF) >>> 0);
-    };
-    const ihdr = [];
-    pushU32(ihdr, W); pushU32(ihdr, W);
-    ihdr.push(1, 0, 0, 0, 0);
-    addChunk('IHDR', ihdr);
-    addChunk('IDAT', zlib);
-    addChunk('IEND', []);
-
-    const signed = png.map(b => (b > 127 ? b - 256 : b));
-    return Utilities.newBlob(signed, 'image/png', 'qr.png');
-  } catch (err) {
-    console.error('QR generation fallback:', err.message);
-    return null;
-  }
-}
-
-/**
- * 仅需复制本函数，覆盖替换你 GAS 代码.gs 中的 mentionEmailHtml_() 即可。
- * 修复与优化点：
- * 1. 移除多余 Markdown 围栏、?. / ??、arguments 及参数二次赋值，兼容全部 JS 检查器与 GAS 运行时。
- * 2. 票面统一为柔和浅灰白 #FAFAFA (rgb(250, 250, 250))，接缝采用 12px×20px 内凹半圆撕口与 2px dashed 虚线。
- * 3. 「本次动态 · YYYY-MM-DD」与「@ 留言批注」同行置顶在虚线上方，正文三段统一左对齐。
- * 4. 底部二维码放大至 156×156px（建议同步确认 mentionEmailQrBlob_ 中 scale 为 Math.max(5, Math.ceil(320 / total))）。
- */
 // This codec is also embedded in the Apps Script mail renderer.
 function pmBlocks(value){
   const lines=String(value||'').replace(/\r\n?/g,'\n').split('\n'),out=[''];
@@ -2447,7 +2193,6 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
   let subject = '';
   let rawSnapshot = snapshot;
   let rawMessage = message;
-  let rawUrl = url;
   let rawImages = images;
   let textLimit = (typeof limit === 'number' && Number.isFinite(limit)) ? limit : 4500;
 
@@ -2456,7 +2201,6 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
     subject = snapshot;
     rawSnapshot = message;
     rawMessage = url;
-    rawUrl = images;
     rawImages = limit;
     textLimit = (typeof extraLimit === 'number' && Number.isFinite(extraLimit)) ? extraLimit : 4500;
   }
@@ -2599,7 +2343,7 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
   };
 
   const updatesList = Array.isArray(snap.updates) ? snap.updates : [];
-  const update = updatesList.find(function (item) { return item && item.id === snap.highlighted; }) || updatesList[0] || null;
+  const update = snap.highlighted ? updatesList.find(item=>item.id===snap.highlighted) : updatesList[0];
   const history = updatesList.filter(function (item) { return item && item.id !== snap.highlighted && item.status === 'Published'; });
   const historyLimit = Math.min(350, Math.floor(Math.min(12000, textLimit * 5) / Math.max(1, history.length)));
 
@@ -2684,7 +2428,7 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
 
   const historyHtml = history.length
     ? '<div class="sheet-pad" style="padding:16px 24px 0;">' +
-        '<div style="font-size:11px;font-weight:700;color:#8E8A84;letter-spacing:0.06em;margin-bottom:8px;">全部已发布动态（' + history.length + ' 条）</div>' +
+        '<div style="font-size:11px;font-weight:700;color:#8E8A84;letter-spacing:0.06em;margin-bottom:8px;">历史已发布动态（' + history.length + ' 条）</div>' +
         '<div style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:10px;overflow:hidden;">' +
           table(history.map(function (item, idx) {
             return '<tr><td style="padding:11px 14px;' + (idx < history.length - 1 ? 'border-bottom:1px solid #EEEEEE;' : '') + 'font-size:12.5px;line-height:1.6;">' +
@@ -2697,13 +2441,6 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
         '</div>' +
       '</div>'
     : '';
-
-  const qrBlockHtml = safeImages.qrCid
-    ? '<div style="font-family:' + MONO + ';font-size:10.5px;color:#7C7A75;letter-spacing:0.16em;margin-bottom:10px;">' + esc(shortTaskId) + ' · 扫码直达网页</div>' +
-      '<div style="display:inline-block;padding:10px;background:#FFFFFF;border:1px solid #E2E2E2;border-radius:10px;margin-bottom:16px;line-height:0;">' +
-        a('<img src="cid:' + esc(safeImages.qrCid) + '" width="156" height="156" alt="扫码打开交互网页" style="width:156px;height:156px;display:block;border:0;image-rendering:pixelated;image-rendering:crisp-edges;">', rawUrl, 'display:block;text-decoration:none') +
-      '</div>'
-    : '<div style="font-family:' + MONO + ';font-size:10.5px;color:#7C776E;letter-spacing:0.2em;margin-bottom:12px;">' + esc(shortTaskId) + '</div>';
 
   // 经典工单票两侧内凹半圆撕口（12px×20px）+ 2px 加粗长虚线（100% Gmail 兼容）
   const ticketNotchRow = function () {
@@ -2761,12 +2498,9 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
         ticketNotchRow() +
 
         '<div style="' + segBotStyle + '">' +
-          '<div class="sheet-pad" style="padding:14px 24px 24px;text-align:center;">' +
-            qrBlockHtml +
-            '<div>' +
-              a('打开完整交互网页 ↗', rawUrl, 'display:inline-block;background:#F2CF4D;border:1px solid #C9A626;color:#181714;padding:10px 24px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap;') +
-            '</div>' +
-            '<div style="margin-top:10px;font-size:11px;color:#9B9489;">PM Workbench · 项目进展简报</div>' +
+          '<div class="sheet-pad" style="padding:9px 24px 14px;text-align:center;color:#58554F;font-size:13px;line-height:1.6;">' +
+            '<strong>' + MAIL_NOTICE + '</strong>' +
+            '<div style="margin-top:3px;color:#78746C;font-size:11px;">' + esc(shortTaskId) + ' · PM Workbench · 项目进展简报</div>' +
           '</div>' +
         '</div>' +
 
@@ -2793,6 +2527,11 @@ function taskShareResources_(db, kind, id) {
     .map(row => [String(row.Resource_Name || ''), String(row.Link || '')]);
 }
 
+function taskDetailsForMail_(task){
+  return [['任务编号', task.Task_ID], ['状态', task.Status], ['进度', task.Progress === '' ? '' : Math.round(task.Progress * 100) + '%'],
+      ['负责人', task.DRI], ['优先级', task.Priority], ['截止日期', task.Due_Date], ['协作者', task.Collaborators]];
+}
+
 function taskShareSnapshot_(db, task, project, highlighted, includeImages) {
   const image = row => includeImages ? [String(row.Image_URL || ''), String(row.Image_Description || '')] : [];
   const updates = db.tables.Update_Log.rows.map(row => row.data)
@@ -2806,8 +2545,7 @@ function taskShareSnapshot_(db, task, project, highlighted, includeImages) {
     }));
   return {
     title: task.Task_Name, project: project.Project_Name || project.Project_Code, highlighted,
-    details: [['任务编号', task.Task_ID], ['状态', task.Status], ['进度', task.Progress === '' ? '' : Math.round(task.Progress * 100) + '%'],
-      ['负责人', task.DRI], ['优先级', task.Priority], ['截止日期', task.Due_Date], ['协作者', task.Collaborators]],
+    details: taskDetailsForMail_(task),
     image: image(task), resources: taskShareResources_(db, 'Task', task.Task_ID), updates
   };
 }
