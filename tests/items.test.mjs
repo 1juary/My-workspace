@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {searchItems,token,references} from '../src/items.js';
+import {searchItems,token,references,itemCardLines} from '../src/items.js';
+test('item card preserves aliases and uses Allocation type labels',()=>{
+  assert.deepEqual(itemCardLines({Alias_Names:'A/B',Item_Type:'RAW',Unit:'pcs'}),['别名：A/B','散料/原材 RAW · pcs']);
+  assert.deepEqual(itemCardLines({Item_Type:'SEMI'}),['半成品/模组 SEMI']);
+  assert.deepEqual(itemCardLines({Item_Type:'FG',Unit:'套'}),['成品 FG · 套']);
+  assert.deepEqual(itemCardLines({Item_Type:'DEV_KIT'}),['开发板/治具 KIT']);
+  assert.deepEqual(itemCardLines({Item_Type:'OTHER'}),['OTHER']);
+  assert.deepEqual(itemCardLines(),[]);
+});
 const rows=['Common','A','B'].map((Project_Code,i)=>({Item_ID:'ITM-00'+i,Item_Name:'验证组件'+i,Alias_Names:'样品',Project_Code,Part_Number:'ABC-00'+i,Status:i===2?'Deprecated':'Active'}));
 test('material ranking, aliases and punctuation',()=>{
   assert.equal(searchItems(rows,'样品','A')[0],rows[1]);

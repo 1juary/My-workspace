@@ -230,12 +230,24 @@ function anchor(el,menu){
   menu.style.maxHeight=Math.min(320,Math.max(130,above?r.top-12:h-r.bottom-12))+'px';
   menu.style.top=Math.max(6,Math.min(h-menu.offsetHeight-6,above?r.top-menu.offsetHeight-5:r.bottom+5))+'px';
 }
+const itemTypes=new Map([
+  ['FG','成品 FG'],['SEMI','半成品/模组 SEMI'],
+  ['RAW','散料/原材 RAW'],['DEV_KIT','开发板/治具 KIT']
+]);
+export function itemCardLines(r){
+  const alias=String(r?.Alias_Names||'').trim();
+  const type=String(r?.Item_Type||'').trim();
+  return [alias && '别名：'+alias,
+    [itemTypes.get(type)||type,r?.Unit].filter(Boolean).join(' · ')].filter(Boolean);
+}
 function details(el,id,name,guess){
   close();
   const r=items.find(x=>x.Item_ID===id);
   const menu=make('div','','item-menu');
   menu.setAttribute('role','dialog');
-  menu.append(make('strong',name),make('small',[id,r?.Part_Number,r?.Project_Code,r?.Item_Type,r?.Unit,r?.Status==='Deprecated'?'已弃用':r?.Status==='Active'?'正常':''].filter(Boolean).join(' · ')));
+  menu.append(make('strong',name));
+  for(const line of itemCardLines(r))menu.append(make('small',line));
+  menu.append(make('small',[id,r?.Part_Number,r?.Project_Code,r?.Status==='Deprecated'?'已弃用':r?.Status==='Active'?'正常':''].filter(Boolean).join(' · ')));
   if(guess)menu.append(make('small','历史文本匹配，未绑定'));
   if(!r)menu.append(make('small','保留记录时的名称，当前目录未找到此项'));
   if(r&&name!==r.Item_Name)menu.append(make('small','当前名称 · '+r.Item_Name));
