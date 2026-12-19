@@ -3,7 +3,7 @@ import {scheduleHistory} from '../schedule.js';
 import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
 import { withFace, markers, addInvite } from '../activity.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
-import { imagePreview } from '../attachments.js';
+import { imagePreview, imageUrls } from '../attachments.js';
 import { tabs } from '../forms.js';
 import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
 
@@ -688,12 +688,22 @@ export function taskDetails(ctx, task) {
   markers(overview,ctx,task);
   overview.append(summary, ...(!ctx.readOnly ? [actions] : []), more);
   body.append(overview, ...(!ctx.readOnly ? [editor] : []));
-  if (task.Image_URL) {
-    const preview = imagePreview(task.Image_URL, '任务示意图', { drawer: true,
-      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Task', task.Task_ID, task.Image_URL)) });
-    preview.classList.add('drawer-task-image');
-    body.append(preview);
+  function photos(row,kind){
+    const urls=imageUrls(row.Image_URL),taskImage=kind==='Task';
+    const strip=el('div','','photo-strip');
+    if(urls.length>1)strip.tabIndex=0;
+    urls.forEach((url,i)=>{
+      const title=(taskImage?'任务图片':'动态图片')+' '+(i+1)+' / '+urls.length;
+      const preview=imagePreview(url,title,{drawer:true,idle:!taskImage,
+        fetchDrive:ctx.fetchDrawerImage&&(()=>ctx.fetchDrawerImage(kind,row[kind+'_ID'],url))});
+      if(taskImage)preview.classList.add('drawer-task-image');
+      preview.title=title;preview.setAttribute('aria-label',title);
+      if(urls.length>1&&preview.lastChild?.nodeType===Node.TEXT_NODE)preview.lastChild.remove();
+      strip.append(preview);
+    });
+    return urls.length===1?strip.firstChild:strip;
   }
+  if(task.Image_URL)body.append(photos(task,'Task'));
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   addInvite(actions,ctx,task);
@@ -771,17 +781,16 @@ export function taskDetails(ctx, task) {
     if (details.childElementCount) entry.append(details);
     const resources = model.related('Update', update.Update_ID);
     const media=el('section','','history-media');
-    const count=resources.length+Number(!!update.Image_URL);
+    const count=resources.length+imageUrls(update.Image_URL).length;
     if(count||update.Image_Description){
       media.append(el('h3','相关资料'+(count?' · '+count:'')));
       entry.append(media);
     }
-    if (update.Image_URL) media.append(imagePreview(update.Image_URL, '动态截图', { drawer: true, idle: true,
-      fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', update.Update_ID, update.Image_URL)) }));
+    if(update.Image_URL)media.append(photos(update,'Update'));
     if (update.Image_Description) media.append(el('p', update.Image_Description, 'muted'));
     if (resources.length) media.append(linkedResources(ctx, resources, update));
     for(const link of media.querySelectorAll('.linked-resource-name a'))link.title=link.href;
-    const preview=media.querySelector('.drawer-image-button');
+    const preview=media.querySelector(':scope > .drawer-image-button');
     if(preview){
       preview.setAttribute('aria-label','查看图片');
       preview.title='查看图片';

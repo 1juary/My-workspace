@@ -46,7 +46,7 @@ const makeId = kind => 'MOCK-' + kind + '-' + crypto.randomUUID();
 export function applyMockWrite(snapshot, action, payload) {
   const { data, taskRevisions } = snapshot;
   const copy = { ...payload };
-  const image = copy.imageBase64;
+  const image =(Array.isArray(copy.imageBase64)?copy.imageBase64.join('\n'):copy.imageBase64);
   delete copy.imageBase64;
   delete copy.imageFilename;
   delete copy.expectedVersion;

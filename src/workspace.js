@@ -114,13 +114,13 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const offset=clickedTop??entry.getBoundingClientRect().top;
     const accept=d.shell.acceptImage;
     if(resource?._sync)return notify('请等资源同步后再编辑');
-    if(section==='image'&&original._sync&&original.Image_URL?.startsWith('data:'))return notify('图片正在上传，请同步后再编辑');
+    if(section==='image'&&original._sync&&original.Image_URL?.includes('data:'))return notify('图片正在上传，请同步后再编辑');
     async function save(action,payload){
       if(action)await submit(action,payload);
       finish(true);
     }
     let form;
-    if(section==='image')form=imageEditor('Update',original,payload=>save('editImage',payload));
+    if(section==='image')form=imageEditor('Update',original,payload=>save('editImage',payload),current().fetchDrawerImage);
     else if(section==='attach')form=attachForm('Update',id,save);
     else if(section==='resource')form=resourceEditor(current(),resource,payload=>save('saveResource',payload));
     else {
@@ -432,11 +432,11 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     } else ruleStatus.hidden = true;
   }
   function openImage(kind, row) {
-    if(row?._sync&&row.Image_URL?.startsWith('data:'))return notify('图片正在上传，请同步后再编辑');
+    if(row?._sync&&row.Image_URL?.includes('data:'))return notify('图片正在上传，请同步后再编辑');
     const form = imageEditor(kind, row, async payload => {
       await submit('editImage', payload);
       shell.close();
-    });
+    },current().fetchDrawerImage);
     const shell = dialog('编辑图片', form);
     shell.acceptImage = form.acceptImage;
   }
@@ -860,8 +860,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     }
   });
   document.addEventListener('paste', event => {
-    const image = [...(event.clipboardData?.files || [])].find(file => file.type.startsWith('image/'));
-    if (image) { event.preventDefault(); acceptGlobal(image); }
+    const image = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
+    if (image.length) { event.preventDefault(); acceptGlobal(image); }
   });
   document.addEventListener('dragover', event => {
     if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
@@ -869,8 +869,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   document.addEventListener('drop', event => {
     const files = [...(event.dataTransfer?.files || [])];
     if (files.length) event.preventDefault();
-    const image = files.find(file => file.type.startsWith('image/'));
-    if (image) acceptGlobal(image);
+    const image = files.filter(file => file.type.startsWith('image/'));
+    if (image.length) acceptGlobal(image);
   });
   window.addEventListener('hashchange', () => render());
   project.addEventListener('change', () => { scope = project.value; render(true); });

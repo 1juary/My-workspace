@@ -49,7 +49,7 @@ export function projectView(snapshot,records){
     mark(t,state);mark(u,state);
     const target=u||t;
     if(target&&(p.imageBase64||p.Image_URL!==undefined||a==='editImage')){
-      target.Image_URL=p.imageBase64|| (p.Image_URL??target.Image_URL);
+      target.Image_URL=(Array.isArray(p.imageBase64)?p.imageBase64.join('\n'):p.imageBase64)|| (p.Image_URL??target.Image_URL);
       target.Image_Description=p.Image_Description||'';
     }
     const file=p.attachedResource||(a==='attachResource'?p.resource:null);

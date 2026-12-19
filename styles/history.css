@@ -73,3 +73,16 @@
   .task-updates .past-update:not(.editing-entry){padding:10px}
   .task-updates .past-update .update-detail{grid-template-columns:minmax(0,1fr);gap:2px}
 }
+
+.photo-strip{display:flex;gap:7px;max-width:100%;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;overscroll-behavior-x:contain}
+.photo-strip:empty{display:none}
+.photo-strip>.drawer-image-button,.photo-tile{flex:0 0 120px;min-width:0;scroll-snap-align:start;margin:0}
+.photo-strip .img-thumb-frame{height:86px;min-height:86px}
+.photo-strip .img-thumb-frame img{object-fit:contain}
+.photo-tile{display:grid;gap:3px}
+.photo-tile button{padding:3px;font-size:12px;width:100%}
+.drop-zone .photo-strip{grid-column:1/-1;width:100%}
+
+.photo-edit .img-thumb-frame{height:66px;min-height:66px}
+.photo-edit .photo-tile button{min-height:0;line-height:1.25;margin:0}
+.photo-strip .drawer-image-button{padding:3px;max-width:120px}

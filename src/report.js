@@ -26,7 +26,7 @@ try {
     if (text) root.append(sharedComment({ text, author, sentAt }));
     for (const [title, url, caption] of [['动态图片', updateImage, updateCaption], ['任务图片', taskImage, taskCaption]]) {
       if (!/^https?:\/\//i.test(url || '')) continue;
-      const content = [imagePreview(url, title), safeLink(url, '在新标签页打开原图')];
+      const content = url.split('\n').map(src=>imagePreview(src,title));
       if (caption) content.push(el('p', caption, 'shared-update-text'));
       root.append(panel(title, content));
     }
@@ -153,7 +153,7 @@ function sharedMedia({ image, resources }) {
   const elements = [];
   if (image?.[0] && /^https?:\/\//i.test(image[0])) {
     const group = el('div', '', 'view-stack');
-    group.append(imagePreview(image[0]), safeLink(image[0], '打开原图'));
+    for(const url of image[0].split('\n'))group.append(imagePreview(url),safeLink(url,'打开原图'));
     if (image[1]) group.append(el('p', image[1], 'shared-update-text'));
     elements.push(group);
   }

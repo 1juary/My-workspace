@@ -45,7 +45,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   const pdf=archivePdf();
   const images=new Map(),failed=[];
   const all=[task,...items];
-  const sources=new Set(all.map(row=>row.Image_URL).filter(Boolean));
+  const sources=new Set(all.flatMap(row=>String(row.Image_URL||'').split('\n')).filter(Boolean));
   const hidden=new Set([...sources].map(safeUrl).filter(Boolean));
   const day=today();
   // GAS mentionEmailHtml_ uses an 860 CSS-pixel ticket. Keep that coordinate
@@ -225,16 +225,16 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
   }
   async function media(row,blocks,inside){
     resources(row,blocks,inside);
-    if(row.Image_URL){
-      if(!images.has(row.Image_URL)){
+    for(const url of String(row.Image_URL||'').split('\n').filter(Boolean)){
+      if(!images.has(url)){
         progress('读取原图 '+(images.size+1)+' / '+sources.size);
-        try{images.set(row.Image_URL,await pdf.picture(await original(ctx,row)));}
+        try{images.set(url,await pdf.picture(await original(ctx,{...row,Image_URL:url})));}
         catch(error){
           if(error.message.includes('更新 GAS'))throw error;
-          images.set(row.Image_URL,null);
+          images.set(url,null);
         }
       }
-      const img=images.get(row.Image_URL);
+      const img=images.get(url);
       if(!img){
         failed.push(row.Update_Date||'任务');
         blocks.push({h:26,draw:t=>text('原图未能嵌入，请核对访问权限或文件大小。',44,t+18,12,red)});

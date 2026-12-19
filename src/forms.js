@@ -3,7 +3,7 @@ import { explainSave, personalNote, progressGuide, similarHint } from './guide.j
 import { picker, reminderData } from './activity.js';
 import { fileMark } from './resourceIcons.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
-import { imagePicker, imagePreview } from './attachments.js';
+import { imagePicker } from './attachments.js';
 import { button, el, field } from './ui.js';
 
 const optionNames = {
@@ -247,7 +247,7 @@ export function captureForm(ctx, kind, options = {}) {
     progress.after(slider);
     sync();
   }
-  const image = kind === 'Project' ? null : imagePicker();
+  const image = kind === 'Project' ? null : imagePicker(editing?task?.Image_URL:'',editing&&ctx.fetchDrawerImage?(url=>ctx.fetchDrawerImage('Task',task.Task_ID,url)):null);
   form.acceptImage = file => image?.accept(file);
   if (image && defaultImage) void image.accept(defaultImage);
   if (image) {
@@ -266,8 +266,8 @@ export function captureForm(ctx, kind, options = {}) {
     showDestination();
     image.zone.prepend(destination);
     form.addEventListener('paste', event => {
-      const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith('image/'));
-      if (file) { event.preventDefault(); event.stopPropagation(); void image.accept(file); }
+      const file = [...(event.clipboardData?.files || [])].filter(item => item.type.startsWith('image/'));
+      if (file.length) { event.preventDefault(); event.stopPropagation(); void image.accept(file); }
     });
   }
   const resources = resourceFields(kind);
@@ -344,7 +344,7 @@ export function captureForm(ctx, kind, options = {}) {
       ].map(key => [key, linked[key] ?? '']));
     }
     Object.assign(payload, image?.read());
-    if (payload.imageBase64) payload.Image_Description = data.get("Image_Description") || "";
+    if (payload.imageBase64) payload.Image_Description = data.get("Image_Description") || (editing?task?.Image_Description:"") || "";
     const attached = resources.read(data);
     if (attached) payload.attachedResource = attached;
     if (editing && !Object.keys(payload).some(key =>
@@ -422,19 +422,15 @@ export function resourceEditor(ctx, row, save) {
   return form;
 }
 
-export function imageEditor(kind, row, save) {
+export function imageEditor(kind, row, save, fetchDrive) {
   const form = el('form');
-  const picker = imagePicker();
+  const picker = imagePicker(row.Image_URL,fetchDrive && (url=>fetchDrive(kind,row[kind+"_ID"],url)));
   const description = field('图片描述', 'Image_Description', { type: 'textarea', maxLength: 2000,
     value: row.Image_Description || '' });
-  const remove = field('移除当前图片', 'remove', { type: 'checkbox' });
-  if (row.Image_URL) form.append(imagePreview(row.Image_URL), remove.wrapper);
   form.append(picker.zone, description.wrapper);
   form.acceptImage = picker.accept;
   submitForm(form, '保存图片', data => {
     const image = picker.read();
-    if (data.has('remove') && image.imageBase64) throw new Error('请在移除图片和替换图片中选择一项');
-    if (data.has('remove')) image.Image_URL = '';
     if (!row.Image_URL && !image.imageBase64) throw new Error('请选择图片');
     return save({ kind, recordId: row[kind + '_ID'], previousUrl: row.Image_URL || '',
       previousDescription: row.Image_Description || '', Image_Description: data.get('Image_Description'), ...image });

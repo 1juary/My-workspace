@@ -89,7 +89,7 @@ export function imagePreview(url, name = '附件图片', options = {}) {
   } else {
     open.classList.add('drawer-image-button');
     open.prepend(frame);
-    const hit = cachedImage(source);
+    const hit = source.startsWith('data:') ? source : cachedImage(source);
     if (hit) {
       frame.dataset.cached = 'true';
       thumb.src = hit;
@@ -127,59 +127,59 @@ export async function compressImage(file) {
   } finally { bitmap.close(); }
 }
 
-export function imagePicker() {
-  const zone = el('div', '', 'drop-zone');
-  const label = el('label', '截图 · 粘贴、拖入或选择');
-  const input = el('input');
-  input.type = 'file';
-  input.accept = 'image/*';
-  const shortcut = el('kbd', 'Ctrl+V');
-  label.prepend(shortcut, ' ');
-  const choose = button('选择图片', () => input.click());
-  input.hidden = true;
-  label.append(input);
-  const status = el('p', '', 'muted');
-  const preview = el('div');
-  let value;
-  let pending = false;
-  let generation = 0;
-  const remove = button('移除截图', () => {
-    generation++;
-    value = undefined;
-    pending = false;
-    input.value = '';
-    status.textContent = '';
-    preview.replaceChildren();
-    remove.hidden = true;
-  });
-  remove.hidden = true;
-  async function accept(file) {
-    if (!file) return;
-    const operation = ++generation;
-    pending = true;
-    status.textContent = '正在压缩截图';
-    try {
-      const image = await compressImage(file);
-      if (operation !== generation) return;
-      value = image;
-      preview.replaceChildren(imagePreview(image.imageBase64, '截图预览'));
-      status.textContent = image.imageFilename;
-      remove.hidden = false;
-    } catch (error) {
-      if (operation === generation) status.textContent = error.message || '无法读取截图';
-    } finally { if (operation === generation) pending = false; }
-  }
-  input.addEventListener('change', () => void accept(input.files[0]));
-  zone.addEventListener('dragover', event => event.preventDefault());
-  zone.addEventListener('drop', event => {
-    event.preventDefault();
-    event.stopPropagation();
-    void accept(event.dataTransfer.files[0]);
-  });
-  zone.append(label, choose, status, preview, remove);
-  return { zone, accept, read() {
-    if (pending) throw new Error('截图仍在压缩，请稍候');
-    return value || {};
-  } };
-}
+export const imageUrls=value=>String(value||'').split(/\r?\n/).filter(Boolean);
 
+export function imagePicker(existing='',fetchDrive){
+  const zone=el('div','','drop-zone'), input=el('input'), status=el('p','','muted');
+  const preview=el('div','','photo-strip photo-edit');
+  const photos=imageUrls(existing);
+  const filenames=new Map();
+  let queue=Promise.resolve(),pending=0;
+  input.type='file';input.multiple=true;input.accept='image/*';input.hidden=true;
+  const choose=button('添加图片',()=>input.click());
+  zone.append(el('label','图片 · 可多选、拖入或粘贴'),input,choose,status,preview);
+  function render(error=''){
+    preview.replaceChildren();
+    photos.forEach((url,i)=>{
+      const tile=el('div','','photo-tile');
+      const thumb=imagePreview(url,'图片 '+(i+1),{drawer:true,fetchDrive:fetchDrive&&(()=>fetchDrive(url))});
+      thumb.setAttribute('aria-label','查看图片 '+(i+1));
+      if(thumb.lastChild?.nodeType===Node.TEXT_NODE)thumb.lastChild.remove();
+      tile.append(thumb,
+        button('移除 '+(i+1),()=>{photos.splice(i,1);render();zone.dispatchEvent(new Event('change',{bubbles:true}));}));
+      preview.append(tile);
+    });
+    choose.disabled=photos.length>=6;
+    status.textContent=photos.length+' / 6 张'+(error?' · '+error:pending?' · 正在处理…':'');
+  }
+  function accept(files){
+    const batch=Array.isArray(files)?files:[files];
+    pending++;
+    queue=queue.then(async()=>{
+      const errors=[];
+      for(const file of batch){
+        if(photos.length>=6){errors.push('已达上限，剩余图片未添加');break;}
+        try{
+          const {imageBase64,imageFilename}=await compressImage(file);
+          if(photos.join('').length+imageBase64.length>7000000)throw Error('本批图片过大，请分次保存');
+          photos.push(imageBase64);
+          filenames.set(imageBase64,imageFilename);
+        }catch(e){errors.push(e.message||'无法读取图片');}
+      }
+      pending--;render(errors.join(' · '));preview.scrollLeft=preview.scrollWidth;
+      zone.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    return queue;
+  }
+  input.onchange=()=>{void accept([...input.files]);input.value='';};
+  zone.ondragover=e=>e.preventDefault();
+  zone.ondrop=e=>{e.preventDefault();e.stopPropagation();void accept([...e.dataTransfer.files]);};
+  render();
+  return {zone,accept,read(){
+    if(pending)throw Error('图片仍在处理，请稍候');
+    if(photos.join('\n')===existing)return {};
+    if(!photos.length)return {Image_URL:''};
+    if(photos.length===1&&filenames.has(photos[0]))return {imageBase64:photos[0],imageFilename:filenames.get(photos[0])};
+    return {imageBase64:[...photos]};
+  }};
+}
