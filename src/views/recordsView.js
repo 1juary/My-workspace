@@ -662,7 +662,6 @@ export function taskDetails(ctx, task) {
   const editor = el('div', '', 'inline-update');
   actions.append(button('追加动态', () => { if (!editor.firstChild) ctx.inlineUpdate(editor, task); }, 'primary'),
     button('编辑任务', () => ctx.openCapture('Task', { task, editing: true })),
-    meetingToggleButton(task.Task_ID, () => ctx.refresh?.()),
     button('挂接报告', () => ctx.openAttach('Task', task.Task_ID)));
   const project = model.projectById.get(task.Project_ID);
   const summary = el('div', '', 'drawer-task-summary');
@@ -723,6 +722,7 @@ export function taskDetails(ctx, task) {
     catch(e){ctx.notify(e.message);}
   }));
   if (!ctx.readOnly&&permitted(ctx.member,"boss")) actions.append(attentionButton(ctx, task, true));
+  if (!ctx.readOnly) actions.append(meetingToggleButton(task.Task_ID, () => ctx.refresh?.()));
   const resources = model.related('Task', task.Task_ID);
   const resourcePanel = panel('关联资源', [linkedResources(ctx, resources)]);
   resourcePanel.classList.add('drawer-task-resources');

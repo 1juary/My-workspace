@@ -67,10 +67,14 @@ export function clearMeetingTasks() {
 }
 
 export function meetingToggleButton(taskId, onChange) {
-  const picked = meetingIds().has(taskId);
+  let picked = meetingIds().has(taskId);
   const btn = button(picked ? '✓ 周会' : '+ 周会', event => {
     event.stopPropagation();
-    toggleMeetingTask(taskId);
+    picked = toggleMeetingTask(taskId);
+    btn.textContent = picked ? '✓ 周会' : '+ 周会';
+    btn.classList.toggle('is-picked', picked);
+    btn.title = picked ? '移出本周周会清单' : '加入本周周会清单';
+    btn.setAttribute('aria-pressed', String(picked));
     onChange?.();
   }, 'record-meeting-toggle' + (picked ? ' is-picked' : ''));
   btn.title = picked ? '移出本周周会清单' : '加入本周周会清单';
