@@ -30,12 +30,14 @@ function optionalText(f,field){
   return {options,panels,fold,impact,next};
 }
 
-export function compactHistory(form){
+export function compactHistory(form,shortcuts={}){
   form.classList.add('compact-update');
   const {Impact,Next_Step,Fact}=form.elements;
   const f={Impact,Next_Step,Fact};
   const field=name=>f[name].closest('label');
   const {options,panels}=optionalText(f,field);
+  if(shortcuts.image)options.append(button('图片',shortcuts.image,'compact-toggle'));
+  if(shortcuts.attach)options.append(button('报告链接',shortcuts.attach,'compact-toggle'));
   field('Fact').after(options,panels);
 }
 

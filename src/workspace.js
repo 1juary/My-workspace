@@ -126,7 +126,10 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     else if(section==='resource')form=resourceEditor(current(),resource,payload=>save('saveResource',payload));
     else {
       form=updateEditor(original,save,snapshot.activity,current().member);
-      compactHistory(form);
+      compactHistory(form,{
+        image:()=>openUpdateEditor(original,'image'),
+        attach:()=>openUpdateEditor(original,'attach')
+      });
     }
     form.classList.add('update-editor');
     entry.querySelector('.update-entry-header').dataset.caption={
