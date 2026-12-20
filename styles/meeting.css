@@ -226,7 +226,10 @@ dialog.meeting-dialog::backdrop {
   font-size: 13px;
 }
 
-.meeting-stage {
+main.meeting-stage {
+  width: 100%;
+  max-width: none;
+  margin: 0;
   overflow-y: auto;
   padding: 28px 36px 48px;
 }
