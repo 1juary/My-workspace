@@ -1,4 +1,4 @@
-import { imagePreview } from './attachments.js';
+import { imagePreview, imageUrls } from './attachments.js';
 import { compactHistory, compactUpdate } from './compact.js';
 import { attachForm, captureForm, imageEditor, updateEditor } from './forms.js';
 import { isOverdue, percent, STATUS, STATUS_LABEL, today, yes } from './model.js';
@@ -435,7 +435,12 @@ export function openMeetingModal(ctx, onClose) {
 
       if (latest.Image_URL) {
         const media = el('div', '', 'meeting-media');
-        media.append(imagePreview(latest.Image_URL, latest.Image_Description || '动态图片', ctx.fetchDrawerImage));
+        for (const url of imageUrls(latest.Image_URL)) {
+          media.append(imagePreview(url, latest.Image_Description || '动态图片', {
+            drawer: true,
+            fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', latest.Update_ID, url))
+          }));
+        }
         spot.append(media);
       }
     } else {
@@ -443,8 +448,8 @@ export function openMeetingModal(ctx, onClose) {
     }
 
     // Linked resources
-    const links = liveModel().resourcesFor('Task', task.Task_ID);
-    const updateLinks = latest ? liveModel().resourcesFor('Update', latest.Update_ID) : [];
+    const links = liveModel().related ? liveModel().related('Task', task.Task_ID) : [];
+    const updateLinks = latest && liveModel().related ? liveModel().related('Update', latest.Update_ID) : [];
     const allLinks = [...links, ...updateLinks];
     if (allLinks.length) {
       const resWrap = el('div', '', 'meeting-resources');
