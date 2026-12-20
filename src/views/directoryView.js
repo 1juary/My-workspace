@@ -1,3 +1,4 @@
+import {permitted} from '../access.js';
 import { resourceFolderLink } from '../ui.js';
 import { resourceShareHash } from '../resourceShareLink.js';
 import { loadResourceLayout, saveResourceLayout, orderResources, moveVisibleResources, resourceUrlKey, uniqueResourceUrls, catalogFolderUrls } from '../resourceLayout.js';
@@ -593,8 +594,9 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
       pin.setAttribute('aria-pressed', String(isPinned));
       actions.append(pin);
     }
-    if (!readOnly) actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'),
-      button('删除', () => ctx.archiveResource(row), 'res-manage res-delete'));
+    if (!readOnly&&permitted(ctx.member,'resources')) actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'));
+    if (!readOnly&&!ctx.member) actions.append(
+      button('归档', () => ctx.archiveResource(row), 'res-manage res-delete'));
     return actions;
   }
 
@@ -703,7 +705,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     state.scope, value => { state.scope = value; draw(); }), type);
   right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
     value => { state.view = value; draw(); }));
-  if (!readOnly) right.append(reset, button('＋ 新增资源', () => ctx.openResource(), 'primary'));
+  if (!readOnly) right.append(reset);
+  if(!readOnly&&permitted(ctx.member,'resources'))right.append(button('＋ 新增资源',()=>ctx.openResource(),'primary'));
   if (!readOnly && ctx.mode === 'gas' && ctx.resourceShare) {
     right.prepend(button('分享当前筛选', () => {
       const catalog = filteredRows().filter(row => resourceUrlKey(row));

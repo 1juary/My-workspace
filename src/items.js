@@ -1,3 +1,4 @@
+import {permitted} from './access.js';
 import { pinyinKeys } from './driPinyin.js';
 import { isArchived } from './schema.js';
 // Human-readable fallback survives export, offline use and catalog renames.
@@ -147,7 +148,7 @@ function contactChip(id,stamp,label,interactive){
   const c=make('span','','contact-chip'+(stamp?' shipping-chip':''));
   if(stamp)c.append(make('small','收货人'));
   c.append(label);
-  if(interactive&&getSession&&getSession()?.config?.profile?.role!=='Viewer'){
+  if(interactive&&getSession&&permitted(getSession()?.config?.profile,'shipping')){
     c.tabIndex=0;c.setAttribute('role','button');
     if(stamp)c.append(make('small','查看地址 ↗'));
     c.onclick=e=>{e.stopPropagation();void contactDetails(c,id,stamp||'',label);};
@@ -182,7 +183,7 @@ function accept(rows){
 }
 export function syncItems(s,force=false){
   if(s!==owner){close();resetContacts();owner=s;accept([]);pending=null;at=0;error='';}
-  if(!s?.api||pending||(!force&&Date.now()-at<600000))return pending;
+  if(!s?.api||s.config?.profile?.role==='Viewer'||pending||(!force&&Date.now()-at<600000))return pending;
   at=Date.now();
   const key='item-catalog:'+s.key;
   const store=!s.config?.profile&&s.key?s.store:null;
@@ -428,7 +429,7 @@ function show(el,selected){
       }catch{status.textContent='未获取到收货地址，请刷新目录后重试';}
       finally{ship.disabled=false;ship.textContent='收货卡';}
     });
-    ship.className='shipping-action';ship.disabled=!r.Shipping_Address;
+    ship.hidden=!permitted(getSession()?.config?.profile,'shipping');ship.className='shipping-action';ship.disabled=!r.Shipping_Address;
     b.dataset.key=r.Contact_ID;
     b.ship=ship;line.append(b,ship);menu.append(line);options.push(b);
   };

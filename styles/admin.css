@@ -1,0 +1,16 @@
+dialog.pm-admin{--sheet-width:72rem;width:min(72rem,96vw);max-width:96vw}
+.pm-admin .admin-root{display:grid;gap:.65rem;min-width:0}
+.pm-admin .admin-area{max-height:62vh;overflow:auto;min-width:0}
+.pm-admin .actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pm-admin .actions input{max-width:22rem;flex:1;min-width:12rem}
+.pm-admin .admin-grid{width:100%;min-width:44rem;border-collapse:collapse;font-size:13px}
+.pm-admin .admin-grid :is(td,th){padding:9px 10px;border-bottom:1px solid #e1dfd8;white-space:normal;overflow-wrap:anywhere;text-align:left;vertical-align:top;height:auto;max-width:31rem}
+.pm-admin .admin-grid th{position:sticky;top:0;background:#eeeae0;z-index:1}
+.pm-admin .admin-grid tr:hover{background:#f7f5ef}
+.pm-admin .admin-grid small{display:block;font-size:10px}
+.pm-admin .admin-grid pre{white-space:pre-wrap}
+.pm-admin .admin-grid button{padding:4px 8px;font-size:12px}
+.team-admin :is(fieldset,details) label:not(.field){display:flex;align-items:center;gap:6px;font-size:13px}
+.team-admin .team-editor :is(details,fieldset){grid-column:1/-1}
+.team-admin [hidden],.task-drawer .field[hidden],.capture-form .field[hidden],.shipping-action[hidden]{display:none!important}
+.team-admin fieldset.view-stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;border:1px solid #dedbd3;border-radius:6px}

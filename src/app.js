@@ -584,6 +584,7 @@ byId('open-settings').onclick = () => {
     byId('open-settings').disabled=true;
     return;
   }
+  byId('admin-console').hidden=!session.live||!session.snapshot?.teamEnabled;
   byId('team-manage').hidden = !session.live || !session.snapshot?.teamEnabled;
   settingsForm.reset();
   for (const [field, value] of Object.entries(session.config || {})) settingsForm.elements.namedItem(field).value = value;
@@ -732,6 +733,16 @@ scanDrive: () => {
   if (!session.api) throw new Error('GAS 连接尚未就绪');
   return session.api.call('scanDriveProjects');
 } });
+byId('admin-console').onclick=async()=>{
+  if(memberMode||!session.live)return;
+  const current=session;
+  settings.close();
+  const {adminConsole}=await import('./admin.js?v=admin1');
+  adminConsole(current.api,async()=>{
+    if(current!==session||current.records.length||current.draining)throw Error('请等待同步完成并核对当前连接');
+    await current.refreshing;
+  },()=>refresh(current),()=>byId('team-manage').click());
+};
 byId('team-manage').onclick = ()=>{
   settings.close();
   teamManager(session.api, session.config, session.snapshot.data.Project_Master.filter(p=>!isArchived(p)));

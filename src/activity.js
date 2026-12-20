@@ -39,7 +39,7 @@ export function picker(form, activity, project, task) {
       summary.textContent = '重点提醒 · ' + (n ? n+' 人' : '可多选');
     }
     for (const u of activity.people) {
-      if (u.project !== '*' && u.project !== project()) continue;
+      if (u.project !== '*' && u.project !== project() && !u.projects?.includes(project())) continue;
       if (u.role === 'Viewer' && form.elements.Publish_Status.value !== 'Published') continue;
       const label = el('label'), input = el('input');
       Object.assign(input,{type:'checkbox',name:'remindIds',value:u.id,checked:chosen.has(u.id)});

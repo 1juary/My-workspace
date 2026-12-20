@@ -47,7 +47,9 @@ export function dataModel(data, scope = '') {
       const peers = linked.filter(row => row.relation === folder.relation && row.Owner_Project_ID === folder.Owner_Project_ID);
       const pairedId = folder.relationId?.endsWith('-folder') ? folder.relationId.replace(/-folder$/, '-file') : null;
       const exact = pairedId && peers.find(row => row.Resource_Type !== 'Folder' && row.relationId === pairedId);
-      const matches = exact ? [exact] : peers.filter(row => row.Resource_Type !== 'Folder' && row.Resource_Name === name);
+      const base=String(folder.Resource_Name||'').replace(/\s*·\s*所在目录$/,'');
+      const matches = exact ? [exact] : peers.filter(row => row.Resource_Type !== 'Folder' &&
+        (row.Legacy_Folder_Resource_ID===folder.Resource_ID||(base!==folder.Resource_Name&&row.Resource_Name===base)));
       if (matches.length !== 1 || peers.some(row => row !== folder && row.Resource_Type === 'Folder' &&
         row.Resource_Name === folder.Resource_Name)) continue;
       const [file] = matches;

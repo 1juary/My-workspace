@@ -1,3 +1,4 @@
+import {GRANTS} from './access.js';
 import { avatar, avatarPicker } from './avatars.js';
 import { createApi } from './api.js';
 import { deploymentUrl } from './config.js';
@@ -84,6 +85,34 @@ export function teamManager(api, config, projects) {
   const email = field('回复邮箱','email',{required:true,type:'email'});
   const role = field('角色','role',{choices:[['Viewer','只读成员'],['Editor','编辑成员']],value:'Viewer'});
   const project = field('项目范围','project',{choices:[['','请选择'],...projects.map(p=>[p.Project_ID,p.Project_Code]),['*','全部项目（含以后新增）']],required:true});
+  function accessFields(container,member={}){
+    const role=container.querySelector('[name=role]'),scope=container.querySelector('[name=project]');
+    const extra=el('details'),permissions=el('fieldset','','view-stack');
+    extra.append(el('summary','追加授权项目（可多选）'));
+    permissions.append(el('legend','额外权限 · 默认关闭'));
+    function option(parent,name,value,label,on){
+      const line=el('label'),input=el('input');
+      Object.assign(input,{type:'checkbox',name,value,checked:on,defaultChecked:on});
+      line.append(input,' '+label);parent.append(line);
+      return input;
+    }
+    const list=projects.map(p=>option(extra,'projects',p.Project_ID,p.Project_Code,member.projects?.includes(p.Project_ID)&&member.project!==p.Project_ID));
+    const grants=Object.entries(GRANTS).map(([k,label])=>option(permissions,'grants',k,label,!!member.grants?.includes(k)));
+    const refresh=()=>{
+      extra.hidden=!scope.value||scope.value==='*';
+      for(const c of list)c.parentElement.hidden=extra.hidden||c.value===scope.value;
+      for(const c of grants)c.parentElement.hidden=role.value!=='Editor'&&c.value!=='pdf';
+    };
+    role.addEventListener('change',refresh);scope.addEventListener('change',refresh);
+    container.addEventListener('reset',()=>setTimeout(refresh));refresh();
+    container.querySelector('.actions,.avatar-picker').before(extra,permissions);
+  }
+  function memberPayload(form){
+    const fd=new FormData(form),data=Object.fromEntries(fd);
+    data.projects=data.project==='*'?[]:fd.getAll('projects').filter(id=>id!==data.project);
+    data.grants=fd.getAll('grants').filter(k=>data.role==='Editor'||k==='pdf');
+    return data;
+  }
   const form = el('form','','view-stack');
   const submit = el('button','创建独立密钥','primary');
   submit.type='submit';
@@ -96,6 +125,7 @@ export function teamManager(api, config, projects) {
   link.target = '_blank';
   link.rel = 'noopener';
   form.append(name.wrapper,email.wrapper,role.wrapper,project.wrapper,avatarPicker(),submit);
+  accessFields(form);
   const picker=form.querySelector('.avatar-picker');
   let currentRows=[],ready=false;
   function availability(){
@@ -134,7 +164,7 @@ export function teamManager(api, config, projects) {
   const heading=el('strong','正在加载成员…');
   const top=el('div','','actions');
   top.append(heading,link,button('角色权限表',async()=>{
-    try{const {showRoleTable}=await import('./permissionTable.js');showRoleTable();}
+    try{const {showRoleTable}=await import('./permissionTable.js?v=roles2');showRoleTable();}
     catch{status.textContent='权限表加载失败，请刷新后重试。';}
   }));
   status.setAttribute('role','status');
@@ -194,15 +224,15 @@ export function teamManager(api, config, projects) {
         change('teamRotate',{id:m.id,expected:m.revision||0},true);
     });
     buttons.append(reset,button('取消',closeEdit),save);
-    editor.append(...controls,buttons);card.append(editor);
+    editor.append(...controls,buttons);accessFields(editor,m);card.append(editor);
     editor.onsubmit=e=>{
       e.preventDefault();
-      const data=Object.fromEntries(new FormData(editor));
+      const data=memberPayload(editor);
       if(data.email.trim().toLowerCase()!==m.email){
         if(!confirm('邮件回复地址将从 '+m.email+' 改为 '+data.email+'，确认已核实？'))return;
         data.confirmEmail=true;
       }
-      if((data.role!==m.role||data.project!==m.project)&&
+      if((data.role!==m.role||data.project!==m.project||editor.dirty)&&
         !confirm('确认调整 '+m.name+' 的访问权限？在线页面将刷新，未保存内容可能丢失。'))return;
       change('teamEdit',{id:m.id,expected:m.revision||0,...data});
     };
@@ -218,11 +248,11 @@ export function teamManager(api, config, projects) {
       const row=el('div','','team-row');
       const identity=el('div','','team-identity');
       identity.append(el('strong',m.name),el('small',m.email,'muted'));
-      const scope=m.project==='*'?'全部项目':projects.find(p=>p.Project_ID===m.project)?.Project_Code||m.project;
+      const scope=m.project==='*'?'全部项目':(m.projects||[m.project]).map(id=>projects.find(p=>p.Project_ID===id)?.Project_Code||id).join('、');
       row.append(avatar(m),identity,el('span',(m.role==='Editor'?'编辑':'只读')+' · '+scope,'team-scope'));
       if(m.enabled){
         if(editable)row.append(button('编辑权限',()=>edit(m,card)));
-        row.append(button('停用',()=>{
+        if(editable)row.append(button('停用',()=>{
           if(closeEdit()&&confirm('停用 '+m.email+'？原密钥将失效。'))
             change('teamDisable',{id:m.id,expected:m.revision||0});
         }));
@@ -232,13 +262,19 @@ export function teamManager(api, config, projects) {
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    if(!submit.disabled&&closeEdit())change('teamAdd',Object.fromEntries(new FormData(form)),true);
+    if(!submit.disabled&&closeEdit())change('teamAdd',memberPayload(form),true);
   };
   box.classList.add('team-admin');
-  box.append(top,status,secret,members,create,el('small','编辑成员可查看草稿并向通讯录成员发信，回复发送至登记邮箱。','muted'),audit,history);
+  box.append(top,status,secret,members,create,el('small','编辑成员可查看授权项目内的团队动态。发信、导出等需单独授权。','muted'),audit,history);
   const shell=dialog('团队成员',box);
   shell.addEventListener('close',hideKey);
   api.call('teamList').then(r=>{
+    if(r.policyVersion!==1){
+      create.hidden=true;submit.disabled=true;
+      draw(r.members);
+      status.textContent='当前 GAS 未启用新版授权。请先更新后端，暂不可更改成员。';
+      return;
+    }
     editable=!!r.memberEditing;
     draw(r.members);
     ready=!!r.avatarPicker;

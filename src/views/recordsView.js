@@ -1,3 +1,4 @@
+import {owns,permitted} from '../access.js';
 import {exportPanel} from '../taskArchive.js';
 import {scheduleHistory} from '../schedule.js';
 import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
@@ -522,9 +523,11 @@ export function renderRecords(ctx) {
 }
 
 function linkedResources(ctx, resources, update) {
-  const list = resourceList(resources, ctx.readOnly || (ctx.member && ctx.member.project !== '*') ? null : row => {
+  const list = resourceList(resources, ctx.readOnly ? null : row => {
     const actions = el('div', '', 'actions');
-    actions.append(button('编辑资源', () => update ? ctx.openUpdateEditor(update,'resource',row) : ctx.openResource(row)), button('删除关联', () => ctx.removeLink(row)));
+    const manage=permitted(ctx.member,'resources')&&(!ctx.member||ctx.member.project==='*'||row.Scope==='Project');
+    if(manage)actions.append(button('编辑资源', () => update ? ctx.openUpdateEditor(update,'resource',row) : ctx.openResource(row)));
+    if(manage||owns(ctx.member,row))actions.append(button('解除关联',()=>ctx.removeLink(row)));
     return actions;
   });
   if (resources.length) list.classList.add('records-linked-resources');
@@ -707,7 +710,12 @@ export function taskDetails(ctx, task) {
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   addInvite(actions,ctx,task);
-  if (!ctx.readOnly) actions.append(attentionButton(ctx, task, true));
+  if(!ctx.readOnly&&ctx.mode==='gas'&&ctx.snapshot.updateRevisions&&permitted(ctx.member,'archive'))actions.append(button('归档任务',async()=>{
+    if(!confirm('归档任务及其动态？管理员可以恢复。'))return;
+    try{await ctx.activityCall('archiveRecord',{table:'Task_Master',recordId:task.Task_ID,expectedVersion:Number(task.Record_Version||0),expectedRevision:ctx.snapshot.taskRevisions[task.Task_ID]});}
+    catch(e){ctx.notify(e.message);}
+  }));
+  if (!ctx.readOnly&&permitted(ctx.member,"boss")) actions.append(attentionButton(ctx, task, true));
   const resources = model.related('Task', task.Task_ID);
   const resourcePanel = panel('关联资源', [linkedResources(ctx, resources)]);
   resourcePanel.classList.add('drawer-task-resources');
@@ -757,7 +765,8 @@ export function taskDetails(ctx, task) {
       edit.setAttribute('aria-label', '编辑动态');
       const tools = el('div', '', 'update-tools');
       addInvite(tools,ctx,task,update);
-      tools.append(attentionButton(ctx, update, false), edit);
+      if(permitted(ctx.member,'boss'))tools.append(attentionButton(ctx,update,false));
+      if(owns(ctx.member,update)||permitted(ctx.member,'others'))tools.append(edit);
       header.append(tools);
     }
     entry.append(header);
@@ -811,7 +820,14 @@ export function taskDetails(ctx, task) {
           action.textContent=title;
         });
       }
-      pinButton(ctx,task,update,tools);
+      if(!owns(ctx.member,update)&&!permitted(ctx.member,'others'))tools.children[1].remove();
+      if(!permitted(ctx.member,'mail'))tools.children[0].remove();
+      if(permitted(ctx.member,'conclusion'))pinButton(ctx,task,update,tools);
+      if(ctx.mode==='gas'&&ctx.snapshot.updateRevisions&&owns(ctx.member,update)&&!update._sync)tools.append(button('撤回',async()=>{
+        if(!confirm('撤回这条动态？原任务进度及已发邮件保持不变。管理员可在回收站恢复。'))return;
+        try{await ctx.activityCall('withdrawUpdate',{Update_ID:update.Update_ID,expected:ctx.snapshot.updateRevisions?.[update.Update_ID]});}
+        catch(e){ctx.notify(e.message);}
+      }));
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);
       if (receipts?.length) tools.append(notificationBadge(receipts));
@@ -819,7 +835,7 @@ export function taskDetails(ctx, task) {
     list.append(entry);
   }
   body.append(list);
-  if(ctx.current)body.append(exportPanel(ctx,task));
+  if(ctx.current&&permitted(ctx.member,'pdf'))body.append(exportPanel(ctx,task));
   return body;
 }
 

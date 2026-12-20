@@ -47,7 +47,7 @@ export function showRoleTable(){
   }
   filter.onchange=search.oninput=render;
   scroll.append(grid);
-  body.append(el('p','新版权限设计对照表。可授权项需在新版 GAS 和成员管理上线后配置。此表不代表当前账号已获授权。','muted'),controls,summary,scroll);
+  body.append(el('p','可授权项默认关闭。请在成员列表点击「编辑权限」查看该账号的实际授权。','muted'),controls,summary,scroll);
   render();
   const modal=dialog('角色权限表',body);
   modal.style.setProperty('--sheet-width','68rem');

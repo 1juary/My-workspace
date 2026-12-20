@@ -72,7 +72,7 @@ export function projectView(snapshot,records){
 export function mergeDelta(snapshot,record,result){
   const d=result?.delta;
   if(!snapshot||!d||result.deduplicated||result.pendingProgress||d.version!== (record.requestId||record.id)||!d.rows?.length)return null;
-  const data={...snapshot.data},taskRevisions={...snapshot.taskRevisions};
+  const data={...snapshot.data},taskRevisions={...snapshot.taskRevisions},updateRevisions={...snapshot.updateRevisions};
   for(const {table,row,revision} of d.rows){
     if(!['Task_Master','Update_Log'].includes(table)||!row)return null;
     const key=table==='Task_Master'?'Task_ID':'Update_ID';
@@ -83,8 +83,9 @@ export function mergeDelta(snapshot,record,result){
       if(!revision||Number(list[i]?.Record_Version||0)>Number(row.Record_Version))return null;
       taskRevisions[row.Task_ID]=revision;
     }
+    if(key==='Update_ID'&&revision)updateRevisions[row.Update_ID]=revision;
     if(i<0)list.push(row);else list[i]=row;
   }
-  return {...snapshot,data,taskRevisions};
+  return {...snapshot,data,taskRevisions,...(snapshot.updateRevisions?{updateRevisions}:{})};
 }
 

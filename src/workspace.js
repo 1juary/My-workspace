@@ -1,3 +1,4 @@
+import {permitted} from './access.js';
 import {drawerLayout} from './drawerEdit.js';
 import {hasShipping} from './items.js';
 import {compactUpdate,compactHistory} from './compact.js';
@@ -121,10 +122,10 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     }
     let form;
     if(section==='image')form=imageEditor('Update',original,payload=>save('editImage',payload),current().fetchDrawerImage);
-    else if(section==='attach')form=attachForm('Update',id,save);
+    else if(section==='attach')form=attachForm('Update',id,save,current());
     else if(section==='resource')form=resourceEditor(current(),resource,payload=>save('saveResource',payload));
     else {
-      form=updateEditor(original,save,snapshot.activity);
+      form=updateEditor(original,save,snapshot.activity,current().member);
       compactHistory(form);
     }
     form.classList.add('update-editor');
@@ -212,7 +213,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   }
   function openAttach(kind, id) {
     let shell;
-    const form = attachForm(kind, id, async (action, payload) => { await submit(action, payload); shell.close(); });
+    const form = attachForm(kind, id, async (action, payload) => { await submit(action, payload); shell.close(); },current());
     shell = dialog('挂接报告与目录', form);
   }
   function openResource(row) {
@@ -318,7 +319,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       }
       checks.includeMaterials.wrapper.hidden=!refs.some(s=>/〔ITM-/.test(s));
       checks.includeContacts.wrapper.hidden=!refs.some(s=>/〔CNT-/.test(s));
-      checks.includeShipping.wrapper.hidden=!enabled||!hasShipping(update);
+      checks.includeShipping.wrapper.hidden=!permitted(ctx.member,"shipping")||!enabled||!hasShipping(update);
       if(checks.includeShipping.wrapper.hidden)checks.includeShipping.input.checked=false;
       sensitive.hidden=Array.from(sensitive.children).every(w=>w.hidden);
       const scope=scopeValues();
@@ -502,7 +503,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   async function archiveResource(row) {
     if(row?._sync)return notify('请等资源同步后再归档');
     if (source?.config?.profile) return notify('请联系管理员归档资源');
-    if (!window.confirm('从资源目录及所有关联视图移除「' + row.Resource_Name + '」？')) return;
+    const refs=['Project','Task','Update'].reduce((n,k)=>n+snapshot.data[k+'_Resource_Relation'].filter(r=>r.Resource_ID===row.Resource_ID).length,0);
+    if (!window.confirm('归档「'+row.Resource_Name+'」将影响 '+refs+' 处关联。可在回收站恢复，源文件不会被删除。确认归档？')) return;
     try {
       await submit('archiveRecord', { table: 'Resource_Master', recordId: row.Resource_ID,
         expectedVersion: Number(row.Record_Version || 0) });

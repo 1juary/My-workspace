@@ -1,3 +1,4 @@
+import {permitted} from './access.js';
 import {scheduleReason} from './schedule.js';
 import { explainSave, personalNote, progressGuide, similarHint } from './guide.js';
 import { picker, reminderData } from './activity.js';
@@ -68,17 +69,26 @@ function submitForm(form, caption, submit) {
   });
 }
 
-export function attachForm(kind, id, submit) {
+export function attachForm(kind, id, submit, ctx) {
   const form = el('form');
   const fields = resourceFields(kind, true);
-  form.append(fields.group);
+  const owner=ctx?.snapshot.data[kind==='Update'?'Update_Log':kind+'_Master']?.find(x=>x[kind+'_ID']===id);
+  const choices=(ctx?.model.resources||[]).filter(r=>!r.Is_Resource_Companion&&(r.Scope==='Global'||r.Owner_Project_ID===owner?.Project_ID));
+  const existing=field('从资源库选择','existing',{choices:[['','手动填写链接'],...choices.map(r=>[r.Resource_ID,r.Resource_Name+' · '+r.Resource_Type])]});
+  form.append(existing.wrapper,fields.group);
+  existing.input.onchange=()=>{
+    for(const control of fields.group.querySelectorAll('input,select')){
+      if(control.name==='Relation_Type')continue;
+      control.disabled=!!existing.input.value;control.closest('label').hidden=control.disabled;
+    }
+  };
   submitForm(form, '保存资源', data => submit('attachResource', {
-    ownerType: kind, ownerId: id, resource: fields.read(data)
+    ownerType: kind, ownerId: id, resource: data.get("existing")?{Resource_ID:data.get("existing"),Relation_Type:data.get("Relation_Type")}:fields.read(data)
   }));
   return form;
 }
 
-export function updateEditor(update, submit, activity) {
+export function updateEditor(update, submit, activity, member) {
   const form = el('form', '', 'update-editor');
   const controls = [
     field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
@@ -96,6 +106,7 @@ export function updateEditor(update, submit, activity) {
   function read(data, name) {
     return name === 'Boss_Attention' ? data.has(name) : String(data.get(name) ?? '').trim();
   }
+  if(!permitted(member,'boss')){controls.at(-1).wrapper.hidden=true;controls.at(-1).input.disabled=true;}
   const initial = new FormData(form);
   submitForm(form, '保存修改', async data => {
     const changes = {};
@@ -279,6 +290,10 @@ export function captureForm(ctx, kind, options = {}) {
   const extras = el('details', '', 'optional-fields');
   extras.append(el('summary', '附加报告和目录链接（可选）'), resources.group);
   form.append(extras);
+  if(!permitted(ctx.member,'boss')&&form.elements.Boss_Attention){
+    form.elements.Boss_Attention.disabled=true;
+    form.elements.Boss_Attention.closest('label').hidden=true;
+  }
   const trackDates=editing && task?.Due_Date && snapshot.activity?.guide?.plans;
   if(trackDates)scheduleReason(form,task);
   const initialValues = editing ? new FormData(form) : null;
@@ -403,6 +418,9 @@ export function resourceEditor(ctx, row, save) {
   }
   for (const control of [...controls.slice(0, 3), icon]) control.input.addEventListener('input', refreshIcon);
   refreshIcon();
+  if(ctx.member?.project&&ctx.member.project!=='*'){
+    controls[6].input.replaceChildren(new Option(controls[6].input.selectedOptions[0].textContent,row.Owner_Project_ID));
+  }
   const grid = el('div','','resource-editor form-grid');
   grid.append(controls[0].wrapper,controls[1].wrapper,controls[2].wrapper,controls[3].wrapper,
     controls[4].wrapper,controls[6].wrapper,icon.wrapper,preview,controls[5].wrapper);
@@ -417,6 +435,10 @@ export function resourceEditor(ctx, row, save) {
     }
     payload.Scope = payload.Owner_Project_ID ? 'Project' : 'Global';
     if (row) Object.assign(payload, { Resource_ID: row.Resource_ID, expectedVersion: Number(row.Record_Version || 0) });
+    if(row){
+      const count=['Project','Task','Update'].reduce((n,k)=>n+ctx.snapshot.data[k+'_Resource_Relation'].filter(r=>r.Resource_ID===row.Resource_ID).length,0);
+      if(count>1&&!confirm('修改会同时影响 '+count+' 处关联，确认保存？'))return;
+    }
     return save(payload);
   });
   return form;

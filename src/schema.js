@@ -13,7 +13,7 @@ export function validateBootstrap(result) {
       !TABLE_NAMES.every(name => Array.isArray(result.data?.[name]))) {
     throw new Error('服务端未返回完整的 Schema V1.2 数据');
   }
-  return { ...(result.activity ? {activity:result.activity} : {}), data: result.data, taskRevisions: result.taskRevisions,
+  return { ...(result.activity ? {activity:result.activity} : {}), data: result.data, ...(result.updateRevisions?{updateRevisions:result.updateRevisions}:{}), taskRevisions: result.taskRevisions,
     ...(result.teamEnabled ? {teamEnabled:true} : {}),
     ...(result.workbenchStorage ? { workbenchStorage: true } : {}),
     ...(result.taskBossAttention === true ? { taskBossAttention: true } : {}),

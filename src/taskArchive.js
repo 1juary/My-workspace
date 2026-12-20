@@ -1,3 +1,4 @@
+import {permitted} from './access.js';
 import {hasShipping,shippingCards,contactText} from './items.js';
 import {pmBlocks,summaryOf,widths} from './gridCodec.js';
 import {archivePdf} from './archivePdf.js';
@@ -411,7 +412,7 @@ export function exportPanel(ctx,task){
   status.textContent=idle;
   status.setAttribute('role','status');
   const include=el('input');include.type='checkbox';
-  if(!ctx.readOnly&&items.some(hasShipping)){
+  if(!ctx.readOnly&&permitted(ctx.member,'shipping')&&items.some(hasShipping)){
     const option=el('label','','shipping-export');option.append(include,'含完整收货电话和地址');panel.append(option);
   }
   const run=button('导出 PDF',async()=>{
