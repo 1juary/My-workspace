@@ -225,7 +225,9 @@ export function renderRecords(ctx) {
     count.textContent = rows.length + ' 条任务';
     quickViews(count,ctx,state,draw);
     const pickedCount = model.tasks.filter(t => meetingIds().has(t.Task_ID)).length;
-    count.append(button(pickedCount ? `周会投屏 (${pickedCount})` : '周会投屏', () => openMeetingModal(ctx, () => draw(true)), 'pm-filter' + (pickedCount ? ' meeting-launch' : '')));
+    const launchBtn = button(pickedCount ? `周会投屏 (${pickedCount})` : '周会投屏', () => openMeetingModal(ctx, () => draw(true)), 'pm-filter meeting-launch-btn' + (pickedCount ? ' meeting-launch' : ''));
+    launchBtn.dataset.taskIds = model.tasks.map(t => t.Task_ID).join(',');
+    count.append(launchBtn);
     if(projectMatches)count.append(button('项目级动态 '+(projectMatches.childElementCount-1),()=>projectMatches.scrollIntoView({block:'center'}),'pm-filter'));
     if(ctx.snapshot?.activity) for(const [id,label,set] of [['all','未读',unread],['urgent','提醒我的',priority]]) {
       const toggle=button(label+' '+model.tasks.filter(t=>set.has(t.Task_ID)).length,()=>{

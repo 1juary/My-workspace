@@ -22,7 +22,28 @@ function loadState() {
 
 function saveState(state) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* Ignore storage quota errors. */ }
+  window.dispatchEvent(new Event('pm-meeting-change'));
 }
+
+function syncMeetingButtons() {
+  const ids = meetingIds();
+  for (const btn of document.querySelectorAll('button.record-meeting-toggle[data-meeting-task]')) {
+    const picked = ids.has(btn.dataset.meetingTask);
+    btn.textContent = picked ? '✓ 周会' : '+ 周会';
+    btn.classList.toggle('is-picked', picked);
+    btn.title = picked ? '移出本周周会清单' : '加入本周周会清单';
+    btn.setAttribute('aria-pressed', String(picked));
+  }
+  const launch = document.querySelector('button.meeting-launch-btn');
+  if (launch) {
+    const validIds = launch.dataset.taskIds ? new Set(launch.dataset.taskIds.split(',').filter(Boolean)) : null;
+    const count = validIds ? [...ids].filter(id => validIds.has(id)).length : ids.size;
+    launch.textContent = count ? `周会投屏 (${count})` : '周会投屏';
+    launch.classList.toggle('meeting-launch', count > 0);
+  }
+}
+
+window.addEventListener('pm-meeting-change', syncMeetingButtons);
 
 export function meetingIds() {
   return new Set(loadState().ids);
@@ -67,16 +88,13 @@ export function clearMeetingTasks() {
 }
 
 export function meetingToggleButton(taskId, onChange) {
-  let picked = meetingIds().has(taskId);
+  const picked = meetingIds().has(taskId);
   const btn = button(picked ? '✓ 周会' : '+ 周会', event => {
     event.stopPropagation();
-    picked = toggleMeetingTask(taskId);
-    btn.textContent = picked ? '✓ 周会' : '+ 周会';
-    btn.classList.toggle('is-picked', picked);
-    btn.title = picked ? '移出本周周会清单' : '加入本周周会清单';
-    btn.setAttribute('aria-pressed', String(picked));
+    toggleMeetingTask(taskId);
     onChange?.();
   }, 'record-meeting-toggle' + (picked ? ' is-picked' : ''));
+  btn.dataset.meetingTask = taskId;
   btn.title = picked ? '移出本周周会清单' : '加入本周周会清单';
   btn.setAttribute('aria-pressed', String(picked));
   return btn;
