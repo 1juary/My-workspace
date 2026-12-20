@@ -3,6 +3,7 @@ import {exportPanel} from '../taskArchive.js';
 import {scheduleHistory} from '../schedule.js';
 import {projectHits,taskIndex,matches,hitList,inView,quickViews,taskGuide,pinButton} from '../guide.js';
 import { withFace, markers, addInvite } from '../activity.js';
+import { meetingIds, meetingToggleButton, openMeetingModal } from '../meetingMode.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview, imageUrls } from '../attachments.js';
 import { tabs } from '../forms.js';
@@ -223,6 +224,8 @@ export function renderRecords(ctx) {
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
     quickViews(count,ctx,state,draw);
+    const pickedCount = model.tasks.filter(t => meetingIds().has(t.Task_ID)).length;
+    count.append(button(pickedCount ? `周会投屏 (${pickedCount})` : '周会投屏', () => openMeetingModal(ctx, () => draw(true)), 'pm-filter' + (pickedCount ? ' meeting-launch' : '')));
     if(projectMatches)count.append(button('项目级动态 '+(projectMatches.childElementCount-1),()=>projectMatches.scrollIntoView({block:'center'}),'pm-filter'));
     if(ctx.snapshot?.activity) for(const [id,label,set] of [['all','未读',unread],['urgent','提醒我的',priority]]) {
       const toggle=button(label+' '+model.tasks.filter(t=>set.has(t.Task_ID)).length,()=>{
@@ -383,7 +386,10 @@ export function renderRecords(ctx) {
     line.append(tag, summary);
     if (!ctx.readOnly) {
       const actions = el('span', '', 'record-row-end');
-      actions.append(button('+ 动态', () => ctx.openTask(task.Task_ID, true), 'record-add'));
+      actions.append(
+        meetingToggleButton(task.Task_ID, () => draw(true)),
+        button('+ 动态', () => ctx.openTask(task.Task_ID, true), 'record-add')
+      );
       line.append(actions);
     }
     return line;
@@ -656,6 +662,7 @@ export function taskDetails(ctx, task) {
   const editor = el('div', '', 'inline-update');
   actions.append(button('追加动态', () => { if (!editor.firstChild) ctx.inlineUpdate(editor, task); }, 'primary'),
     button('编辑任务', () => ctx.openCapture('Task', { task, editing: true })),
+    meetingToggleButton(task.Task_ID, () => ctx.refresh?.()),
     button('挂接报告', () => ctx.openAttach('Task', task.Task_ID)));
   const project = model.projectById.get(task.Project_ID);
   const summary = el('div', '', 'drawer-task-summary');
