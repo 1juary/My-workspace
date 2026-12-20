@@ -133,7 +133,10 @@ export function teamManager(api, config, projects) {
   create.append(el('summary','＋ 新增成员'),form);
   const heading=el('strong','正在加载成员…');
   const top=el('div','','actions');
-  top.append(heading,link);
+  top.append(heading,link,button('角色权限表',async()=>{
+    try{const {showRoleTable}=await import('./permissionTable.js');showRoleTable();}
+    catch{status.textContent='权限表加载失败，请刷新后重试。';}
+  }));
   status.setAttribute('role','status');
   let editable=false,busy=false,editing=null;
   function hideKey(){secret.value='';secret.hidden=true;}
