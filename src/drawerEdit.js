@@ -1,25 +1,24 @@
-// Separate reading and editing preferences so a wide editor never forces the reading layout.
 export function drawerLayout(shell,signal){
   const body=document.body;
   const split=shell.classList.contains('records-drawer');
-  let editing=false;
-  const key=()=>editing?'pm.drawer.edit':'pm.drawer.read';
-  const min=()=>editing?460:390;
+  // Reuse the previous editor preference for both modes.
+  const key='pm.drawer.edit';
+  const min=()=>390;
   const max=()=>Math.min(1040,Math.floor(innerWidth*.55));
   function apply(custom){
     if(!split)return;
     let width=custom;
-    if(width==null)try{width=Number(localStorage.getItem(key()));}catch{}
-    if(!width)width=editing?Math.min(960,Math.max(600,innerWidth*.42)):Math.min(680,Math.max(440,innerWidth*.30));
+    if(width==null)try{width=Number(localStorage.getItem(key));}catch{}
+    if(!width)width=Math.min(960,Math.max(600,innerWidth*.42));
     width=Math.round(Math.min(max(),Math.max(min(),width)));
     body.style.setProperty('--pm-drawer-width',width+'px');
-    body.classList.toggle('drawer-hide-latest',editing||width>innerWidth*.38);
+    body.classList.toggle('drawer-hide-latest',width>innerWidth*.38);
     grip.setAttribute('aria-valuenow',width);
     grip.setAttribute('aria-valuemin',min());grip.setAttribute('aria-valuemax',max());
     return width;
   }
   function persist(width){
-    try{localStorage.setItem(key(),String(width));}catch{}
+    try{localStorage.setItem(key,String(width));}catch{}
   }
   const grip=document.createElement('div');
   if(split){
@@ -41,7 +40,7 @@ export function drawerLayout(shell,signal){
         if(width)persist(width);
       };
     };
-    const reset=()=>{try{localStorage.removeItem(key());}catch{}apply();};
+    const reset=()=>{try{localStorage.removeItem(key);}catch{}apply();};
     grip.ondblclick=reset;
     grip.onkeydown=e=>{
       if(e.key==='Enter')reset();
@@ -51,12 +50,6 @@ export function drawerLayout(shell,signal){
     };
     window.addEventListener('resize',()=>apply(),{signal});
   }
-  function mode(on){
-    editing=on;
-    shell.classList.toggle('drawer-editing',editing);
-    body.classList.toggle('drawer-hide-latest',editing&&split);
-    apply();
-  }
-  mode(false);return mode;
+  apply();
+  return on=>shell.classList.toggle('drawer-editing',on);
 }
-

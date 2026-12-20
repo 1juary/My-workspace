@@ -474,8 +474,6 @@ progress { width: 5.5rem; accent-color: var(--green); }
 .update-entry + .update-entry { margin-top: .6rem; }
 .drop-zone { background: var(--bg-elevated); border-radius: var(--radius-sm); }
 @media (prefers-reduced-motion: no-preference) {
-  .task-drawer[open]:not(.task-switch) { animation: drawer-in 140ms ease-out; }
-  @keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 }
 
 .capture-focus { width: min(100%, 768px); margin-inline: auto; }

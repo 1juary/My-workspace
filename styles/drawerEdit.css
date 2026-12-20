@@ -26,7 +26,7 @@
 .task-drawer.drawer-editing .update-entry:not(.editing-entry):not(:hover,:focus-within){opacity:.78}
 .drawer-resize{display:none}
 @media(min-width:1180px){
-  body.records-split-open{--records-drawer-width:var(--pm-drawer-width,30vw)}
+  body.records-split-open{--records-drawer-width:var(--pm-drawer-width,clamp(600px,42vw,960px))}
   body.records-split-open .records-drawer{max-width:100%;width:var(--records-drawer-width)}
   .records-split-open .drawer-resize{display:block;position:fixed;inset:0 auto 0 calc(100vw - var(--records-drawer-width) - 6px);width:12px;touch-action:none;cursor:col-resize;z-index:9}
   .drawer-resize:is(:hover,:focus-visible)::after,.drawer-resizing .drawer-resize::after{content:'';position:absolute;top:0;bottom:0;left:5px;width:2px;background:#6085aa}
@@ -38,13 +38,9 @@
   body.records-split-open.drawer-hide-latest .records-table-view .records-table th:nth-child(7){width:10%}
   body.records-split-open.drawer-resizing{cursor:col-resize;user-select:none}
 }
-@media(prefers-reduced-motion:no-preference) and (min-width:1180px){
-  .records-split-open:not(.drawer-resizing) .records-drawer{transition:width 200ms ease-out}
-  .records-split-open:not(.drawer-resizing) .workspace{transition:padding-inline-end 200ms ease-out}
-}
 @media(max-width:600px){
   .task-updates .update-entry.editing-entry{padding:8px}
   .editing-entry .dialog-actions .save-impact{flex-basis:100%}
-  .task-drawer.drawer-editing{width:100vw}
+  .task-drawer{width:100vw}
 }
 

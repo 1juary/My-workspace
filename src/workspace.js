@@ -158,34 +158,25 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     entry.classList.add('editing-entry');
     entry.append(form);
     beginEditor(d,form,finish);
-    // Keep the clicked row anchored through the 200ms width transition.
-    // Stop compensating as soon as the reader scrolls.
+    // Anchor the edited row once after replacing its content.
     const shell=d.shell;
     const heading=shell.querySelector('.dialog-heading').getBoundingClientRect().bottom;
     const target=offset<heading-32 ? heading+8 : offset;
     const previousPadding=d.body.style.paddingBlock;
     const style=getComputedStyle(d.body);
     let start=parseFloat(style.paddingTop),end=parseFloat(style.paddingBottom);
-    let last=shell.scrollTop;
-    const until=performance.now()+280;
-    function pin(){
-      if(!form.isConnected||!shell.open||Math.abs(shell.scrollTop-last)>1)return;
-      const delta=entry.getBoundingClientRect().top-target;
-      if(Math.abs(delta)>.5){
-        // At either scroll limit, reserve only the missing space for this edit.
-        const desired=shell.scrollTop+delta;
-        const extra=desired-(shell.scrollHeight-shell.clientHeight);
-        if(desired<0||extra>0){
-          start+=Math.max(0,-desired);
-          end+=Math.max(0,extra);
-          d.body.style.paddingBlock=start+'px '+end+'px';
-        }
-        shell.scrollTop=desired;
+    const delta=entry.getBoundingClientRect().top-target;
+    if(Math.abs(delta)>.5){
+      // At either scroll limit, reserve only the missing space for this edit.
+      const desired=shell.scrollTop+delta;
+      const extra=desired-(shell.scrollHeight-shell.clientHeight);
+      if(desired<0||extra>0){
+        start+=Math.max(0,-desired);
+        end+=Math.max(0,extra);
+        d.body.style.paddingBlock=start+'px '+end+'px';
       }
-      last=shell.scrollTop;
-      if(performance.now()<until)requestAnimationFrame(pin);
+      shell.scrollTop=desired;
     }
-    pin();
     form.querySelector('[name=Fact],input[name=Resource_Name],textarea[name=Image_Description]')?.focus({preventScroll:true});
   }
 
