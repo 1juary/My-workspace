@@ -26,6 +26,8 @@
 }
 
 dialog.meeting-dialog {
+  position: fixed;
+  inset: 0;
   width: 100vw;
   height: 100vh;
   max-width: 100vw;
@@ -33,6 +35,9 @@ dialog.meeting-dialog {
   margin: 0;
   padding: 0;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
   background: var(--bg-paper, #F7F5F1);
   color: var(--ink-primary, #272622);
 }
@@ -223,20 +228,22 @@ dialog.meeting-dialog::backdrop {
 
 .meeting-stage {
   overflow-y: auto;
-  padding: 28px 40px 48px;
+  padding: 28px 36px 48px;
 }
 .meeting-stage-inner {
-  max-width: 920px;
+  width: 100%;
+  max-width: 1180px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 .meeting-card {
+  width: 100%;
   background: #FFFFFF;
   border: 1px solid rgba(39, 38, 34, 0.12);
   border-radius: 14px;
-  padding: 22px 26px;
+  padding: 24px 28px;
 }
 .meeting-kicker {
   display: flex;
@@ -389,10 +396,11 @@ dialog.meeting-dialog::backdrop {
   text-decoration: none;
 }
 .meeting-history {
-  background: rgba(255, 255, 255, 0.72);
+  width: 100%;
+  background: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(39, 38, 34, 0.12);
-  border-radius: 12px;
-  padding: 14px 20px;
+  border-radius: 14px;
+  padding: 16px 24px;
 }
 .meeting-history summary {
   cursor: pointer;

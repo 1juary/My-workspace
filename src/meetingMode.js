@@ -473,9 +473,40 @@ export function openMeetingModal(ctx, onClose) {
       for (const item of history) {
         const row = el('div', '', 'meeting-history-item');
         row.append(
-          el('div', [item.Update_Date, item.Update_Type, item.Publish_Status === 'Published' ? '已发布' : '团队内部草稿'].filter(Boolean).join(' · '), 'meeting-history-meta mono'),
-          el('div', item.Fact || '', 'meeting-history-fact')
+          el('div', [item.Update_Date, item.Update_Type, item.Publish_Status === 'Published' ? '已发布' : '团队内部草稿'].filter(Boolean).join(' · '), 'meeting-history-meta mono')
         );
+        const addHistProse = (label, text, kind = '') => {
+          if (!text) return;
+          const block = el('div', '', 'meeting-prose-block');
+          block.append(el('div', label, 'meeting-prose-label ' + kind), el('p', text, 'meeting-history-fact'));
+          row.append(block);
+        };
+        addHistProse('客观事实 · FACT', item.Fact);
+        addHistProse('影响评估 · IMPACT', item.Impact, 'impact');
+        addHistProse('下一步行动 · NEXT STEP', item.Next_Step, 'next');
+        if (item.Image_URL) {
+          const media = el('div', '', 'meeting-media');
+          for (const url of imageUrls(item.Image_URL)) {
+            media.append(imagePreview(url, item.Image_Description || '历史动态图片', {
+              drawer: true,
+              fetchDrive: ctx.fetchDrawerImage && (() => ctx.fetchDrawerImage('Update', item.Update_ID, url))
+            }));
+          }
+          row.append(media);
+        }
+        const itemLinks = liveModel().related ? liveModel().related('Update', item.Update_ID) : [];
+        if (itemLinks.length) {
+          const resWrap = el('div', '', 'meeting-resources');
+          for (const res of itemLinks) {
+            if (!res.Link) continue;
+            const a = el('a', '📎 ' + (res.Resource_Name || res.Link), 'meeting-res-chip');
+            a.href = res.Link;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            resWrap.append(a);
+          }
+          if (resWrap.childElementCount) row.append(resWrap);
+        }
         histBox.append(row);
       }
     } else {
