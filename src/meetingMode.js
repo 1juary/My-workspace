@@ -22,7 +22,7 @@ function loadState() {
 
 function saveState(state) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* Ignore storage quota errors. */ }
-  window.dispatchEvent(new Event('pm-meeting-change'));
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('pm-meeting-change'));
 }
 
 function syncMeetingButtons() {
@@ -43,7 +43,7 @@ function syncMeetingButtons() {
   }
 }
 
-window.addEventListener('pm-meeting-change', syncMeetingButtons);
+if (typeof window !== 'undefined') window.addEventListener('pm-meeting-change', syncMeetingButtons);
 
 export function meetingIds() {
   return new Set(loadState().ids);

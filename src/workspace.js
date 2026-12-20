@@ -794,9 +794,15 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   }
   function render(force = false) {
     const active = route();
-    if (active !== 'records' && drawer?.shell.open && !drawer.dirty &&
-        drawer.shell.classList.contains('records-drawer')) drawer.shell.close();
-    if (active !== 'records' && state.records) state.records.query = '';
+    if (drawer?.shell.open && drawer.shell.classList.contains('records-drawer')) {
+      const showSplit = active === 'records';
+      if (drawer.shell.hidden === showSplit) {
+        drawer.shell.hidden = !showSplit;
+        document.body.classList.toggle('records-split-open', showSplit);
+        if (showSplit) window.dispatchEvent(new Event('resize'));
+        else document.body.classList.remove('drawer-hide-latest');
+      }
+    }
     const isPage = Object.hasOwn(pages, active);
     document.getElementById('route-title').textContent = pages[active]?.[0] || '工作台概览';
     host.closest('main').classList.toggle('records-main', isPage && active !== 'capture');
