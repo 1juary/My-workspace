@@ -694,6 +694,22 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
   }
   try{
     const result=await current.api.call(action,payload,id);
+    if(action==='sendReminder'){
+      if(current!==session)return;
+      const snap=current.snapshot,entry=result.sentReminder;
+      if(entry?.id===id&&result.version===id&&result.before&&result.before===snap?.syncVersion&&
+         current.live&&!current.refreshing&&!current.reconciling&&snap.activity?.sent){
+        current.snapshot={...snap,syncVersion:id,activity:{...snap.activity,
+          sent:[entry,...snap.activity.sent.filter(e=>e.id!==id)]}};
+        current.seenVersion=id;
+        void cacheConfirmed(current,current.snapshot);
+        render();
+      }else{
+        // A committed reminder must not wait for a full read or be retried if that read fails.
+        void Promise.resolve(current.refreshing).then(()=>refresh(current));
+      }
+      return;
+    }
     await current.refreshing;
     if(current!==session)return;
     const snap=current.snapshot;

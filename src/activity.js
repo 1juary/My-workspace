@@ -60,10 +60,23 @@ export function picker(form, activity, project, task) {
 
 export function addInvite(parent,ctx,task,update) {
   if(ctx.readOnly || !ctx.activityCall || !ctx.snapshot?.activity?.people.length) return;
+  const jobs=ctx.reminderJobs||new Map();
+  const key=JSON.stringify([task.Task_ID,update?.Update_ID||'']);
   let panel;
+  function watch(job){
+    const paint=()=>{
+      if(jobs.has(key)&&jobs.get(key)!==job)return;
+      invite.disabled=!!job.pending;
+      invite.lastChild.textContent=job.pending?'发送中…':job.error?'提醒重试':'提醒';
+      invite.setAttribute('aria-busy',String(!!job.pending));
+      invite.setAttribute('aria-label',job.pending?'正在发送提醒':job.error?'提醒未确认，点击重试':invite.title);
+    };
+    paint();
+    if(job.pending)job.pending.then(paint);
+  }
   function toggle(open) {
     if (!panel) {
-      panel=remind(ctx,task,update,()=>toggle(false));
+      panel=remind(ctx,task,update,()=>toggle(false),jobs,key,watch);
       panel.id='invite-'+crypto.randomUUID();
       invite.setAttribute('aria-controls',panel.id);
       (update ? parent.closest('.update-entry-header') : parent).after(panel);
@@ -85,9 +98,10 @@ export function addInvite(parent,ctx,task,update) {
   svg.append(path);
   invite.prepend(svg);
   parent.append(invite);
+  if(jobs.has(key))watch(jobs.get(key));
 }
 
-function remind(ctx,task,update,close) {
+function remind(ctx,task,update,close,jobs,key,watch) {
   const panel=el('div','','pm-strip');
   const clip=el('div');
   panel.append(clip);
@@ -105,28 +119,44 @@ function remind(ctx,task,update,close) {
   options.replaceWith(people);
   const error=el('p','','error');
   error.setAttribute('role','alert');
-  let requestId=crypto.randomUUID();
-  const send = button('发送提醒',async()=>{
-    const data=new FormData(form);
-    const remindIds=data.getAll('remindIds');
-    if (send.disabled || !remindIds.length) return;
+  const previous=jobs.get(key);
+  if(previous?.error){
+    for(const box of form.querySelectorAll('[name=remindIds]'))box.checked=previous.payload.remindIds.includes(box.value);
+    if(message){
+      message.querySelector('select').value=previous.payload.remindPurpose||'知会';
+      message.querySelector('input').value=previous.payload.remindNote||'';
+      message.hidden=!form.querySelector(':checked');
+    }
+    error.textContent=previous.error;
+  }
+  const send=button('发送提醒',()=>{
+    if(send.disabled||jobs.get(key)?.pending)return;
+    const payload={Task_ID:task.Task_ID,...(update?{Update_ID:update.Update_ID}:{}),...reminderData(new FormData(form))};
+    if(!payload.remindIds?.length)return;
+    const prior=jobs.get(key);
+    const id=prior&&JSON.stringify(prior.payload)===JSON.stringify(payload)?prior.id:crypto.randomUUID();
+    const job={id,payload};
+    jobs.set(key,job);
     send.disabled=true;
-    const inputs=form.querySelectorAll("input,select");
-    inputs.forEach(input=>input.disabled=true);
-    try {
-      await ctx.activityCall('sendReminder',{Task_ID:task.Task_ID,...(update ? {Update_ID:update.Update_ID} : {}),...reminderData(data)},requestId);
+    error.textContent='';
+    close();
+    job.pending=Promise.resolve().then(()=>ctx.activityCall('sendReminder',payload,id)).then(()=>{
+      job.pending=null;
+      jobs.delete(key);
       form.reset();
-      requestId=crypto.randomUUID();
-      inputs.forEach(input=>input.disabled=false);
-      error.textContent='';
-      close();
-      ctx.notify('已提醒 '+remindIds.length+' 位同事');
-    } catch(e) { error.textContent=e.message;inputs.forEach(input=>input.disabled=false);send.disabled=false; }
+      if(!ctx.current||ctx.current().reminderJobs===jobs)ctx.notify('已提醒 '+payload.remindIds.length+' 位同事');
+    },e=>{
+      job.pending=null;
+      job.error=e.message||'未收到发送回执';
+      error.textContent=job.error;
+      send.disabled=false;
+      if(!ctx.current||ctx.current().reminderJobs===jobs)ctx.notify('「'+task.Task_Name+'」提醒未确认，请点“提醒重试”核对');
+    });
+    watch(job);
   });
   send.classList.add('primary');
-  send.disabled=true;
-  form.addEventListener('change',()=>{requestId=crypto.randomUUID();send.disabled=!form.querySelector(':checked');});
-  form.addEventListener('input',()=>{requestId=crypto.randomUUID();});
+  send.disabled=!form.querySelector(':checked');
+  form.addEventListener('change',()=>{send.disabled=!form.querySelector(':checked');});
   form.append(send,error);
   if(message)form.append(message);
   clip.append(form);

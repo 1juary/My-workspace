@@ -81,7 +81,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { draftScope:source?.key || mode, activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+    return { draftScope:source?.key || mode, reminderJobs:source&&(source.reminderJobs??=new Map()), activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       syncPending:id=>source?.saving||source?.reconciling||(!id?source?.records?.length||source?.guideEdits?.length:
         dataModel(snapshot.data).allTasks.get(id)?._sync),
