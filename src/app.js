@@ -764,6 +764,6 @@ async function pollVersion(){
   finally { checking = false; }
 }
 window.setInterval(pollVersion,15000+Math.floor(Math.random()*3000));
-installItems(()=>session,id=>workspace.openTask(id));
+installItems(()=>session,(id,update)=>workspace.openReference(id,update));
 void activate(memberConfig || (standalonePreview ? null : loadConfig()));
 

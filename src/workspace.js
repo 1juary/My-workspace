@@ -941,6 +941,18 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   document.getElementById('commands').addEventListener('click', openCommands);
   return {
     openTask,
+    openReference(id,update){
+      const ctx=taskContext(id),task=ctx.model.allTasks.get(id);
+      if(!task)return notify('引用不可用');
+      const body=taskDetails({...ctx,readOnly:true},task);
+      const shell=dialog(task.Task_Name,body,'task-drawer');
+      shell.querySelector('.dialog-heading button').textContent='← 返回';
+      if(update){
+        const entry=[...body.querySelectorAll('[data-update-id]')].find(n=>n.dataset.updateId===update);
+        if(entry)entry.style.outline='2px solid #d5a532';
+        locate(body,{update},'');
+      }
+    },
     refreshAttention() {
       if (!drawer?.shell.open || source.reconciling) return;
       for (const star of drawer.body.querySelectorAll('.attention-star')) star.refreshAttention();

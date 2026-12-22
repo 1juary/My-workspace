@@ -1,5 +1,5 @@
 import {permitted} from './access.js';
-import {hasShipping,shippingCards,contactText} from './items.js';
+import {hasShipping,shippingCards,referenceText,contactText} from './items.js';
 import {pmBlocks,summaryOf,widths} from './gridCodec.js';
 import {archivePdf} from './archivePdf.js';
 import {STATUS_LABEL,percent,today,yes} from './model.js';
@@ -97,7 +97,7 @@ export async function buildTaskPdf(ctx,task,progress=()=>{}){
         w+=cw;
       }
     }
-    const s=contactText(value,ctx.shippingCards).replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
+    const s=contactText(referenceText(value,ctx.snapshot?.data),ctx.shippingCards).replace(/\r\n?/g,'\n').replace(/\t/g,'    ');
     let pos=0;
     for(const m of s.matchAll(/〔(ITM-\d+)｜([^〔〕\r\n]+)〕|https?:\/\/[^\s<>"，。；、！？【】（）〔〕]+/gi)){
       const raw=m[0].replace(/[.,;:!?)\]]+$/,'');

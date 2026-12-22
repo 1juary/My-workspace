@@ -275,10 +275,65 @@ function details(el,id,name,guess){
   anchor(el,menu);
 }
 
+let openReference;
+const refPattern=/〔(TASK|UPDATE):([a-zA-Z0-9_.-]+)〕/g;
+export function referenceTrigger(prefix){
+  return prefix.match(/(\[{2,3}|【{2,3})([^\[\]【】〔〕\n，。；]{0,65})$/);
+}
+export function referenceRows(data={},kind,query='',id=''){
+  const projects=new Map((data.Project_Master||[]).filter(r=>!isArchived(r)).map(r=>[r.Project_ID,r]));
+  const tasks=new Map((data.Task_Master||[]).filter(r=>!isArchived(r)&&projects.has(r.Project_ID)).map(r=>[r.Task_ID,r]));
+  const target=id&&kind==='UPDATE'?data.Update_Log?.find(u=>u.Update_ID===id):null;
+  const updates=(data.Update_Log||[]).filter(u=>(!id||u.Task_ID===(target?.Task_ID||id))&&u.Publish_Status==='Published'&&tasks.has(u.Task_ID)&&
+    tasks.get(u.Task_ID).Project_ID===u.Project_ID).sort((a,b)=>String(b.Update_Date).localeCompare(String(a.Update_Date))||
+    String(b.Created_At).localeCompare(String(a.Created_At)));
+  const latest=new Map();
+  for(const u of updates)if(!latest.has(u.Task_ID))latest.set(u.Task_ID,u);
+  const dynamic=kind==='UPDATE', result=[];
+  const words=query.trim().split(/\s+/).map(norm);
+  for(const row of dynamic?updates:id?[tasks.get(id)].filter(Boolean):tasks.values()){
+    const key=dynamic?row.Update_ID:row.Task_ID;
+    if(!key||!/^[\w.-]+$/.test(key)||(id&&id!==key))continue;
+    const task=tasks.get(row.Task_ID),p=projects.get(task.Project_ID),u=dynamic?row:latest.get(task.Task_ID);
+    const project=p.Project_Code||p.Project_Name||task.Project_ID;
+    const date=String(u?.Update_Date||'').slice(0,10);
+    const title=String(task.Task_Name||task.Task_ID).replace(pattern,'$2');
+    const info=[task.DRI,task.Status,date].filter(Boolean).join(' · ');
+    const summary=String(u?.Fact||u?.Impact||u?.Next_Step||'').replace(pattern,'$2').replace(refPattern,'[引用]').replace(/\s+/g,' ').slice(0,95);
+    if(query&&!words.every(w=>norm([project,p.Project_Name,title,info,key,dynamic?[row.Fact,row.Impact,row.Next_Step].join(' '):''].join(' ')).includes(w)))continue;
+    result.push({key,task:task.Task_ID,update:dynamic?key:'',label:project+' · '+title+(dynamic?' · '+date+' 动态':''),info,summary});
+    if(result.length===20||id)break;
+  }
+  return result;
+}
+export function referenceText(value,data){
+  return String(value??'').replace(refPattern,(_,kind,id)=>referenceRows(data,kind,'',id)[0]?.label||'【引用不可用】');
+}
+function referenceChip(kind,id,interactive){
+  const find=()=>referenceRows(getSession?.()?.snapshot?.data,kind,'',id)[0];
+  const row=find();
+  if(!row)return make('span','【引用不可用】','muted');
+  const c=make('span','↗ '+row.label,'item-ref dri-ref');
+  if(!interactive)return c;
+  c.tabIndex=0;c.setAttribute('role','link');
+  const hide=()=>{if(popup?.refOwner===c)close();};
+  c.onfocus=c.onmouseenter=()=>{
+    const r=find();if(!r||input)return;
+    close();
+    const menu=make('div','','item-menu');menu.refOwner=c;
+    menu.style.pointerEvents='none';
+    menu.append(make('strong',r.label),make('small',r.info),make('p',r.summary));
+    anchor(c,menu);
+  };
+  c.onblur=c.onmouseleave=hide;
+  c.onclick=e=>{e.stopPropagation();hide();const r=find();if(r)openReference?.(r.task,r.update);};
+  c.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();c.click();}};
+  return c;
+}
 export function paintItems(node,s){
   if(typeof s!=='string'||!['P','SPAN','DIV','H1','H2','H3','STRONG','BUTTON','LI','TD','TH','SMALL'].includes(node.tagName))return;
   const canGuess=node.tagName==='P'&&legacy.size&&s.length<20000;
-  if(!s.includes('〔ITM-')&&!s.includes('〔CNT-')&&!canGuess&&!s.includes('@'))return;
+  if(!s.includes('〔ITM-')&&!s.includes('〔CNT-')&&!s.includes('〔TASK:')&&!s.includes('〔UPDATE:')&&!canGuess&&!s.includes('@'))return;
   const frag=document.createDocumentFragment();
   function chip(id,name,guess=false){
     const r=items.find(x=>x.Item_ID===id);
@@ -292,6 +347,15 @@ export function paintItems(node,s){
     frag.append(c);
   }
   function plain(t){
+    let start=0;
+    for(const m of t.matchAll(refPattern)){
+      contactsText(t.slice(start,m.index));
+      frag.append(referenceChip(m[1],m[2],node.tagName!=='BUTTON'));
+      start=m.index+m[0].length;
+    }
+    contactsText(t.slice(start));
+  }
+  function contactsText(t){
     let offset=0;
     for(const m of t.matchAll(contactPattern)){
       legacyText(t.slice(offset,m.index));
@@ -357,17 +421,32 @@ function show(el,selected){
   close();
   const end=el.selectionStart;
   const dri=driTrigger(el.value.slice(0,end));
-  const match=dri||el.value.slice(0,end).match(/([#＃]{1,2})([^#＃\n〔〕，。；]{0,65})$/);
+  const ref=el.matches('textarea[data-material],textarea[name=Fact],textarea[name=Impact],textarea[name=Next_Step]')&&referenceTrigger(el.value.slice(0,end));
+  const match=ref||dri||el.value.slice(0,end).match(/([#＃]{1,2})([^#＃\n〔〕，。；]{0,65})$/);
   if(!match||end!==el.selectionEnd||/https?:\/\/\S*$/i.test(el.value.slice(0,end)))return;
   const s=getSession();
-  if(!s||(!dri&&!s.config))return;
-  if(!dri)syncItems(s);
+  if(!s||(!ref&&!dri&&!s.config))return;
+  if(!dri&&!ref)syncItems(s);
   input=el;
   const pid=el.form?.elements.Project_ID?.value;
   const menu=make('div','','item-menu');
   menu.dataset.lookup=el.value.slice(0,end);
   menu.onmousedown=e=>e.preventDefault();
   const status=make('small','');
+  if(ref){
+    const kind=ref[1].length===3?'UPDATE':'TASK';
+    const rows=referenceRows(s.snapshot?.data,kind,ref[2]);
+    status.textContent=(kind==='TASK'?'引用任务 · 再输入 [ 搜动态':'引用已发布动态')+(rows.length?'　↑↓ 选择　回车插入':' · 没有匹配项');
+    menu.append(status);
+    for(const r of rows){
+      const b=action('',()=>insert('〔'+kind+':'+r.key+'〕'));
+      b.className='item-option';
+      b.append(make('strong',r.label),make('small',r.info));
+      if(kind==='UPDATE')b.append(make('small',r.summary));
+      menu.append(b);options.push(b);
+    }
+    anchor(el,menu);highlight();return;
+  }
   if(dri){
     filter='dri';
     const rows=searchDris(s.snapshot?.data?.DRI_Master||[],dri[1]);
@@ -460,10 +539,11 @@ function show(el,selected){
   }
   highlight();
 }
-export function installItems(session){
+export function installItems(session,navigate){
+  openReference=navigate;
   getSession=session;
   document.addEventListener('focusin',e=>{
-    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 @ 搜索负责人，# 搜索物料，## 搜索联系人';
+    if(e.target.matches(selector)&&!e.target.placeholder)e.target.placeholder='输入 @ 搜索负责人，# 搜索物料，## 搜索联系人'+(e.target.matches('textarea[data-material],textarea[name=Fact],textarea[name=Impact],textarea[name=Next_Step]')?'，[[ 任务，[[[ 动态':'');
   });
   document.addEventListener('input',e=>{if(!e.isComposing)show(e.target);});
   document.addEventListener('compositionend',e=>show(e.target));
