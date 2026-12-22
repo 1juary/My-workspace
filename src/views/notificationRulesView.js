@@ -118,7 +118,7 @@ export function renderNotificationRules(ctx) {
         feedback('主送和抄送合计最多 50 人。', 'error');
         return;
       }
-      const payload = { projectId, taskId, active: enabled, notes: notes.input.value };
+      const payload = { projectId, taskId, expectedRevision:own?.revision||'', active: enabled, notes: notes.input.value };
       if (enabled) Object.assign(payload, { toIds: roster.ids('to'), ccIds: roster.ids('cc') });
       const key = JSON.stringify(payload);
       if (pending?.key !== key) pending = { key, id: crypto.randomUUID() };

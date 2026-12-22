@@ -500,7 +500,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   async function removeLink(row) {
     if(row?._sync)return notify('请等资源同步后再删除关联');
     if (!window.confirm('移除此处关联「' + row.Resource_Name + '」？')) return;
-    try { await submit('removeResourceLink', { ownerType: row.ownerType, relationId: row.relationId }); }
+    try { await submit('removeResourceLink', { ownerType: row.ownerType, relationId: row.relationId,
+      baseLink:snapshot.data[row.ownerType+'_Resource_Relation'].find(r=>r.Relation_ID===row.relationId) }); }
     catch (error) { notify(error.message); }
   }
   async function archiveResource(row) {

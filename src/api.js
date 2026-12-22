@@ -9,7 +9,26 @@ export class ApiError extends Error {
 }
 
 export function createApi(config, fetcher = globalThis.fetch) {
-  async function call(action, payload = {}, requestId) {
+  // Only share work while a matching request is in flight on this connection.
+  const reads=new Map(),writes=new Map();
+  const queries=new Set(['getBootstrapData','getDrawerImage','teamList','teamVersion','adminOverview',
+    'listNotificationRules','resolveNotificationRule','contactDetail','itemCatalog','contactCatalog']);
+  async function call(action,payload={},requestId){
+    const read=queries.has(action);
+    if(!read)reads.clear();
+    if(!read&&!requestId)return send(action,payload,requestId);
+    const map=read?reads:writes;
+    const key=JSON.stringify([action,requestId,payload,config.profile?.revision]);
+    if(map.has(key))return map.get(key);
+    const pending=send(action,payload,requestId);
+    map.set(key,pending);
+    try{return await pending;}
+    finally{
+      if(map.get(key)===pending)map.delete(key);
+      if(!read)reads.clear();
+    }
+  }
+  async function send(action, payload, requestId) {
     const { url, token, spreadsheetId, driveRootId } = config;
     const body = { action, payload, token, spreadsheetId, driveRootId };
     if(config.profile)body.memberRevision=config.profile.revision||0;

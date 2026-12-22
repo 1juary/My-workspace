@@ -353,6 +353,14 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   const output = el('div', '', 'actions');
   const actions = el('div', '', 'actions');
   let shares = [];
+  let pending;
+  async function changeShare(action,payload){
+    const key=JSON.stringify([action,payload]);
+    if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
+    const result=await ctx.resourceShare(action,payload,pending.id);
+    pending=null;
+    return result;
+  }
   let endpoint;
   const selectedShare = () => shares.find(share => share.fileId === existing.value);
   function display(share) {
@@ -377,6 +385,9 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   }
   async function refresh(fileId = '') {
     ({ shares, endpoint } = await ctx.resourceShare('listResourceShares'));
+    showShares(fileId);
+  }
+  function showShares(fileId=''){
     existing.replaceChildren(new Option('新建分享', ''), ...shares.map(share => new Option(share.title, share.fileId)));
     existing.value = shares.some(share => share.fileId === fileId) ? fileId : '';
   }
@@ -400,22 +411,25 @@ function openResourceSharing(ctx, catalog, shelf, state) {
       catalogIds: ids.filter(id => catalogIds.has(id)),
       scope, type, view, query, includeSections
     };
-    const result = await ctx.resourceShare('saveResourceShare', {
+    const result = await changeShare('saveResourceShare', {
       title: title.input.value, ids, layout, includeDetails: details.input.checked,
       includeFolders: folders.input.checked, existing: selectedShare()
     });
     endpoint = result.endpoint;
     display(result.share);
-    await refresh(result.share.fileId);
+    shares=[result.share,...shares.filter(s=>s.fileId!==result.share.fileId)];
+    showShares(result.share.fileId);
     save.textContent = '更新原链接';
     status.textContent = '分享已保存。';
   }), 'primary');
   const revoke = button('撤销此分享', () => {
     if (!window.confirm('撤销后，客户将无法再通过这个网址查看清单。确定撤销？')) return;
     void run(async () => {
-      await ctx.resourceShare('revokeResourceShare', selectedShare());
+      const target=selectedShare();
+      await changeShare('revokeResourceShare', target);
+      shares=shares.filter(s=>s.fileId!==target.fileId);
       output.replaceChildren();
-      await refresh();
+      showShares();
       save.textContent = '生成分享链接';
       status.textContent = '分享已撤销。';
     });

@@ -691,8 +691,20 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
     current.guideEdits=[...current.guideEdits,{action,payload,id,addedAt:Date.now()}];render();
   }
   try{
-    await current.api.call(action,payload,id);
+    const result=await current.api.call(action,payload,id);
     await current.refreshing;
+    if(current!==session)return;
+    const snap=current.snapshot;
+    if(action==='markActivity'&&result.before&&result.version&&result.before===snap?.syncVersion&&
+       current.live&&!current.reconciling&&snap.activity?.events&&Array.isArray(result.marked)){
+      const marked=new Set(result.marked);
+      current.snapshot={...snap,syncVersion:result.version,activity:{...snap.activity,
+        events:snap.activity.events.filter(e=>!marked.has(e.id))}};
+      current.seenVersion=result.version;
+      render();
+      await cacheConfirmed(current,current.snapshot);
+      return;
+    }
     await refresh(current);
   }finally{
     if(preview){
@@ -700,10 +712,10 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
       if(session===current)render();
     }
   }
-}, resourceShare: async (action, payload) => {
+}, resourceShare: async (action, payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请先连接 GAS');
   const endpoint = session.config.url;
-  const result = await session.api.call(action, payload);
+  const result = await session.api.call(action, payload, id);
   return { ...result, endpoint };
 }, notificationRules: async (action, payload, id) => {
   if (!session.api || !navigator.onLine) throw new Error('请联网并连接 GAS 后管理通知规则');
@@ -737,7 +749,7 @@ byId('admin-console').onclick=async()=>{
   if(memberMode||!session.live)return;
   const current=session;
   settings.close();
-  const {adminConsole}=await import('./admin.js?v=admin1');
+  const {adminConsole}=await import('./admin.js?v=atomic1');
   adminConsole(current.api,async()=>{
     if(current!==session||current.records.length||current.draining)throw Error('请等待同步完成并核对当前连接');
     await current.refreshing;

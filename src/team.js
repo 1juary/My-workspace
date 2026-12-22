@@ -174,17 +174,22 @@ export function teamManager(api, config, projects) {
     if(editing?.dirty&&!confirm('放弃当前成员尚未保存的修改？'))return false;
     editing?.remove();editing=null;return true;
   }
+  let pendingChange;
   async function change(action,payload,issue=false){
     if(busy)return;
     busy=true;hideKey();status.textContent='正在保存…';
     box.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);
     try{
-      let token;
+      const key=JSON.stringify([action,payload]);
+      if(pendingChange?.key!==key)pendingChange={key,id:crypto.randomUUID(),
+        token:issue?hex(crypto.getRandomValues(new Uint8Array(32))):null};
+      const {token,id}=pendingChange;
+      payload={...payload};
       if(issue){
-        token=hex(crypto.getRandomValues(new Uint8Array(32)));
         payload.digest=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));
       }
-      const result=await api.call(action,payload);
+      const result=await api.call(action,payload,id);
+      pendingChange=null;
       draw(result.members);
       if(action==='teamAdd'){form.reset();create.open=false;}
       if(issue){

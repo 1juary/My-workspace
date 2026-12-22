@@ -124,6 +124,7 @@ export function adminConsole(api,guard,refresh,members){
     const reason=field('操作原因','reason',{required:action!=='save',maxLength:300});
     const submit=el('button','确认'+titles[action],'primary');submit.type='submit';
     form.append(fields,reason.wrapper,error,submit);
+    let pendingWrite;
     form.onsubmit=async e=>{
       e.preventDefault();if(busy)return;
       const values=Object.fromEntries(Object.entries(controls).map(([key,c])=>[key,c.type==='checkbox'?c.checked:c.value]));
@@ -131,8 +132,11 @@ export function adminConsole(api,guard,refresh,members){
       busy=true;submit.disabled=true;
       try{
         await guard();
-        await api.call('adminWrite',{version,table:k,recordId:r?.[ids[k]],action,fields:values,reason:reason.input.value},crypto.randomUUID());
-        modal.close();await refresh();busy=false;await reload();
+        const payload={version,table:k,recordId:r?.[ids[k]],action,fields:values,reason:reason.input.value};
+        const key=JSON.stringify(payload);
+        if(pendingWrite?.key!==key)pendingWrite={key,id:crypto.randomUUID()};
+        await api.call('adminWrite',payload,pendingWrite.id);
+        modal.close();busy=false;await Promise.all([refresh(),reload()]);
       }catch(e){error.textContent=e.message;submit.disabled=false;}
       finally{busy=false;}
     };

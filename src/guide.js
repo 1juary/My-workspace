@@ -150,7 +150,7 @@ export function quickViews(count,ctx,state,draw) {
     const save=button('保存关联',async()=>{
       save.disabled=true;
       try {
-        await ctx.activityCall('setMyDri',{value:choice.input.value});
+        await ctx.activityCall('setMyDri',{value:choice.input.value,expected:guide.myDri||''});
         shell.close();
         if(choice.input.value && typeof wanted==='string')state.quick=wanted;
         if(!choice.input.value && ['mine','partner'].includes(state.quick))state.quick='';
