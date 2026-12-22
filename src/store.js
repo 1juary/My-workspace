@@ -73,10 +73,10 @@ function makeStore(db) {
   };
 }
 
-export async function enqueue(store, connection, action, payload, requestId = crypto.randomUUID()) {
+export async function enqueue(store, connection, action, payload, requestId = crypto.randomUUID(), context) {
   if (!WRITE_ACTIONS.includes(action) || !UUID.test(requestId)) throw new Error('写入操作或请求 ID 无效');
   const record = { id: requestId, connection, action, payload, state: 'pending', attempts: 0,
-    addedAt: Date.now(), retryAt: 0, error: '' };
+    ...(context?{context}:{}), addedAt: Date.now(), retryAt: 0, error: '' };
   await store.add(record);
   return requestId;
 }
@@ -119,7 +119,7 @@ export function createQueue({ store, connection, api, active = () => true, clock
           const payload = {Task_ID:p.Task_ID, baseTask:p.baseTask};
           if (p.Status_After_Update) payload.Status = p.Status_After_Update;
           if (p.Progress_After_Update !== undefined && p.Progress_After_Update !== '') payload.Progress = p.Progress_After_Update;
-          await store.save({...record, action:'updateTask', payload, requestId:crypto.randomUUID(),
+          await store.save({...record, action:'updateTask', payload, requestId:crypto.randomUUID(),savedUpdateId:result.updateId,failedAt:clock(),
             error:'动态已保存，进度或状态冲突，请核对',errorCode:'VERSION_CONFLICT',state:'blocked'});
           onCommit?.(record,result);
           suspended.add(scope);
@@ -132,7 +132,7 @@ export function createQueue({ store, connection, api, active = () => true, clock
         const attempts = record.attempts + 1;
         const retryable = error.retryable === true;
         const delay = Math.min(60000, 2000 * 2 ** Math.min(attempts - 1, 5));
-        await store.save({ ...record, attempts, error: error.message, errorCode: error.code,
+        await store.save({ ...record, attempts, failedAt:clock(), error: error.message, errorCode: error.code,
           state: retryable ? 'pending' : 'blocked', retryAt: retryable ? clock() + delay : 0 });
         if (!scope || retryable || ['UNAUTHORIZED', 'TARGET_MISMATCH', 'CONFIGURATION'].includes(error.code)) break;
         suspended.add(scope);
@@ -163,7 +163,7 @@ export function createQueue({ store, connection, api, active = () => true, clock
   return {
     resolve(record, payload) {
       return changeBlocked(record, latest => store.save({ ...latest, payload, requestId: crypto.randomUUID(),
-        state: 'pending', attempts: 0, retryAt: 0, error: '', errorCode: '' }));
+        state: 'pending', attempts: 0, retryAt: 0, failedAt:0, error: '', errorCode: '' }));
     },
     discard(record) {
       return changeBlocked(record, latest => store.remove(latest.id));

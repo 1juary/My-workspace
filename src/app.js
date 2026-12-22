@@ -1,6 +1,7 @@
 import { renderIdentity } from './avatars.js';
 import { memberMode, memberLogin, reloadMember, exitMember, teamManager } from './team.js?v=faces1';
-import { showHelp, displayValue } from './guide.js';
+import {queueContext,renderChanges,targetOf} from './queueReview.js';
+import { showHelp } from './guide.js';
 import { projectView,mergeDelta } from './liveView.js';
 import { today } from './model.js';
 import { renderOverview } from './views/overviewView.js';
@@ -102,7 +103,7 @@ function renderSync(current) {
   if (!navigator.onLine) problems.push('离线');
   else if (current.error) problems.push(current.live ? '缓存失败' : '同步失败');
   if (current.queueError || (current.queueChecked && !current.queue)) problems.push('本机存储不可用');
-  if (pending.some(isConflict)) problems.push('同事已修改，请核对');
+  if (pending.some(isConflict)) problems.push('版本冲突，请核对');
   if (pending.some(r => !isConflict(r) && r.state === 'blocked')) problems.push('提交失败');
   else if(navigator.onLine&&pending.some(r=>r.state==='pending'&&r.error))problems.push('等待重试');
   const waiting = pending.some(r=>r.state!=='blocked') ? (navigator.onLine?'同步中 · ':'本机待提交 · ') + pending.filter(r=>r.state!=='blocked').length : '';
@@ -194,10 +195,10 @@ function render() {
     current.records.length ? '待处理 ' + current.records.length + ' 笔' : '没有待处理的写入。');
   byId('queue-items').replaceChildren(...current.records.map(record => {
     const item = document.createElement('li');
-    const subject = record.payload.Project_Code || record.payload.Task_Name || '';
+    const subject = record.context?.title || targetOf(record,current.snapshot?.data).title;
     const status = record.state === 'blocked' ? '需要处理' : record.retryAt > Date.now() ? '等待重试' : '待同步';
     item.append(node('span', [actionNames[record.action], subject, status, record.error].filter(Boolean).join(' · ')));
-    const review = node('button', '查看待提交内容');
+    const review = node('button', isConflict(record)?'对比修改':'查看详情');
     review.type = 'button';
     review.onclick = () => void reviewQueueRecord(current, record);
     item.append(review);
@@ -248,15 +249,17 @@ async function reviewQueueRecord(current, record) {
   const conflict = isConflict(record);
   const eligible = record.state === 'blocked' && conflict && payload.Task_ID &&
     ['updateTask', 'createUpdate','editUpdate'].includes(action);
-  const dialog = node('dialog', '');
+  const dialog = node('dialog', '', 'queue-review');
   const form = node('form', '', 'view-stack');
-  form.append(node('h2', '待提交内容'), node('p', [actionNames[action], payload.Task_ID, record.error].filter(Boolean).join(' · ')));
+  const panel=node('div','','change-list');
+  form.append(node('h2', (conflict?'冲突对比':'提交详情')+' · '+(actionNames[action]||action)),node('p',record.error||''),panel);
+  renderChanges(panel,record,current.snapshot);
   const preview = { ...payload };
   if (preview.imageBase64) preview.imageBase64 = '已保留待上传的图片';
   const raw=node('details','');
-  raw.append(node('summary','查看提交明细'),node('pre', JSON.stringify(preview, null, 2), 'queue-payload'));
+  raw.append(node('summary','技术明细（JSON）'),node('pre', JSON.stringify(preview, null, 2), 'queue-payload'));
   form.append(raw);
-  const download = node('button', '下载本地记录');
+  const download = node('button', '备份 JSON');
   download.type = 'button';
   download.onclick = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }));
@@ -278,20 +281,23 @@ async function reviewQueueRecord(current, record) {
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  if (!eligible) return;
+  if (!conflict||!navigator.onLine||!current.api) return;
   const note = node('p', '正在读取 Sheet 当前值…');
-  controls.append(note);
+  form.insertBefore(note,panel);
   try {
-    const fresh = await current.api.bootstrap();
+    const target=targetOf(record,current.snapshot?.data);
+    const fresh = await current.api.bootstrap({review:{task:target.tid||'',update:target.uid||''}});
     if (!dialog.open || session !== current) return;
+    const slots=renderChanges(panel,record,fresh,true);
+    if(!eligible){note.textContent='请核对以上差异，返回对应页面重新编辑。';return;}
     const editing=action==='editUpdate';
     const task = editing ? fresh.data.Update_Log.find(u=>u.Update_ID===payload.Update_ID&&u.Task_ID===payload.Task_ID&&u.Publish_Status!=='Archived') : fresh.data.Task_Master.find(item => item.Task_ID === payload.Task_ID && !isArchived(item));
     if (!task || (action === 'createUpdate' && task.Project_ID !== payload.Project_ID) ||
         (payload.baseTask && task.Project_ID !== payload.baseTask.Project_ID)) {
-      note.textContent = '任务已归档、删除或转移项目。请先下载记录，再核对任务归属。';
+      note.textContent = '任务已归档、删除或转移项目。请核对上方本地内容和任务归属。';
       return;
     }
-    note.textContent = '同事已修改。勾选要采用的本地值，其余保留团队当前值。';
+    note.textContent = '勾选要采用的本地值，其余字段保留团队当前值。'+(action==='createUpdate'?'新增动态正文将一并提交。':'');
     const reviewFields=editing?{Update_Date:'日期',Update_Type:'动态类型',Publish_Status:'发布范围',Fact:'客观事实',Impact:'影响评估',Next_Step:'下一步行动',Boss_Attention:'BOSS 关注'}:taskReviewFields;
     const choices = Object.entries(reviewFields).flatMap(([key, label]) => {
       const isUpdateField = key.endsWith('_After_Update');
@@ -301,17 +307,12 @@ async function reviewQueueRecord(current, record) {
       if (payload[key] === currentValue) return [];
       const checkbox = node('input', '');
       checkbox.type = 'checkbox';
-      const row = node('label', '', 'queue-review-field');
-      const original = (editing?payload.baseUpdate:payload.baseTask)?.[taskKey] ?? '未记录';
-      const diff=node('div','','field-diff');
-      diff.append(node('strong',label));
-      for(const [name,value] of [['编辑前',original],['团队当前',currentValue],['我的修改',payload[key]]]){
-        const cell=node('div','');
-        cell.append(node('small',name),node('span',displayValue(taskKey,value)));
-        diff.append(cell);
-      }
-      row.append(checkbox,diff);
-      controls.append(row);
+      const slot=slots.get(key);
+      if(!slot)return [];
+      const row = node('label', '');
+      checkbox.setAttribute('aria-label','采用我的'+label);
+      row.append(checkbox,node('span','采用我的修改'));
+      slot.append(row);
       return [{ key, checkbox }];
     });
     const mediaKeys = ['attachedResource', 'imageBase64', 'Image_URL', 'Image_Description'];
@@ -355,7 +356,8 @@ async function reviewQueueRecord(current, record) {
         retry.disabled = false;
       }
     };
-    buttons.prepend(retry);
+    if(choices.length||media.isConnected||action==='createUpdate')buttons.prepend(retry);
+    else note.textContent='当前没有需要覆盖的字段，核对后可清除本地记录。';
   } catch {
     if (dialog.open) note.textContent = '暂时无法读取 Sheet 当前值，本地记录已保留。';
   }
@@ -379,7 +381,7 @@ async function submitAction(action, payload) {
   current.saving = (current.saving || 0) + 1;
   renderSync(current);
   try {
-    await enqueue(current.store, current.key, action, payload);
+    await enqueue(current.store, current.key, action, payload,crypto.randomUUID(),queueContext(action,payload,current));
     if (session !== current) return;
     if(!navigator.onLine)notify('已保存在本机，联网后同步');
     try { await readQueue(current); }
@@ -530,8 +532,8 @@ async function activate(config) {
       try { return await api.call(...args); }
       catch(e){ if(e.code==='PROFILE_CHANGED')reloadMember();else if(e.code==='UNAUTHORIZED') exitMember(); throw e; }
     };
-    current.api = {member:true,call:checked,bootstrap:async()=>{
-      try{return await api.bootstrap();}
+    current.api = {member:true,call:checked,bootstrap:async options=>{
+      try{return await api.bootstrap(options);}
       catch(e){if(e.code==='PROFILE_CHANGED')reloadMember();else if(e.code==='UNAUTHORIZED') exitMember();throw e;}
     }};
   }

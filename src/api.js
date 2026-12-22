@@ -60,9 +60,10 @@ export function createApi(config, fetcher = globalThis.fetch) {
 
   return {
     call,
-    async bootstrap() { const result=await call('getBootstrapData');
+    async bootstrap(options) { const result=await call('getBootstrapData',options);
       const value=validateBootstrap(result);
       if(typeof result.syncVersion==='string')value.syncVersion=result.syncVersion;
+      if(options?.review&&result.fieldAuthors)value.fieldAuthors=result.fieldAuthors;
       if(result.scope)value.scope=result.scope;
       return value; }
   };
