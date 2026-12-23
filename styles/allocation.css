@@ -112,11 +112,10 @@
   .aw .records-table .progress-cell progress {--record-fill:#4685dc}
   .aw .records-table [data-status=Blocked] progress {--record-fill:var(--aw-danger)}
   .aw .records-table progress[value="100"] {--record-fill:var(--aw-ok)}
-  .aw .records-table :is(th,td):nth-child(7) {background:#f1f6ff;color:var(--aw-key);font-weight:600}
-  .aw .records-table th:nth-child(7) {background:var(--aw-key-bg);text-align:right}
+  .aw .records-table :is(th,td):nth-child(7) {color:var(--aw-key);font-weight:600}
+  .aw .records-table th:nth-child(7) {text-align:right}
   .aw .records-table tbody tr:hover td {background-color:var(--aw-soft)}
   .aw .records-table tbody tr.record-selected td,.aw .kanban-card.record-selected {background:var(--aw-selected)}
-  .aw .records-table tbody :is(tr:hover,.record-selected) td:nth-child(7){background:#dceaff}
   .aw .records-table :is(.record-type,.record-id,.record-freshness:not([data-tone])){color:var(--aw-muted)}
   .aw .records-table .record-selected td:first-child{box-shadow:inset 3px 0 var(--aw-accent)}
   .aw .records-table .record-add {color:var(--aw-key);background:white;border-color:var(--aw-edge)}
