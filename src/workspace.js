@@ -43,21 +43,22 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
   let mode;
   const nav = document.getElementById('show-nav');
   const sidebar = document.getElementById('sidebar');
+  const narrowNav = window.matchMedia('(max-width:760px)');
+  const shade = button('', () => showNav(false), 'nav-shade');
+  shade.hidden = true;
+  shade.tabIndex = -1;
+  shade.setAttribute('aria-label', '关闭菜单');
+  sidebar.after(shade);
   const rail = button('收起', () => {
+    if (narrowNav.matches) return showNav(false);
     const position = recordsScroll();
-    const compact = document.body.classList.toggle('sidebar-compact');
-    rail.textContent = compact ? '展开' : '收起';
-    rail.title = compact ? '展开侧边栏' : '收起侧边栏';
-    rail.setAttribute('aria-label', rail.title);
-    rail.setAttribute('aria-expanded', String(!compact));
+    document.body.classList.toggle('sidebar-compact');
+    syncRail();
     if (document.body.classList.contains('records-split-open')) measureRecordsLayout();
     currentView?.fit?.();
     if (route() === 'records') restoreRecordsScroll(position);
   });
   rail.id = 'toggle-sidebar';
-  rail.title = '收起侧边栏';
-  rail.setAttribute('aria-label', rail.title);
-  rail.setAttribute('aria-expanded', 'true');
   rail.setAttribute('aria-controls', 'sidebar');
   sidebar.querySelector('.brand').append(rail);
   for (const link of sidebar.querySelectorAll('[data-route]')) {
@@ -67,11 +68,32 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     label.replaceWith(el('span', link.title, 'nav-label'));
   }
   function showNav(open) {
+    if (!open && sidebar.dataset.open !== 'true') return;
+    workspace.inert = open;
+    shade.hidden = !open;
     nav.setAttribute('aria-expanded', String(open));
     sidebar.dataset.open = String(open);
+    if (open) rail.focus();
+    else if (narrowNav.matches && !document.querySelector('dialog[open]')) nav.focus();
   }
+  function syncRail() {
+    showNav(false);
+    const compact = !narrowNav.matches && document.body.classList.contains('sidebar-compact');
+    rail.textContent = narrowNav.matches ? '关闭' : compact ? '展开' : '收起';
+    rail.title = rail.textContent + '侧边栏';
+    rail.setAttribute('aria-label', rail.title);
+    rail.setAttribute('aria-expanded', String(!compact));
+  }
+  syncRail();
+  narrowNav.addEventListener('change', syncRail);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && sidebar.dataset.open === 'true' && !event.isComposing && !document.querySelector('dialog:modal')) {
+      event.preventDefault();
+      showNav(false);
+    }
+  });
   nav.addEventListener('click', () => showNav(nav.getAttribute('aria-expanded') !== 'true'));
-  sidebar.addEventListener('click', event => { if (event.target.closest('[data-route]')) showNav(false); });
+  sidebar.addEventListener('click', event => { if (event.target.closest('[data-route],#guide-help,#commands')) showNav(false); });
   const route = () => {
     const name = location.hash.slice(1);
     const profile = source?.config?.profile;

@@ -135,6 +135,19 @@ export function dialog(title, body, className = '', { modal = true, parent = doc
   return shell;
 }
 
+export function lineIcon(path) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [attr, value] of Object.entries({
+    viewBox:'0 0 24 24', width:16, height:16, fill:'none', stroke:'currentColor',
+    'stroke-linejoin':'round', 'stroke-linecap':'round', 'stroke-width':1.8, 'aria-hidden':'true'
+  })) svg.setAttribute(attr, value);
+  const shape = document.createElementNS(ns, 'path');
+  shape.setAttribute('d', path);
+  svg.append(shape);
+  return svg;
+}
+
 export function resourceFolderLink(resource) {
   if (!resource.Parent_Folder_URL || resource.Parent_Folder_URL === resource.Link) return null;
   const folder = safeLink(resource.Parent_Folder_URL, '打开所在目录');
@@ -142,7 +155,7 @@ export function resourceFolderLink(resource) {
   folder.className = 'linked-resource-folder';
   folder.title = '打开所在目录';
   folder.setAttribute('aria-label', '打开所在目录 · ' + resource.Resource_Name);
-  folder.textContent = '📁';
+  folder.append(lineIcon('M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18'));
   return folder;
 }
 

@@ -7,7 +7,7 @@ import { meetingIds, meetingToggleButton, openMeetingModal } from '../meetingMod
 import { STATUS, STATUS_LABEL, TASK_TYPES, isClosed, isOverdue, percent, today, yes } from '../model.js';
 import { imagePreview, imageUrls } from '../attachments.js';
 import { tabs } from '../forms.js';
-import { badge, button, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
+import { badge, button, lineIcon, clear, dropdown, el, field, heading, panel, resourceList, table, unique } from '../ui.js';
 
 const statusTone = status => status === 'Done' ? 'good' : status === 'Blocked' ? 'risk' : status === 'In Progress' ? 'info' : '';
 
@@ -681,6 +681,7 @@ export function taskDetails(ctx, task) {
   ]) {
     if (!value) continue;
     const item = el('span', label + ' ');
+    if (label === '进度') item.classList.add('summary-progress');
     const detail = el('strong', value, label === '负责人' ? '' : 'mono');
     item.append(detail);
     summary.append(item);
@@ -769,7 +770,8 @@ export function taskDetails(ctx, task) {
       header.prepend(line);
     }
     if (!ctx.readOnly && ctx.openUpdateEditor) {
-      const edit = button('✎', () => ctx.openUpdateEditor(update), 'update-pencil');
+      const edit = button('', () => ctx.openUpdateEditor(update), 'update-pencil');
+      edit.append(lineIcon('M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4'));
       edit.title = '编辑动态';
       edit.setAttribute('aria-label', '编辑动态');
       const tools = el('div', '', 'update-tools');
