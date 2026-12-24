@@ -1,3 +1,4 @@
+import {proposalButton} from '../proposals.js';
 import {changesButton} from '../recent.js';
 import {workButton} from '../myWork.js';
 import {owns,permitted} from '../access.js';
@@ -720,6 +721,7 @@ export function taskDetails(ctx, task) {
   }
   if(task.Image_URL)body.append(photos(task,'Task'));
   if (task.Image_Description) body.append(el('p', task.Image_Description, 'muted'));
+  if(!ctx.readOnly&&ctx.mode==='gas'&&ctx.snapshot.activity)actions.append(proposalButton(ctx,task));
   actions.append(button('编辑任务图片', () => ctx.openImage('Task', task)));
   addInvite(actions,ctx,task);
   if(!ctx.readOnly&&ctx.mode==='gas'&&ctx.snapshot.updateRevisions&&permitted(ctx.member,'archive'))actions.append(button('归档任务',async()=>{
