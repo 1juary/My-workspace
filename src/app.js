@@ -1,3 +1,4 @@
+import {trackChanges} from './recent.js';
 import { renderIdentity } from './avatars.js';
 import { memberMode, memberLogin, reloadMember, exitMember, teamManager } from './team.js?v=faces1';
 import {queueContext,renderChanges,targetOf} from './queueReview.js';
@@ -140,6 +141,10 @@ function visibleSnapshot(s){
 }
 async function cacheConfirmed(s,value){
   if(session!==s)return;
+  if(s.live&&s.changesData!==value.data){
+    s.changesData=value.data;
+    s.changes=trackChanges(s.draftReady,value).catch(()=>{s.changesData=null;return null});
+  }
   try{
     if(memberMode){
       if(value.scope)sessionStorage.setItem('pm.confirmed',JSON.stringify({scope:value.scope,until:s.config.until,value,savedAt:s.savedAt}));

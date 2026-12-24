@@ -103,7 +103,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { draftReady:source?.draftReady, reminderJobs:source&&(source.reminderJobs??=new Map()), activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+    return { changes:source?.changes, draftReady:source?.draftReady, reminderJobs:source&&(source.reminderJobs??=new Map()), activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       syncPending:id=>source?.saving||source?.reconciling||(!id?source?.records?.length||source?.guideEdits?.length:
         dataModel(snapshot.data).allTasks.get(id)?._sync),
@@ -878,13 +878,13 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const unchanged = signature.active === active && signature.scope === scope && signature.source === source;
     // Preserve the mounted rule editor while background sync replaces the snapshot.
     if (!force && unchanged &&
-        ((signature.snapshot === snapshot && signature.day === day) || active === 'capture' || active === 'notifications')) {
+        ((signature.changes === source?.changes && signature.snapshot === snapshot && signature.day === day) || active === 'capture' || active === 'notifications')) {
       signature.snapshot = snapshot;
       signature.projectsKey = projectsKey;
       return;
     }
     if (!force && unchanged && active === 'records' && currentView.refresh(current())) {
-      signature = { active, snapshot, scope, source, projectsKey, day };
+      signature = { active, snapshot, scope, source, projectsKey, day, changes:source?.changes };
       return;
     }
     // A refreshed snapshot replaces the search field even when its query is unchanged.
@@ -896,7 +896,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const selection = search && [search.selectionStart, search.selectionEnd, search.selectionDirection];
     currentView?.cleanup?.();
     currentView = pages[active][1](current());
-    signature = { active, snapshot, scope, source, projectsKey, day };
+    signature = { active, snapshot, scope, source, projectsKey, day, changes:source?.changes };
     preserveRecordsLayout(() => host.replaceChildren(currentView.content));
     markSelectedTask();
     currentView.fit?.();
