@@ -1,3 +1,5 @@
+import {imageUrls,imagePreview} from './attachments.js';
+import {previewMail} from './mailPreview.js';
 import {permitted} from './access.js';
 import {drawerLayout} from './drawerEdit.js';
 import {hasShipping} from './items.js';
@@ -394,7 +396,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     frame.title = '邮件正文预览';
     frame.setAttribute('sandbox', '');
     const previewMeta = el('p', '', 'muted');
-    preview.append(previewMeta, frame);
+    const gallery=el('div');
+    preview.append(previewMeta, gallery, frame);
     const header = el('header', '', 'mail-header');
     const heading = el('div', '', 'mail-header-left');
     const title = el('div');
@@ -405,6 +408,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     async function showPreview(open) {
       const version=++previewVersion;
       frame.srcdoc='';
+      gallery.replaceChildren();
       status.textContent='';
       compose.hidden = open;
       preview.hidden = !open;
@@ -414,15 +418,45 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       previewMeta.textContent='正在生成静态邮件预览…';
       try {
         const request=draft();
-        const result=await notificationRules('previewStaticMail',request);
+        const groups=[];
+        function collect(kind,row,label){
+          const urls=imageUrls(row?.Image_URL);
+          if(urls.length)groups.push({kind,id:row[kind+'_ID'],label,urls});
+        }
+        if(request.includeImages){
+          collect('Task',task,'任务');
+          if(request.includeCurrent)collect('Update',update,'本次动态');
+          if(request.fullHistory && request.includeHistory)
+            history.forEach((row,i)=>collect('Update',row,'历史 '+(i+1)+' · '+row.Update_Date));
+        }
+        const count=groups.reduce((n,g)=>n+g.urls.length,0);
+        const {result,separate}=await previewMail(request,count,notificationRules,
+          ()=>version===previewVersion&&shell.open);
         if(request.extraHistoryIds.length&&!result.extraHistoryIds)throw Error('请先部署支持跨项目历史的 GAS');
         if(request.fullHistory&&!result.fullHistory)throw Error('请先部署支持全量通知的 GAS');
         if(version!==previewVersion||!shell.open)return;
         if(!result.html)throw Error('请更新 GAS 后再预览');
         previewMeta.textContent='主题  '+result.subject+' ｜ '+recipients.summary();
         frame.srcdoc=result.html;
+        if(separate){
+          previewMeta.textContent+=' ｜ 轻量预览，图片单独查看。发送时仍按原设置处理图片和图注。';
+          for(const {kind,id,label,urls} of groups){
+            const group=el('details');
+            group.append(el('summary',label+' · 查看图片（'+urls.length+'）'));
+            group.ontoggle=()=>{
+              if(!group.open||group.children.length>1)return;
+              const strip=el('div');
+              strip.style.cssText='display:flex;overflow-x:auto;gap:6px;max-width:100%';
+              urls.forEach((url,i)=>strip.append(imagePreview(url,label+' '+(i+1),{
+                drawer:true,idle:true,fetchDrive:()=>ctx.fetchDrawerImage(kind,id,url)
+              })));
+              group.append(strip);
+            };
+            gallery.append(group);
+          }
+        }
       } catch(error) {
-        if(version===previewVersion)previewMeta.textContent='预览失败，请确认已部署静态邮件版 GAS。'+error.message;
+        if(version===previewVersion)previewMeta.textContent='预览失败，'+error.message;
       }
     }
     const editTab = button('编辑邮件', () => showPreview(false), 'header-tab-btn active');

@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>PM Workbench · 邮件图片补丁</title>
+<style>body{max-width:680px;margin:8vh auto;padding:20px;font:16px/1.7 system-ui;color:#182f49}button{padding:8px 14px;background:#145ac6;color:white;border:0;border-radius:6px}textarea{width:100%}</style>
+<h2>邮件内嵌图片 · GAS 补丁</h2>
+<p>可保存本页后离线使用。选择当前部署版本对应的 Code.gs，或粘贴完整脚本。文件仅在浏览器内处理，不上传、不覆盖原文件。</p>
+<input type="file" id="file"><p>脚本内容</p>
+<textarea id="source" rows="7" spellcheck="false" autocomplete="off"></textarea>
+<button id="make">生成修复版 Code.gs</button>
+<p id="status" role="status"></p>
+<p>请先备份原脚本。核对下载文件后替换 Apps Script 中对应的脚本内容，更新现有部署。此补丁仅移除包住内嵌图片的网页链接，放大功能由邮箱客户端提供。</p>
+<script>
+function staticMail_() {
+  const mail = pmOriginalStaticMail_.apply(this, arguments);
+  if (!mail || !mail.inlineImages || !mail.htmlBody) return mail;
+  const htmlBody = mail.htmlBody.replace(/<a\b[^>]*>((?:(?!<\/?a\b)[\s\S])*?)<\/a\s*>/gi, (all, inner) => {
+    const image = inner.match(/^\s*(?:<span\b[^>]*>\s*)?<img\b[^>]*?\ssrc\s*=\s*["']cid:([^"']+)["'][^>]*>\s*(?:<\/span>\s*)?$/i);
+    return image && Object.prototype.hasOwnProperty.call(mail.inlineImages, image[1]) ? inner : all;
+  });
+  return {...mail, htmlBody};
+}
+
+function patch(source) {
+  const signature = /^([ \t]*)function\s+staticMail_\s*\(/gm;
+  if (source.includes('pmOriginalStaticMail_')) throw Error('已有补丁，请勿重复处理。');
+  if ((source.match(signature)||[]).length !== 1 || !source.includes('inlineImages') ||
+      !source.includes('fullHistory') || !source.includes('htmlBody'))
+    throw Error('脚本与预期版本不符，未生成文件。请检查当前部署的完整源码。');
+  return source.replace(signature,'$1function pmOriginalStaticMail_(')+'\n\n'+staticMail_.toString()+'\n';
+}
+const field=document.querySelector('#source'), msg=document.querySelector('#status');
+document.querySelector('#file').onchange=async e=>{
+  field.value='';
+  if(e.target.files.length)field.value=await e.target.files[0].text();
+};
+document.querySelector('#make').onclick=()=>{
+  try {
+    const result=patch(field.value);
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([result],{type:'text/plain;charset=utf-8'}));
+    link.download='Code.mail-fix.gs';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    msg.textContent='已生成补丁文件，尚未部署。';
+  } catch(e){msg.textContent=e.message;}
+};
+</script></html>
