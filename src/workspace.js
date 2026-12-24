@@ -103,7 +103,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     return Object.hasOwn(pages, name) ? name : 'overview';
   };
   function current() {
-    return { draftScope:source?.key || mode, reminderJobs:source&&(source.reminderJobs??=new Map()), activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
+    return { draftReady:source?.draftReady, reminderJobs:source&&(source.reminderJobs??=new Map()), activityCall, readOnly:source?.config?.profile?.role === 'Viewer', member:source?.config?.profile, snapshot, model: dataModel(snapshot.data, scope), scope, state, submit, notify, openTask, openCapture,
       openAttach, openResource, openImage, openMention, openUpdateEditor, inlineUpdate, removeLink, archiveResource, current, mode, discoverDrive, resourceShare:source?.config?.profile ? null : resourceShare, notificationRules, fetchDrawerImage: mode === 'gas' ? fetchDrawerImage : null,
       syncPending:id=>source?.saving||source?.reconciling||(!id?source?.records?.length||source?.guideEdits?.length:
         dataModel(snapshot.data).allTasks.get(id)?._sync),
@@ -138,8 +138,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const accept=d.shell.acceptImage;
     if(resource?._sync)return notify('请等资源同步后再编辑');
     if(section==='image'&&original._sync&&original.Image_URL?.includes('data:'))return notify('图片正在上传，请同步后再编辑');
-    async function save(action,payload){
-      if(action)await submit(action,payload);
+    async function save(action,payload,draft){
+      if(action)await submit(action,payload,draft);
       finish(true);
     }
     let form;
@@ -147,7 +147,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     else if(section==='attach')form=attachForm('Update',id,save,current());
     else if(section==='resource')form=resourceEditor(current(),resource,payload=>save('saveResource',payload));
     else {
-      form=updateEditor(original,save,snapshot.activity,current().member);
+      form=updateEditor(original,save,snapshot.activity,current().member,current());
       compactHistory(form,{
         image:()=>openUpdateEditor(original,'image'),
         attach:()=>openUpdateEditor(original,'attach')
@@ -646,7 +646,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const { model } = ctx;
     const id = task.Task_ID;
     const history = model.updates.filter(u => u.Task_ID === id);
-    return JSON.stringify([task, ctx.snapshot.activity?.guide?.plans?.find(p=>p.task===id),ctx.snapshot.activity?.guide?.pins.find(x=>x.task===id),ctx.snapshot.activity?.guide?.waits.find(x=>x.task===id),ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
+    return JSON.stringify([task, ctx.snapshot.activity?.inbox?.filter(e=>e.task===id),ctx.snapshot.activity?.guide?.plans?.find(p=>p.task===id),ctx.snapshot.activity?.guide?.pins.find(x=>x.task===id),ctx.snapshot.activity?.guide?.waits.find(x=>x.task===id),ctx.snapshot.activity?.events.filter(e=>e.task===id), ctx.snapshot.activity?.sent.filter(e=>e.task===id), ctx.snapshot.activity?.people, ctx.snapshot.taskRevisions[id], model.projectById.get(task.Project_ID),
       model.related('Task', id), history.map(u => [u, model.related('Update', u.Update_ID)]),
       ctx.snapshot.notificationReceipts?.filter(r => r.taskId === id)]);
   }

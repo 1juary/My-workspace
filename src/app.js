@@ -363,14 +363,16 @@ async function reviewQueueRecord(current, record) {
   }
 }
 
-async function submitAction(action, payload) {
+async function submitAction(action, payload, draft) {
   const current = session;
+  if(draft && draft.connection!==(current.config?current.key:'mock'))throw Error('连接已切换，请重新打开任务');
   if(payload?.Resource_ID?.startsWith('local-')||payload?.relationId?.startsWith('local-')||payload?.recordId?.startsWith('local-'))throw Error('请等资源同步后再编辑');
   if (memberConfig?.profile.role === 'Viewer') throw Error('当前账号仅可查看');
   if (action === 'createUpdate' && payload.baseTask) payload.keepTextOnConflict = true;
   if (!current.config) {
     const next = structuredClone(demoSnapshot);
     applyMockWrite(next, action, payload);
+    if(draft)await (await storeReady).writeDraft(draft,null);
     demoSnapshot = next;
     current.snapshot = next;
     render();
@@ -381,7 +383,7 @@ async function submitAction(action, payload) {
   current.saving = (current.saving || 0) + 1;
   renderSync(current);
   try {
-    await enqueue(current.store, current.key, action, payload,crypto.randomUUID(),queueContext(action,payload,current));
+    await enqueue(current.store, current.key, action, payload,crypto.randomUUID(),queueContext(action,payload,current),draft);
     if (session !== current) return;
     if(!navigator.onLine)notify('已保存在本机，联网后同步');
     try { await readQueue(current); }
@@ -512,6 +514,7 @@ async function flush(current = session) {
 
 async function activate(config) {
   const current = { config, acks:[], guideEdits:[], snapshot: config ? null : demoSnapshot, records: [], error: '', live: false };
+  current.draftReady=Promise.all([config?connectionKey(memberMode ? {...config,token:config.profile.id+(config.profile.accessRevision?'@'+config.profile.accessRevision:'')} : config):'mock',storeReady]);
   if(memberMode&&config?.verifiedScope){
     try{
       const cached=JSON.parse(sessionStorage.getItem('pm.confirmed'));
@@ -540,7 +543,7 @@ async function activate(config) {
   // Let a slow or blocked browser database coexist with live reads.
   const refreshWhileOpening = setTimeout(() => { void refresh(current); }, 600);
   try {
-    [current.key, current.store] = await Promise.all([connectionKey(memberMode ? {...config,token:config.profile.id+(config.profile.accessRevision?'@'+config.profile.accessRevision:'')} : config), storeReady]);
+    [current.key, current.store] = await current.draftReady;
     if (session !== current) return;
     if (current.store) {
       const cached = !memberMode && await current.store.snapshot(current.key);
@@ -717,6 +720,7 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
        current.live&&!current.reconciling&&snap.activity?.events&&Array.isArray(result.marked)){
       const marked=new Set(result.marked);
       current.snapshot={...snap,syncVersion:result.version,activity:{...snap.activity,
+        ...(snap.activity.inbox?{inbox:snap.activity.inbox.map(e=>marked.has(e.id)?{...e,readAt:new Date().toISOString()}:e)}:{}),
         events:snap.activity.events.filter(e=>!marked.has(e.id))}};
       current.seenVersion=result.version;
       render();

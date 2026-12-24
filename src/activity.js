@@ -1,3 +1,4 @@
+import {openWork,receiptStatus} from './myWork.js';
 import { avatar } from './avatars.js';
 import { button, el } from './ui.js';
 
@@ -207,7 +208,7 @@ function reminderRow(ctx,e){
   const sent=!!e.receipts;
   const row=el('div','',sent?'pm-receipt':'pm-marker gold');
   row.dataset.eventId=e.id;
-  if(!sent)row.append(confirmFace(ctx,e));
+  if(!sent&&!e.readAt)row.append(confirmFace(ctx,e));
   const content=el('div','','pm-message');
   const meta=el('div','','pm-meta');
   const time=el('time',stamp(e.at));
@@ -221,14 +222,15 @@ function reminderRow(ctx,e){
   if(sent){
     const people=el('div','','pm-people-status');
     for(const r of e.receipts){
-      const receipt=el('span',r.name+(r.at?' 已阅 '+stamp(r.at):' 待确认'));
+      const receipt=el('span',r.name+' '+receiptStatus(r,e.track)+(r.at?' '+stamp(r.at):''));
       if(r.at) receipt.title=new Date(r.at).toLocaleString();
       people.append(receipt);
     }
     content.append(people);
   }else{
-    content.append(el('small','点击头像确认已阅'));
+    content.append(el('small',e.readAt?'已阅 · 仍需回应':'点击头像确认已阅'));
   }
+  if(e.track)content.append(button(sent?'查看反馈':'回应提醒',()=>openWork(ctx,e),'text-button'));
   row.append(content);
   return row;
 }
@@ -244,6 +246,7 @@ export function markers(parent,ctx,task,update='') {
     row.dataset.eventId=e.id;
     parent.append(row);
   }
+  for(const e of (a.inbox||[]).filter(matches))if(e.readAt&&!e.responses?.at(-1)?.closed) reminders.push(e);
   if(!reminders.length)return;
   reminders.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
   const [latest,...older]=reminders;
@@ -252,10 +255,10 @@ export function markers(parent,ctx,task,update='') {
   const history=el('details','','pm-history');
   history.dataset.thread=update||'task';
   const pending=older.filter(e=>e.priority).length;
-  const waiting=older.filter(e=>e.receipts?.some(r=>!r.at)).length;
+  const waiting=older.filter(e=>e.receipts?.some(r=>e.track?!r.responses?.at(-1)?.closed:!r.at)).length;
   const summary=el('summary','历史提醒 · '+older.length);
   if(pending)summary.append(el('strong',pending+' 条待我确认'));
-  if(waiting)summary.append(el('span',waiting+' 条待对方确认'));
+  if(waiting)summary.append(el('span',waiting+' 条待对方回应'));
   history.append(summary);
   for(const e of older)history.append(reminderRow(ctx,e));
   parent.append(history);

@@ -35,7 +35,11 @@ export function compactHistory(form,shortcuts={}){
   const {Impact,Next_Step,Fact}=form.elements;
   const f={Impact,Next_Step,Fact};
   const field=name=>f[name].closest('label');
-  const {options,panels}=optionalText(f,field);
+  const {options,panels,impact,next}=optionalText(f,field);
+  form.addEventListener('input',e=>{
+    if(e.target===f.Impact&&f.Impact.value)impact.show(true);
+    if(e.target===f.Next_Step&&f.Next_Step.value)next.show(true);
+  });
   if(shortcuts.image)options.append(button('图片',shortcuts.image,'compact-toggle'));
   if(shortcuts.attach)options.append(button('报告链接',shortcuts.attach,'compact-toggle'));
   field('Fact').after(options,panels);

@@ -37,7 +37,29 @@ function makeStore(db) {
       transaction.onabort = () => reject(transaction.error || request.error || new Error('本地存储事务已中止'));
     });
   }
+  // Personal drafts use a separate key namespace in snapshots. Move a draft to the
+  // outbox in one transaction, without deleting a newer edit from another tab.
+  function writeDraft({id,version},value,record){
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(record?['snapshots','requests']:['snapshots'],'readwrite');
+      const drafts=tx.objectStore('snapshots');
+      const read=drafts.get(id);
+      let conflict=false;
+      read.onsuccess=()=>{
+        conflict=(read.result?.version||'')!==version;
+        if(conflict&&!record){tx.abort();return;}
+        if(record)tx.objectStore('requests').add(record);
+        if(!conflict){
+          if(value)drafts.put({id,...value});
+          else drafts.delete(id);
+        }
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error||Error('另一窗口已更新草稿，请重新打开核对'));
+    });
+  }
   return {
+    writeDraft,
     image: id => run(IMAGE_STORE, 'readwrite', store => {
       const read = store.get(id);
       read.onsuccess = () => {
@@ -66,18 +88,18 @@ function makeStore(db) {
     saveSnapshot: (id, value) => run('snapshots', 'readwrite',
       store => store.put({ id, value, savedAt: new Date().toISOString() })),
     requests: key => run('requests', 'readonly', store => store.index('connection').getAll(key)),
-    add: record => run('requests', 'readwrite', store => store.add(record)),
+    add: (record,draft) => draft ? writeDraft(draft,null,record) : run('requests', 'readwrite', store => store.add(record)),
     save: record => run('requests', 'readwrite', store => store.put(record)),
     remove: id => run('requests', 'readwrite', store => store.delete(id)),
     close: () => db.close()
   };
 }
 
-export async function enqueue(store, connection, action, payload, requestId = crypto.randomUUID(), context) {
+export async function enqueue(store, connection, action, payload, requestId = crypto.randomUUID(), context, draft) {
   if (!WRITE_ACTIONS.includes(action) || !UUID.test(requestId)) throw new Error('写入操作或请求 ID 无效');
   const record = { id: requestId, connection, action, payload, state: 'pending', attempts: 0,
     ...(context?{context}:{}), addedAt: Date.now(), retryAt: 0, error: '' };
-  await store.add(record);
+  await store.add(record,draft);
   return requestId;
 }
 

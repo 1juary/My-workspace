@@ -1,6 +1,7 @@
 import {permitted} from './access.js';
 import {scheduleReason} from './schedule.js';
-import { explainSave, personalNote, progressGuide, similarHint } from './guide.js';
+import { personalNote } from './drafts.js';
+import { explainSave, progressGuide, similarHint } from './guide.js';
 import { picker, reminderData } from './activity.js';
 import { fileMark } from './resourceIcons.js';
 import { STATUS, STATUS_LABEL, TASK_TYPES, UPDATE_TYPES, RESOURCE_TYPES, RELATION_TYPES, today, percent, yes } from './model.js';
@@ -63,9 +64,10 @@ function submitForm(form, caption, submit) {
     if (send.disabled) return;
     send.disabled = true;
     error.textContent = '';
+    form.inert=true;
     try { await submit(new FormData(form)); }
     catch (errorValue) { error.textContent = errorValue.message || '保存失败'; }
-    finally { send.disabled = false; }
+    finally { form.inert=false; send.disabled = false; }
   });
 }
 
@@ -88,7 +90,7 @@ export function attachForm(kind, id, submit, ctx) {
   return form;
 }
 
-export function updateEditor(update, submit, activity, member) {
+export function updateEditor(update, submit, activity, member, ctx) {
   const form = el('form', '', 'update-editor');
   const controls = [
     field('日期', 'Update_Date', { type: 'date', value: update.Update_Date || '', required: Boolean(update.Update_Date) }),
@@ -119,11 +121,12 @@ export function updateEditor(update, submit, activity, member) {
     }
     Object.assign(changes,reminderData(data));
     if (Object.keys(changes).length) {
-      await submit('editUpdate', { Update_ID: update.Update_ID, Task_ID: update.Task_ID, baseUpdate, ...changes });
+      await submit('editUpdate', { Update_ID: update.Update_ID, Task_ID: update.Task_ID, baseUpdate, ...changes },await form.draftTicket?.());
     } else {
       await submit();
     }
   });
+  if(ctx)personalNote(form,ctx,null,update);
   explainSave(form);
   return form;
 }
@@ -367,13 +370,13 @@ export function captureForm(ctx, kind, options = {}) {
       onSaved();
       return;
     }
-    await submit(editing ? 'updateTask' : schemaName[kind], payload);
+    await submit(editing ? 'updateTask' : schemaName[kind], payload,await form.draftTicket?.());
     onSaved();
   });
   if(kind==='Task'&&!editing) similarHint(form,ctx);
   if(kind!=='Project') progressGuide(form,ctx);
   if(kind==='Update'){
-    if(!risk?.flow) personalNote(form,ctx);
+    if(!risk?.flow) personalNote(form,ctx,image);
     explainSave(form);
   }
   return form;

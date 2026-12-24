@@ -217,45 +217,6 @@ export function explainSave(form) {
   draw();
 }
 
-// Explicit personal notes are tab-local. Never restore task state, recipients or attachments.
-export function personalNote(form,ctx){
-  const row=el('div','','personal-note');
-  const msg=el('small','只存本标签页的三段正文，关页即失效。');
-  const names=['Fact','Impact','Next_Step'];
-  const f=form.elements;
-  function key(){
-    return JSON.stringify(['pm.note',ctx.draftScope,ctx.snapshot.activity?.self,f.Project_ID.value,f.Task_ID.value]);
-  }
-  function safely(action){return ()=>{try{action();}catch{msg.textContent='浏览器存储不可用，请先复制正文。';}};}
-  const save=button('存个人草稿',safely(()=>{
-    if(!f.Project_ID.value){msg.textContent='请先选择项目。';return;}
-    const values=names.map(k=>f[k].value);
-    if(!values.some(x=>x.trim())){msg.textContent='请先填写正文。';return;}
-    if(sessionStorage.getItem(key())&&!confirm('替换该任务或项目下已有的个人草稿？'))return;
-    sessionStorage.setItem(key(),JSON.stringify(values));
-    restore.hidden=remove.hidden=false;
-    msg.textContent='已存本标签页，仅三段文字，未提交。';
-  }),'text-button');
-  const restore=button('恢复',safely(()=>{
-    const values=JSON.parse(sessionStorage.getItem(key()));
-    if(!values)return;
-    if(names.some(n=>f[n].value)&&!confirm('用个人草稿替换当前三段正文？'))return;
-    names.forEach((name,i)=>{f[name].value=values[i];f[name].dispatchEvent(new Event('input',{bubbles:true}));});
-    msg.textContent='已恢复文字，请核对后再提交。';
-  }),'text-button');
-  const remove=button('清除',safely(()=>{
-    if(confirm('清除本标签页中的这份草稿？')) {sessionStorage.removeItem(key());check();}
-  }),'text-button');
-  const check=safely(()=>{
-    restore.hidden=remove.hidden=!sessionStorage.getItem(key());
-    msg.textContent=restore.hidden?'仅保存正文，关闭标签页即失效。':'本标签页有个人草稿，提交后可手动清除。';
-  });
-  row.append(save,restore,remove,msg);
-  form.querySelector('.form-grid').after(row);
-  form.addEventListener('change',e=>{if(['Project_ID','Task_ID'].includes(e.target.name))check();});
-  check();
-}
-
 export function similarNames(tasks,project,name){
   const clean=s=>String(s||'').toLowerCase().replace(/[\s._/()（）-]/g,'');
   const q=clean(name);
@@ -358,8 +319,8 @@ export function showHelp(){
     ['怎样查找历史资料？','搜索任务名、料号、动态正文、资源名称或图片说明。点击匹配片段定位，查不到时先重置筛选。搜索不读取附件内部文字。'],
     ['新建任务还是追加动态？','新目标建任务，已有进展追加动态。编辑用于修正原记录。已出现的问题可选阻塞，潜在的交期、质量或成本影响可选风险。'],
     ['如何分工和转交？','在任务中点「编辑任务」，修改负责人。协作人员用顿号或逗号分隔。通讯录记录也可以是供应商，不代表有登录权限。'],
-    ['草稿、团队内部和发布有何区别？','个人草稿只留在当前标签页，关闭即失效，不上传图片。团队内部（原草稿）对项目编辑成员可见，仍会同步你修改的进度和状态。发布后只读成员也能查看，BOSS 关注用于重点汇报。'],
-    ['怎么提醒同事或通知供应商？','铃铛发送站内提醒，可附目的和留言。金色头像需本人点击确认，已阅只表示看到。邮件为静态工票，不生成任务分享链接。清空主送和抄送只影响本封邮件。默认附历史摘要，选择全量通知可包含已发布历史动态的影响、下一步及勾选的图片和资源。引用的物料名称、联系人及公司默认勾选，收货信息需主动勾选。发送前请预览，核对收件人及附件。'],
+    ['草稿、团队内部和发布有何区别？','个人草稿自动保存在本机浏览器，包含动态正文和追加时处理好的图片，不上传。清除网站数据会删除草稿。团队内部（原草稿）对项目编辑成员可见，仍会同步你修改的进度和状态。发布后只读成员也能查看，BOSS 关注用于重点汇报。'],
+    ['怎么提醒同事或通知供应商？','铃铛发送站内提醒，可附目的和留言。金色头像需本人点击确认，已阅只表示看到。打开「我的待办」可回应新版本的请确认、请处理和请反馈，知会只需标记已阅。邮件为静态工票，不生成任务分享链接。清空主送和抄送只影响本封邮件。默认附历史摘要，选择全量通知可包含已发布历史动态的影响、下一步及勾选的图片和资源。引用的物料名称、联系人及公司默认勾选，收货信息需主动勾选。发送前请预览，核对收件人及附件。'],
     ['如何维护项目结论？','动态类型选「决策」并发布，再从这条动态设为有效结论。替换后仍能查到原动态。编辑来源会同步改变结论，重要变更建议新增决策。'],
     ['如何判断任务需要跟进？','选择 3 天内到期、进度不足 50%、7 天未更新或信息不完整等视图。任务摘要可选择等待客户、供应商或其他部门。进度参考仅作建议。'],
     ['保存成功了吗？','顶栏显示已同步才表示提交完成。离线时记录暂存本机，请使用同一浏览器和账号继续同步。若同事同时修改，请在同步队列核对两版内容。'],

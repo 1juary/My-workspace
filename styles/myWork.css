@@ -1,0 +1,30 @@
+/* Personal work and per-recipient reminder feedback */
+dialog.work-modal {width:min(710px,calc(100vw - 24px));max-height:90dvh;padding:18px;overflow:hidden}
+.work-modal[open] {display:flex;flex-direction:column}
+.work-modal .dialog-heading {margin:0 0 14px}
+.work-modal h2 {font-size:18px}
+.work-body {display:flex;min-height:0;flex-direction:column;gap:10px}
+.work-tabs,.work-card header {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.work-tabs button {border-radius:8px;font-size:13px;min-height:32px}
+.work-tabs button[aria-pressed=true],.work-card header>span {color:var(--aw-key);background:var(--aw-key-bg);border-color:transparent}
+.work-sub button {font-size:12px;background:transparent;border-color:transparent;border-radius:18px;padding:4px 9px;min-height:28px}
+.work-card header>span {font-weight:600;padding:3px 7px;border-radius:6px;font-size:12px}
+.work-card header button {color:var(--aw-key);font-weight:600;font-size:14px;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.work-list {overflow:auto;overscroll-behavior:contain;display:grid;gap:10px;min-height:0;padding:3px}
+.work-card {border:1px solid var(--aw-line);border-radius:12px;padding:14px;display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.work-card p {margin:0;white-space:pre-wrap}
+.work-card textarea {width:100%;resize:vertical;min-height:52px}
+.work-card .work-note {font-size:14px;line-height:1.65}
+.work-card .work-reply {background:var(--aw-soft);padding:6px 10px;border-radius:6px;color:var(--aw-secondary)}
+.work-person {font-weight:600}
+.work-feedback {color:var(--aw-key);font-size:13px}
+.work-feedback:empty {display:none}
+.work-list>.empty {margin:0}
+.aw .personal-note small {font-size:12px;color:var(--aw-muted)}
+.aw .personal-note .text-button {color:var(--aw-key);padding:3px}
+.aw .pm-message .text-button {display:inline-flex;color:var(--aw-key);margin-left:5px}
+@media(max-width:520px){
+  dialog.work-modal {padding:12px;max-height:94dvh}
+  .work-body>.work-tabs:first-child {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .work-card {padding:10px}
+}

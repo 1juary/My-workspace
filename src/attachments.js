@@ -155,6 +155,7 @@ export function imagePicker(existing='',fetchDrive){
   function accept(files){
     const batch=Array.isArray(files)?files:[files];
     pending++;
+    zone.dispatchEvent(new Event("processing"));
     queue=queue.then(async()=>{
       const errors=[];
       for(const file of batch){
@@ -175,7 +176,18 @@ export function imagePicker(existing='',fetchDrive){
   zone.ondragover=e=>e.preventDefault();
   zone.ondrop=e=>{e.preventDefault();e.stopPropagation();void accept([...e.dataTransfer.files]);};
   render();
-  return {zone,accept,read(){
+  return {zone,accept,processing:()=>pending>0,
+    draftPhotos:()=>photos.map(url=>({url,name:filenames.get(url)||''})),
+    restorePhotos(items){
+      if(pending)throw Error('请等待图片处理完成');
+      if(items.length>6 || items.some(x=>!/^data:image\/jpeg;base64,/i.test(x.url)) ||
+          items.reduce((n,x)=>n+x.url.length,0)>7000000)throw Error('草稿图片无效，请重新添加');
+      photos.splice(0,photos.length,...items.map(x=>x.url));
+      filenames.clear();
+      for(const item of items)filenames.set(item.url,item.name);
+      render();
+    },
+    read(){
     if(pending)throw Error('图片仍在处理，请稍候');
     if(photos.join('\n')===existing)return {};
     if(!photos.length)return {Image_URL:''};
