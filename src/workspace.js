@@ -1,4 +1,5 @@
 import {imageUrls,imagePreview} from './attachments.js';
+import {conversations,recipientDiff} from './conversations.js';
 import {previewMail} from './mailPreview.js';
 import {permitted} from './access.js';
 import {drawerLayout} from './drawerEdit.js';
@@ -251,7 +252,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     });
     const shell = dialog(row ? '编辑资源' : '新增资源', form);
   }
-  function openMention(update) {
+  function openMention(update,reply=null) {
     if(update._sync||current().syncPending(update.Task_ID))return notify('任务有未同步的修改，请同步后再发送');
     if (mode !== 'gas') return notify('连接 GAS 后可发送邮件通知');
     const people = mentionPeople(current().model.people);
@@ -261,6 +262,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const project = ctx.model.projectById.get(update.Project_ID);
     const projectName = project?.Project_Code?.trim() || project?.Project_Name?.trim() || update.Project_ID;
     const taskTitle = task?.Task_Name || '项目动态';
+    const tracked=!!(task&&ctx.snapshot.activity?.guide?.mailConversations);
+    if(reply&&!tracked)return notify('请更新 GAS 并刷新后再追加');
     const recipients = mentionRecipients(people, task);
     const subjectFor=scope=>mailLabels('['+projectName+'] '+taskTitle+' · 进展同步',scope).slice(0,160);
     const subject = field('主题', 'subject', {
@@ -360,6 +363,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
             subject.input.value=subject.input.value.replaceAll(name,()=>label).slice(0,160);
         }
       }
+      if(reply)subject.input.value=reply.subject;
       lastScope=scope;
       const quote=String(update.Fact||'').replace(/〔(?:ITM|CNT)-[^〔〕]+〕/g,t=>{
         const label=mailLabels(t,scope);
@@ -375,7 +379,9 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     body.append(message.wrapper,quoted,options,extraBox,sensitive,hint);
     function draft(){
       const scope=scopeValues();
-      return {extraHistoryIds:selectedExtra().map(e=>e.row.Update_ID),fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
+      const thread=reply?{thread:reply.thread,parent:reply.parent,latest:reply.latest,noteOnly:only.input.checked}:{};
+      if(thread.noteOnly)return {...thread,extraHistoryIds:[],fullHistory:false,updateId:update.Update_ID,subject:reply.subject,message:message.input.value,includeCurrent:false,includeHistory:false,includeImages:false,includeResources:false};
+      return {...thread,extraHistoryIds:selectedExtra().map(e=>e.row.Update_ID),fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
     }
     const ruleStatus = el('p', '正在加载默认收件人…', 'mention-rule-status muted');
     ruleStatus.setAttribute('role', 'status');
@@ -386,9 +392,30 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     },'mail-clear');
     const ruleBar=el('div','','mail-rule-bar');
     ruleBar.append(ruleStatus,clearList);
+    if(tracked)ruleBar.append(button(reply?'切换会话':'追加到已有会话',()=>conversations(ctx,update,()=>shell.close()),'mail-clear'));
+    const only=field('仅追加留言（不含动态、历史、图片及资源）','noteOnly',{type:'checkbox',value:!!reply?.noteOnly});
     const scopeBar=el('div','','mail-scope-bar');
     scopeBar.append(full,options);
     sensitive.before(scopeBar);
+    if(reply){
+      subject.input.readOnly=true;
+      recipients.prefill(reply);
+      checks.includeHistory.input.checked=false;
+      checks.includeImages.input.checked=false;
+      checks.includeResources.input.checked=false;
+      ruleStatus.textContent='原会话追加 · 不自动引用往来正文';
+      const extras=el('div');
+      extras.append(quoted,scopeBar,sensitive,extraBox,hint);
+      body.prepend(only.wrapper);
+      body.append(extras);
+      only.input.onchange=()=>{
+        updateOptions();
+        extras.hidden=only.input.checked;
+        message.input.required=only.input.checked;
+        if(only.input.checked)message.wrapper.hidden=false;
+      };
+      only.input.onchange();
+    }
     compose.append(ruleBar, recipients.envelope, recipients.quick, body);
     const preview = el('div', '', 'mail-body-wrap');
     preview.hidden = true;
@@ -488,7 +515,14 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         return;
       }
       // Older GAS requires confirmShare. Never let it silently send a public link.
-      const payload = {...draft(),toIds,ccIds,confirmStatic:true};
+      const payload = {...draft(),toIds,ccIds,confirmStatic:true,trackConversation:tracked};
+      if(reply){
+        const emails=ids=>ids.map(id=>people.find(r=>r.DRI_ID===id).Email_or_Contact.trim());
+        const to=emails(toIds),cc=emails(ccIds);
+        payload.confirmRecipients=[to.join(','),cc.join(',')];
+        const diff=recipientDiff(reply.first,to.map(x=>x.toLowerCase()),cc.map(x=>x.toLowerCase()));
+        if(!confirm(['追加至 '+reply.subject,'主送：'+to.join(', '),'抄送：'+(cc.join(', ')||'无'),diff||'与原名单一致',payload.noteOnly?'仅追加留言':'包含本次勾选的内容','确认发送？'].join('\n')))return;
+      }
       if(payload.fullHistory){delete payload.confirmStatic;payload.confirmFullHistory=true;}
       if(payload.extraHistoryIds.length){
         delete payload.confirmStatic;
@@ -503,6 +537,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
       for(const e of extra)e.input.disabled=true;
+      only.input.disabled=true;
       clearList.disabled=full.disabled=true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
@@ -514,20 +549,27 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         status.textContent = result.notificationStatus === 'sent'
           ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
         if (result.notificationStatus === 'sent') recipients.remember();
+        if(result.indexPending)status.textContent='已发出，会话索引未保存，请联系管理员关联原件，勿重发。';
       } catch (error) {
+        if(tracked&&['NETWORK','TIMEOUT','BAD_JSON','HTTP'].includes(error.code)){
+          status.textContent='发送结果待核实。请先检查已发送邮件及会话，勿重新发送。';
+          return;
+        }
         status.textContent = error.message==='请确认分享此条动态'?'请先更新并重新部署静态邮件版 GAS。邮件未发送。':error.message;
         send.disabled = false;
         for(const e of extra)e.input.disabled=false;
         clearList.disabled=full.disabled=false;
         recipients.setDisabled(false);
-        message.input.readOnly = subject.input.readOnly = false;
+        only.input.disabled=false;
+        message.input.readOnly=false;
+        subject.input.readOnly=!!reply;
         for(const {input} of Object.values(checks))input.disabled=false;
         editTab.disabled=previewTab.disabled=false;
       }
     });
     if (ctx.member) form.prepend(el('p', '工作台代发 · 回复至 ' + ctx.member.email,'muted'));
     const shell = dialog('邮件通知', form, 'mail-modal');
-    if (notificationRules) {
+    if (notificationRules&&!reply) {
       void notificationRules('resolveNotificationRule', {
         projectId: update.Project_ID, taskId: update.Task_ID || ''
       }).then(rule => {
@@ -542,7 +584,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       }).catch(() => {
         if (shell.open) ruleStatus.textContent = '无法加载默认名单，可以手动选择收件人。';
       });
-    } else ruleStatus.hidden = true;
+    } else ruleStatus.hidden = !reply;
   }
   function openImage(kind, row) {
     if(row?._sync&&row.Image_URL?.includes('data:'))return notify('图片正在上传，请同步后再编辑');

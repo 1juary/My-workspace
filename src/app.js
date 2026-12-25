@@ -759,7 +759,7 @@ const workspace = createWorkspace({ submit: submitAction, notify, activityCall: 
   const target=live?.Update_Log.find(u=>u.Update_ID===payload.updateId);
   if(live?.Task_Master.find(t=>t.Task_ID===target?.Task_ID)?._sync)throw Error('任务尚未同步，请稍后发送');
   if(visibleSnapshot(current)?.data.Update_Log.find(u=>u.Update_ID===payload.updateId)?._sync)throw Error('该动态尚未同步，请稍后发送');
-  const result = await current.api.call('notifyUpdateGroup', payload, id);
+  const result = await current.api.call(payload.trackConversation?'sendConversation':'notifyUpdateGroup', payload, id);
   if (session === current && current.snapshot && result.notificationReceipts?.length) {
     const receipts = new Map((current.snapshot.notificationReceipts || []).map(item => [item.id, item]));
     for (const item of result.notificationReceipts) receipts.set(item.id, item);

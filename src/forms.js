@@ -201,13 +201,13 @@ export function captureForm(ctx, kind, options = {}) {
     const kindField = add('动态类型', 'Update_Type', { choices: updateOptions, value: risk?.type || 'Progress' });
     if (risk) kindField.disabled = true;
     add('日期', 'Update_Date', { required: true, type: 'date', value: today() });
-    const fact = add('客观事实', 'Fact', { type: 'textarea', required: true, maxLength: 10000, value: risk?.fact || '' });
+    const fact = add('客观事实', 'Fact', { type: 'textarea', required: true, maxLength: 10000, value: options.mailQuote || risk?.fact || '' });
     if (risk?.flow && !task) fact.readOnly = true;
     add('影响评估', 'Impact', { type: 'textarea', value: risk?.impact || '', maxLength: 10000 });
     add('下一步行动', 'Next_Step', { type: 'textarea', value: risk?.next || '', maxLength: 10000 });
     status = add('更新后状态', 'Status_After_Update', { choices: [none('保持现状'), ...selectStatus] });
     progress = add('更新后进度（%）', 'Progress_After_Update', { type: 'number', min: 0, max: 100, step: 'any' });
-    add('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: 'Published' });
+    add('发布状态', 'Publish_Status', { choices: [['Draft', '团队内部'], ['Published', '已发布']], value: options.mailQuote?'Draft':'Published' });
     add('BOSS 关注 · 本条动态', 'Boss_Attention', { type: 'checkbox' });
   }
   function setTaskChoices() {
