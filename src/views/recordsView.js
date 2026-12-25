@@ -1,3 +1,4 @@
+import {dossierButton} from '../dossier.js';
 import {proposalButton} from '../proposals.js';
 import {changesButton} from '../recent.js';
 import {workButton} from '../myWork.js';
@@ -227,7 +228,7 @@ export function renderRecords(ctx) {
       .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
     count.textContent = rows.length + ' 条任务';
     quickViews(count,ctx,state,draw);
-    count.append(workButton(ctx,day),changesButton(ctx));
+    count.append(workButton(ctx,day),changesButton(ctx),dossierButton(ctx));
     const pickedCount = model.tasks.filter(t => meetingIds().has(t.Task_ID)).length;
     const launchBtn = button(pickedCount ? `周会投屏 (${pickedCount})` : '周会投屏', () => openMeetingModal(ctx, () => draw(true)), 'pm-filter meeting-launch-btn' + (pickedCount ? ' meeting-launch' : ''));
     launchBtn.dataset.taskIds = model.tasks.map(t => t.Task_ID).join(',');
