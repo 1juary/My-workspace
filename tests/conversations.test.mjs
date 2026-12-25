@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addresses,recipientDiff} from '../src/conversations.js';
+import {historySources,addresses,recipientDiff} from '../src/conversations.js';
 
 const me='sender@example.org',a='a@example.org',b='b@example.org',c='c@example.org',d='d@example.org';
 const original={to:[a,b],cc:[c],sent:true};
@@ -20,4 +20,17 @@ test('recipient review covers added and removed addresses and role switches',()=
  const diff=recipientDiff(original,[c,d],[a]);
  for(const label of ['新增','移除','改主送','改抄送'])assert.ok(diff.includes(label));
  assert.equal(recipientDiff(original,[b,a],[c]),'');
+});
+
+test('unsent update can use previously mailed updates, scoped and sorted by latest receipt',()=>{
+ const current={Task_ID:'T',Project_ID:'P',Update_ID:'new'};
+ const rows=[current,...['old','second','archived','other','outside'].map(Update_ID=>({...current,Update_ID}))];
+ rows[3].Publish_Status='Archived';
+ rows[4].Task_ID='other';
+ rows[5].Project_ID='other';
+ const snap={data:{Update_Log:rows},notificationReceipts:rows.slice(1).map((u,i)=>({taskId:'T',updateId:u.Update_ID,sentAt:'2026-12-1'+i}))};
+ assert.deepEqual(historySources(snap,current).map(r=>r.Update_ID),['second','old']);
+ snap.notificationReceipts.push({updateId:'old',taskId:'T',assignedAt:'2026-12-24'});
+ assert.deepEqual(historySources(snap,current).map(r=>r.Update_ID),['old','second']);
+ assert.equal(historySources({...snap,notificationReceipts:[]},current).length,0);
 });

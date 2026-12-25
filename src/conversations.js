@@ -18,6 +18,18 @@ export function recipientDiff(original,to,cc){
   return changes.filter(([,list])=>list.length).map(([k,list])=>k+'：'+list.join('、')).join('\n');
 }
 
+export function historySources(snapshot,update){
+  const times=new Map();
+  for(const r of snapshot.notificationReceipts||[]){
+    if(!update.Task_ID||r.taskId!==update.Task_ID||!r.updateId)continue;
+    const time=Date.parse(r.sentAt||r.assignedAt);
+    if(Number.isFinite(time))times.set(r.updateId,Math.max(times.get(r.updateId)||0,time));
+  }
+  return snapshot.data.Update_Log.filter(u=>u.Task_ID===update.Task_ID&&u.Project_ID===update.Project_ID&&
+    u.Publish_Status!=='Archived'&&!u._sync&&times.has(u.Update_ID))
+    .sort((a,b)=>times.get(b.Update_ID)-times.get(a.Update_ID));
+}
+
 export function conversations(ctx,update,closeCompose){
   const body=el('div','','work-body'),shell=dialog('邮件会话 · 当前任务',body,'work-modal');
   const status=el('p','','muted'),list=el('div','','work-list');
@@ -74,7 +86,7 @@ export function conversations(ctx,update,closeCompose){
           if(!groups.has(r.thread))groups.set(r.thread,[]);
           groups.get(r.thread).push(r);
         }
-        if(!groups.size)list.append(el('p','暂无会话，可从本次动态新建邮件。'));
+        if(!groups.size)list.append(el('p','暂无已关联会话。若之前发过邮件，请先由管理员关联历史邮件。'));
         for(const [id,rows] of [...groups].reverse()){
           const last=rows[rows.length-1];
           const active=rows.some(r=>r.update===update.Update_ID);
@@ -85,15 +97,40 @@ export function conversations(ctx,update,closeCompose){
     });
   }
   function search(){
-    page(async()=>{
-      const {items}=await call('search');
-      return ()=>{
-        list.append(button('返回',home));
-        status.textContent='按本次动态的发信时间和任务编号检索，最多检查 40 封。请核对原件后再关联。';
-        if(!items.length)list.append(el('p','未找到匹配的已发送邮件，原通知记录仍保留。'));
-        for(const item of items)render(item,null);
-      };
-    });
+    const sources=historySources(ctx.snapshot,update);
+    ++revision;
+    list.replaceChildren(button('返回',home));
+    if(!sources.length){
+      status.textContent='该任务没有可检索的历史发信记录。请刷新工作台，或返回查看已关联的会话。';
+      return;
+    }
+    const label=el('label','选择发过邮件的动态（最近发送优先）','field');
+    const select=el('select');
+    select.style.maxWidth='100%';
+    for(const row of sources){
+      const title=[row.Update_Date,row.Update_ID===update.Update_ID?'当前动态':'',String(row.Fact||'').trim().slice(0,42)||row.Update_ID].filter(Boolean).join(' · ');
+      select.append(new Option(title,row.Update_ID));
+    }
+    label.append(select);
+    list.append(label);
+    const lookup=async()=>{
+      const version=++revision,sourceId=select.value;
+      while(list.lastChild!==label)list.lastChild.remove();
+      status.textContent='正在查找所选动态的已发送邮件…';
+      try{
+        const {items}=await call('search',{updateId:sourceId});
+        if(version!==revision||!shell.open)return;
+        status.textContent='请核对原件。关联后可在原会话中追加当前动态（'+(update.Update_Date||update.Update_ID)+'）。';
+        if(!items.length)list.append(el('p','该动态没有匹配的未关联邮件。可切换其他动态，或返回查看已关联会话。'));
+        for(const item of items)render(item,null,null,sourceId);
+      }catch(e){
+        if(version!==revision||!shell.open)return;
+        status.textContent=e.message;
+        list.append(button('重试',lookup));
+      }
+    };
+    select.onchange=lookup;
+    void lookup();
   }
   function thread(id){
     page(async()=>{
@@ -113,7 +150,7 @@ export function conversations(ctx,update,closeCompose){
       };
     });
   }
-  function render(m,items,mailbox){
+  function render(m,items,mailbox,sourceId){
     const box=card(),content=el('div'),actions=el('div','','update-actions');
     const label=m.sent?({initial:'首次发送',followup:'追加动态',note:'追加留言',linked:'已关联原件'}[m.kind]||'已发送'):m.privateReply?'单独回复':'收到回复';
     box.append(el('strong',date(m.at)+' · '+label),el('div',m.subject),el('small','发件人 '+m.from.join(', ')+' ｜ 主送 '+m.to.join(', ')+' ｜ 抄送 '+(m.cc.join(', ')||'无'),'muted'),content,actions);
@@ -128,7 +165,7 @@ export function conversations(ctx,update,closeCompose){
       if(added.length)box.append(el('small','原名单外参与人：'+added.join('、'),'risk'));
       if(m.privateReply)box.append(el('small','单独回复，引用到动态前请确认分享范围。','muted'));
     }
-    const args={thread:m.thread,messageId:m.id,...(!items?{candidate:m.id}:{})};
+    const args={thread:m.thread,messageId:m.id,...(!items?{candidate:m.id,updateId:sourceId}:{})};
     function append(mode){
       const first=items.find(x=>x.sent);
       const target=addresses(items,m,mode,[mailbox,ctx.member?.email]);
@@ -205,9 +242,9 @@ export function conversations(ctx,update,closeCompose){
         if(!items){
           const id=crypto.randomUUID();
           const link=button('确认关联此邮件',async()=>{
-            if(!confirm('确认将该原件关联到本次动态？'))return;
+            if(!confirm('确认将原件关联到所选的历史动态？当前动态不会自动发送。'))return;
             link.disabled=true;
-            try{await ctx.notificationRules('linkConversation',{updateId:update.Update_ID,candidate:m.id,confirmLink:true},id);home();}
+            try{await ctx.notificationRules('linkConversation',{updateId:sourceId,candidate:m.id,confirmLink:true},id);if(shell.open)thread(m.thread);}
             catch(e){status.textContent=e.message;link.disabled=false;}
           });
           actions.append(link);
