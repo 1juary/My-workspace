@@ -30,7 +30,7 @@ export function historySources(snapshot,update){
     .sort((a,b)=>times.get(b.Update_ID)-times.get(a.Update_ID));
 }
 
-export function conversations(ctx,update,closeCompose){
+export function conversations(ctx,update,closeCompose,direct){
   const body=el('div','','work-body'),shell=dialog('邮件会话 · 当前任务',body,'work-modal');
   const status=el('p','','muted'),list=el('div','','work-list');
   body.append(status,list);
@@ -91,7 +91,7 @@ export function conversations(ctx,update,closeCompose){
           const last=rows[rows.length-1];
           const active=rows.some(r=>r.update===update.Update_ID);
           card().append(el('strong',last.subject),el('small',(active?'本条动态':'同一任务')+' · 已关联 '+rows.length+' 封 · '+date(last.at),'muted'),
-            button('查看原件与回复',()=>thread(id)));
+            button('直接追加最新一封',()=>quick(id,last.id),'primary'),button('查看原件与回复',()=>thread(id)));
         }
       };
     });
@@ -132,6 +132,29 @@ export function conversations(ctx,update,closeCompose){
     select.onchange=lookup;
     void lookup();
   }
+    function useMessage(m,items,mailbox,mode,confirmed=false){
+      const first=items.find(x=>x.sent);
+      const target=addresses(items,m,mode,[mailbox,ctx.member?.email]);
+      const directory=new Map(mentionPeople(ctx.model.people).map(x=>[x.Email_or_Contact.trim().toLowerCase(),x.DRI_ID]));
+      const missing=[...target.to,...target.cc].filter(x=>!directory.has(x));
+      if(missing.length&&!confirm('以下邮箱不在有效通讯录中，不会自动加入。请核对后手动选择：\n'+missing.join('\n')))return;
+      if(closeCompose&&!confirmed&&!confirm('将按所选会话重填收件人和发送选项，保留当前留言。继续？'))return;
+      const ids=list=>list.map(x=>directory.get(x)).filter(Boolean);
+      const memo=closeCompose?.();shell.close();
+      ctx.openMention(update,{thread:m.thread,parent:m.id,latest:items.at(-1).id,subject:first.subject,
+        memo,previous:m.sent?m:null,first,toIds:ids(target.to),ccIds:ids(target.cc),noteOnly:mode!=='original',mode});
+    }
+  async function quick(id,messageId,confirmed=false){
+    status.textContent='正在读取原名单…';
+    try{
+      const {items,mailbox}=await call('thread',{thread:id});
+      if(!shell.open)return;
+      const prior=items.find(x=>x.sent&&x.id===messageId);
+      if(!prior)throw Error('原邮件不可用，请返回查看其他会话');
+      status.textContent='';
+      useMessage(prior,items,mailbox,'original',confirmed);
+    }catch(e){status.textContent=e.message;}
+  }
   function thread(id){
     page(async()=>{
       const {items,mailbox}=await call('thread',{thread:id});
@@ -146,7 +169,7 @@ export function conversations(ctx,update,closeCompose){
           const count=replies.filter(m=>m.from.includes(email)).length;
           summary.append(el('div',(role==='to'?'主送　':'抄送　')+email+' · '+(count?'已回复 '+count+' 次':'暂未收到回复')));
         }
-        for(const item of items)render(item,items,mailbox);
+        for(const item of [...items].reverse())render(item,items,mailbox);
       };
     });
   }
@@ -166,18 +189,7 @@ export function conversations(ctx,update,closeCompose){
       if(m.privateReply)box.append(el('small','单独回复，引用到动态前请确认分享范围。','muted'));
     }
     const args={thread:m.thread,messageId:m.id,...(!items?{candidate:m.id,updateId:sourceId}:{})};
-    function append(mode){
-      const first=items.find(x=>x.sent);
-      const target=addresses(items,m,mode,[mailbox,ctx.member?.email]);
-      const directory=new Map(mentionPeople(ctx.model.people).map(x=>[x.Email_or_Contact.trim().toLowerCase(),x.DRI_ID]));
-      const missing=[...target.to,...target.cc].filter(x=>!directory.has(x));
-      if(missing.length&&!confirm('以下邮箱不在有效通讯录中，不会自动加入。请核对后手动选择：\n'+missing.join('\n')))return;
-      if(closeCompose&&!confirm('切换会话将替换当前编辑内容和收件人，继续？'))return;
-      const ids=list=>list.map(x=>directory.get(x)).filter(Boolean);
-      end();
-      ctx.openMention(update,{thread:m.thread,parent:m.id,latest:items.at(-1).id,subject:first.subject,
-        first,toIds:ids(target.to),ccIds:ids(target.cc),noteOnly:mode!=='original',mode});
-    }
+    const append=mode=>useMessage(m,items,mailbox,mode);
     const open=button('查看完整邮件',async()=>{
       open.disabled=true;
       content.textContent='正在读取原件…';
@@ -239,19 +251,20 @@ export function conversations(ctx,update,closeCompose){
               }));
           }
         }
+        open.remove();
+      }catch(e){content.textContent=e.message;open.disabled=false;}
+    });
         if(!items){
           const id=crypto.randomUUID();
-          const link=button('确认关联此邮件',async()=>{
-            if(!confirm('确认将原件关联到所选的历史动态？当前动态不会自动发送。'))return;
+          const link=button(closeCompose?'关联并追加':'确认关联此邮件',async()=>{
+            if(!closeCompose&&!confirm('确认将原件关联到所选的历史动态？当前动态不会自动发送。'))return;
+            if(closeCompose&&!confirm('关联该历史动态并使用原主抄送名单，保留当前留言。不会自动发送。'))return;
             link.disabled=true;
-            try{await ctx.notificationRules('linkConversation',{updateId:sourceId,candidate:m.id,confirmLink:true},id);if(shell.open)thread(m.thread);}
+            try{await ctx.notificationRules('linkConversation',{updateId:sourceId,candidate:m.id,confirmLink:true},id);if(shell.open){if(closeCompose)await quick(m.thread,m.id,true);else thread(m.thread);}}
             catch(e){status.textContent=e.message;link.disabled=false;}
           });
           actions.append(link);
         }
-        open.remove();
-      }catch(e){content.textContent=e.message;open.disabled=false;}
-    });
     actions.append(open);
     if(!ctx.member){
       const link=el('a','在 Gmail 中查看');
@@ -265,5 +278,7 @@ export function conversations(ctx,update,closeCompose){
       if(!m.sent)actions.append(button('回复此人',()=>append('one')),button('回复全部',()=>append('all')));
     }
   }
-  home();
+  if(direct==='search')search();
+  else if(direct)void quick(direct.thread,direct.id);
+  else home();
 }

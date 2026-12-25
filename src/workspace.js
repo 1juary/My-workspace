@@ -377,9 +377,53 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     for(const {input} of Object.values(checks))input.onchange=updateOptions;
     updateOptions();
     body.append(message.wrapper,quoted,options,extraBox,sensitive,hint);
+    const prior=reply?.previous;
+    const quoteToggle=field('正文末尾附上上次邮件文字','quotePrevious',{type:'checkbox'});
+    const excerpt=field('历史文字摘录（可删减，不含图片和附件）','quotedMail',{type:'textarea',maxLength:10000});
+    let preparing=false;
+    if(prior){
+      const box=el('section','','quoted-card');
+      const note=el('small','正在读取上次已发邮件…','muted');
+      const heading=el('strong','上次发送 · '+new Date(prior.at).toLocaleString()+' · 主送 '+prior.to.length+' 人 / 抄送 '+prior.cc.length+' 人');
+      box.append(heading,el('div',prior.subject),note);
+      body.append(box);
+      preparing=true;
+      const load=async()=>{
+        try{
+          const data=await notificationRules('mailConversation',{op:'detail',thread:prior.thread,messageId:prior.id,updateId:update.Update_ID});
+          const template=document.createElement('template');
+          template.innerHTML=data.html||'';
+          template.content.querySelectorAll('head,style,script,blockquote').forEach(n=>n.remove());
+          template.content.querySelectorAll('br,div,p,tr').forEach(n=>n.after('\n'));
+          const raw=(data.text||template.content.textContent||'').split(/\n—— 上次邮件 · /)[0].trim();
+          if(!raw){note.textContent='未取得可引用的正文，本次仅发新内容。';return;}
+          const capable=ctx.snapshot.activity.guide.mailQuote;
+          excerpt.input.value=raw.slice(0,10000);
+          excerpt.input.rows=5;
+          excerpt.input.style.cssText='width:100%;height:112px;resize:vertical';
+          excerpt.input.readOnly=!capable;
+          const priorSet=new Set([...prior.to,...prior.cc]);
+          const allowed=()=>['to','cc'].every(role=>recipients.ids(role).every(id=>priorSet.has(people.find(p=>p.DRI_ID===id)?.Email_or_Contact.trim().toLowerCase())));
+          const toggle=quoteToggle.input;
+          const details=el('details');
+          details.append(el('summary','查看上次邮件文字'),excerpt.wrapper);
+          quoteToggle.wrapper.classList.add('opt-check');
+          if(capable)box.append(quoteToggle.wrapper);
+          box.append(details);
+          toggle.checked=!!capable&&allowed()&&raw.length<=10000&&reply.mode==='original';
+          details.open=toggle.checked;
+          toggle.onchange=()=>{if(toggle.checked)details.open=true;};
+          note.textContent=!capable?'当前仅供查看。更新 GAS 后可附上历史文字。':
+            (raw.length>10000?'仅显示前 10000 字。':'')+'摘录按原文发送，不受物料和联系人选项影响。新增收件人时不可引用。';
+        }catch(e){note.textContent='无法读取上次邮件，仅发送新内容。'+e.message;}
+        finally{preparing=false;}
+      };
+      void load();
+    }
     function draft(){
       const scope=scopeValues();
       const thread=reply?{thread:reply.thread,parent:reply.parent,latest:reply.latest,noteOnly:only.input.checked}:{};
+      if(quoteToggle.input.checked)thread.quotedMail=excerpt.input.value.trim();
       if(thread.noteOnly)return {...thread,extraHistoryIds:[],fullHistory:false,updateId:update.Update_ID,subject:reply.subject,message:message.input.value,includeCurrent:false,includeHistory:false,includeImages:false,includeResources:false};
       return {...thread,extraHistoryIds:selectedExtra().map(e=>e.row.Update_ID),fullHistory:full.getAttribute('aria-pressed')==='true',updateId:update.Update_ID,subject:subject.input.value,message:scope.includeCurrent?message.input.value:'',...scope};
     }
@@ -392,7 +436,8 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     },'mail-clear');
     const ruleBar=el('div','','mail-rule-bar');
     ruleBar.append(ruleStatus,clearList);
-    if(tracked)ruleBar.append(button(reply?'切换会话':'追加到已有会话',()=>conversations(ctx,update,()=>shell.close()),'mail-clear'));
+    const switchThread=direct=>conversations(ctx,update,()=>{shell.close();return message.input.value;},direct);
+    if(tracked)ruleBar.append(button(reply?'切换会话':'追加到已有会话',()=>switchThread(),'mail-clear'));
     const only=field('仅追加留言（不含动态、历史、图片及资源）','noteOnly',{type:'checkbox',value:!!reply?.noteOnly});
     const scopeBar=el('div','','mail-scope-bar');
     scopeBar.append(full,options);
@@ -400,10 +445,11 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     if(reply){
       subject.input.readOnly=true;
       recipients.prefill(reply);
+      message.input.value=reply.memo||'';
       checks.includeHistory.input.checked=false;
       checks.includeImages.input.checked=false;
       checks.includeResources.input.checked=false;
-      ruleStatus.textContent='原会话追加 · 不自动引用往来正文';
+      ruleStatus.textContent='原会话追加 · 不引用私人回复';
       const extras=el('div');
       extras.append(quoted,scopeBar,sensitive,extraBox,hint);
       body.prepend(only.wrapper);
@@ -415,6 +461,25 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         if(only.input.checked)message.wrapper.hidden=false;
       };
       only.input.onchange();
+    }
+    if(tracked&&!reply){
+      const recent=el('div','','mail-rule-bar');
+      recent.hidden=true;
+      compose.append(recent);
+      void notificationRules('mailConversation',{op:'list',updateId:update.Update_ID}).then(({records})=>{
+        if(!shell.open||send.disabled)return;
+        const sorted=[...records].sort((a,b)=>b.at-a.at);
+        if(sorted.length){
+          const last=sorted[0];
+          const label=el('span','最近会话 · '+new Date(last.at).toLocaleDateString()+'　'+last.subject);
+          label.style.cssText='min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+          label.title=last.subject;
+          recent.append(label,button('追加至此会话',()=>switchThread(last),'mail-clear'));
+        }else if(!ctx.member&&ctx.snapshot.notificationReceipts?.some(r=>r.taskId===update.Task_ID)){
+          recent.append(el('span','此任务曾发过邮件，可沿用原会话。'),button('选择历史邮件',()=>switchThread('search'),'mail-clear'));
+        }else return;
+        recent.hidden=false;
+      }).catch(()=>{ /* Manual conversation picker remains available. */ });
     }
     compose.append(ruleBar, recipients.envelope, recipients.quick, body);
     const preview = el('div', '', 'mail-body-wrap');
@@ -444,6 +509,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if (!open) return;
       previewMeta.textContent='正在生成静态邮件预览…';
       try {
+        if(preparing)throw Error('上次邮件正在读取，请稍后重新预览');
         const request=draft();
         const groups=[];
         function collect(kind,row,label){
@@ -507,6 +573,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (send.disabled || !form.reportValidity()) return;
+      if(preparing){status.textContent='上次邮件读取中，请稍后核对再发送。';return;}
       const ids = recipients.ids;
       const toIds = ids('to');
       const ccIds = ids('cc');
@@ -520,8 +587,12 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         const emails=ids=>ids.map(id=>people.find(r=>r.DRI_ID===id).Email_or_Contact.trim());
         const to=emails(toIds),cc=emails(ccIds);
         payload.confirmRecipients=[to.join(','),cc.join(',')];
+        if(quoteToggle.input.checked&&!payload.quotedMail){status.textContent='请填写历史摘录或取消引用。';return;}
+        if(payload.quotedMail&&[...to,...cc].some(x=>![...prior.to,...prior.cc].includes(x.toLowerCase()))){
+          status.textContent='本次有新增收件人，请取消历史正文引用，避免转发原件信息。';return;
+        }
         const diff=recipientDiff(reply.first,to.map(x=>x.toLowerCase()),cc.map(x=>x.toLowerCase()));
-        if(!confirm(['追加至 '+reply.subject,'主送：'+to.join(', '),'抄送：'+(cc.join(', ')||'无'),diff||'与原名单一致',payload.noteOnly?'仅追加留言':'包含本次勾选的内容','确认发送？'].join('\n')))return;
+        if(!confirm(['追加至 '+reply.subject,'主送：'+to.join(', '),'抄送：'+(cc.join(', ')||'无'),diff||'与原名单一致',payload.noteOnly?'追加留言':'包含本次勾选的内容',payload.quotedMail?'附上历史原文摘录 '+payload.quotedMail.length+' 字（含原有敏感信息，请确认已核对）':'不附历史邮件正文','确认发送？'].join('\n')))return;
       }
       if(payload.fullHistory){delete payload.confirmStatic;payload.confirmFullHistory=true;}
       if(payload.extraHistoryIds.length){
@@ -537,6 +608,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       if (pending?.signature !== signature) pending = { signature, id: crypto.randomUUID() };
       send.disabled = true;
       for(const e of extra)e.input.disabled=true;
+      quoteToggle.input.disabled=excerpt.input.disabled=true;
       only.input.disabled=true;
       clearList.disabled=full.disabled=true;
       recipients.setDisabled(true);
@@ -560,6 +632,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         for(const e of extra)e.input.disabled=false;
         clearList.disabled=full.disabled=false;
         recipients.setDisabled(false);
+        quoteToggle.input.disabled=excerpt.input.disabled=false;
         only.input.disabled=false;
         message.input.readOnly=false;
         subject.input.readOnly=!!reply;
