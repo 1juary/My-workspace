@@ -262,7 +262,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     const project = ctx.model.projectById.get(update.Project_ID);
     const projectName = project?.Project_Code?.trim() || project?.Project_Name?.trim() || update.Project_ID;
     const taskTitle = task?.Task_Name || '项目动态';
-    const tracked=!!(task&&ctx.snapshot.activity?.guide?.mailConversations);
+    const tracked=false;
     if(reply&&!tracked)return notify('请更新 GAS 并刷新后再追加');
     const recipients = mentionRecipients(people, task);
     const subjectFor=scope=>mailLabels('['+projectName+'] '+taskTitle+' · 进展同步',scope).slice(0,160);
@@ -408,13 +408,10 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
           const details=el('details');
           details.append(el('summary','查看上次邮件文字'),excerpt.wrapper);
           quoteToggle.wrapper.classList.add('opt-check');
-          if(capable)box.append(quoteToggle.wrapper);
           box.append(details);
-          toggle.checked=!!capable&&allowed()&&raw.length<=10000&&reply.mode==='original';
-          details.open=toggle.checked;
-          toggle.onchange=()=>{if(toggle.checked)details.open=true;};
-          note.textContent=!capable?'当前仅供查看。更新 GAS 后可附上历史文字。':
-            (raw.length>10000?'仅显示前 10000 字。':'')+'摘录按原文发送，不受物料和联系人选项影响。新增收件人时不可引用。';
+          toggle.checked=false;
+          details.open=false;
+          note.textContent='已关联历史邮件并复原主送/抄送，默认不附历史邮件正文。';
         }catch(e){note.textContent='无法读取上次邮件，仅发送新内容。'+e.message;}
         finally{preparing=false;}
       };
@@ -436,8 +433,6 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
     },'mail-clear');
     const ruleBar=el('div','','mail-rule-bar');
     ruleBar.append(ruleStatus,clearList);
-    const switchThread=direct=>conversations(ctx,update,()=>{shell.close();return message.input.value;},direct);
-    if(tracked)ruleBar.append(button(reply?'切换会话':'追加到已有会话',()=>switchThread(),'mail-clear'));
     const only=field('仅追加留言（不含动态、历史、图片及资源）','noteOnly',{type:'checkbox',value:!!reply?.noteOnly});
     const scopeBar=el('div','','mail-scope-bar');
     scopeBar.append(full,options);
@@ -461,25 +456,6 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         if(only.input.checked)message.wrapper.hidden=false;
       };
       only.input.onchange();
-    }
-    if(tracked&&!reply){
-      const recent=el('div','','mail-rule-bar');
-      recent.hidden=true;
-      compose.append(recent);
-      void notificationRules('mailConversation',{op:'list',updateId:update.Update_ID}).then(({records})=>{
-        if(!shell.open||send.disabled)return;
-        const sorted=[...records].sort((a,b)=>b.at-a.at);
-        if(sorted.length){
-          const last=sorted[0];
-          const label=el('span','最近会话 · '+new Date(last.at).toLocaleDateString()+'　'+last.subject);
-          label.style.cssText='min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-          label.title=last.subject;
-          recent.append(label,button('追加至此会话',()=>switchThread(last),'mail-clear'));
-        }else if(!ctx.member&&ctx.snapshot.notificationReceipts?.some(r=>r.taskId===update.Task_ID)){
-          recent.append(el('span','此任务曾发过邮件，可沿用原会话。'),button('选择历史邮件',()=>switchThread('search'),'mail-clear'));
-        }else return;
-        recent.hidden=false;
-      }).catch(()=>{ /* Manual conversation picker remains available. */ });
     }
     compose.append(ruleBar, recipients.envelope, recipients.quick, body);
     const preview = el('div', '', 'mail-body-wrap');

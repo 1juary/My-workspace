@@ -848,7 +848,6 @@ export function taskDetails(ctx, task) {
       }));
       entry.append(tools);
       const receipts = receiptsByUpdate.get(update.Update_ID);
-      if(ctx.mode==='gas'&&permitted(ctx.member,'mail')&&ctx.snapshot.activity?.guide?.mailConversations&&update.Task_ID&&!update._sync)tools.append(button('邮件会话',()=>conversations(ctx,update)));
       if (receipts?.length) tools.append(notificationBadge(receipts));
     }
     list.append(entry);
