@@ -52,7 +52,8 @@ function harness(mailQuota = 1, gmailAuthorized = true) {
           files.set(blob, file);
           return file;
         }
-        const file = { getId: () => 'image-' + files.size };
+        const imageId='image-'+(files.size+1);
+        const file = { getId: () => imageId };
         files.set(blob.name, file);
         return file;
       },
@@ -158,7 +159,7 @@ function harness(mailQuota = 1, gmailAuthorized = true) {
   const call = (action, payload = {}, id = uuid(), options = {}) => context.doPost({ postData: { contents: JSON.stringify({
     token: config.API_TOKEN, action, client_request_id: id, payload, ...options
   }) } });
-  return { hold:v=>held=v, emailHtml: context.mentionEmailHtml_, call, seed, rows, uuid, sheets, batches, mail, cache, folders, projectFolder, config, metadata, seedMetadata, addSheet, jsonFiles,
+  return { context, hold:v=>held=v, emailHtml: context.mentionEmailHtml_, call, seed, rows, uuid, sheets, batches, mail, cache, folders, projectFolder, config, metadata, seedMetadata, addSheet, jsonFiles,
     legacyShare(follow=true) {
       const db=context.database_(config.SPREADSHEET_ID,config.DRIVE_ROOT_FOLDER_ID);
       return context.taskShareUrl_(db,db.tables.Task_Master.byId.get('T1').data,db.tables.Project_Master.byId.get('P001').data,
@@ -658,7 +659,11 @@ test('notification rules inherit, override and restore project defaults without 
   dri[2][dri[0].indexOf('Active')] = false;
   const invalid = h.call('resolveNotificationRule', scope);
   assert.deepEqual([invalid.source, invalid.toIds, invalid.ignoredIds], ['task', [], ['D2']]);
-  assert.equal(h.call('saveNotificationRule', { ...scope, active: false }).rule.ruleId, saved.ruleId);
+  assert.equal(h.call('saveNotificationRule',{...scope,active:false,expectedRevision:''}).code,'VERSION_CONFLICT');
+  const disabled=h.call('saveNotificationRule',{...scope,expectedRevision:saved.revision,active:false}).rule;
+  assert.equal(disabled.ruleId,saved.ruleId);
+  assert.equal(h.call('saveNotificationRule',{...scope,active:true,expectedRevision:saved.revision}).code,'VERSION_CONFLICT');
+  assert.equal(h.call('listNotificationRules').rules.find(r=>r.ruleId===saved.ruleId).revision,disabled.revision);
   assert.equal(h.call('resolveNotificationRule', scope).source, 'project');
   assert.equal(h.call('listNotificationRules').rules.length, 2);
   assert.equal(h.mail.length, 0);
@@ -702,6 +707,12 @@ test('drawer image endpoint serves only the current authorized Drive attachment'
   assert.equal(h.call('getDrawerImage',{...payload,original:true},h.uuid(),{token:''}).code,'UNAUTHORIZED');
   assert.equal(h.call('getDrawerImage', { ...payload, url: url.replace('image-1', 'other') }).code, 'NOT_FOUND');
   assert.equal(h.call('getDrawerImage', payload, h.uuid(), { token: '' }).code, 'UNAUTHORIZED');
+  const reader=newUser(h,80,'P001','Viewer');
+  const originalThumb=file.getThumbnail;
+  assert.equal(reader.call('getDrawerImage',payload).base64,'/9j/');
+  file.getThumbnail=()=>null;
+  assert.equal(reader.call('getDrawerImage',payload).code,'NOT_FOUND');
+  file.getThumbnail=originalThumb;
   const separate = h.folders.get(h.config.DRIVE_ROOT_FOLDER_ID);
   h.config.DRIVE_ROOT_FOLDER_ID = h.projectFolder.getId();
   h.config.WORKBENCH_ROOT_FOLDER_ID = separate.getId();
@@ -723,15 +734,22 @@ test('resource shares include folder shortcuts only when selected and preserve t
   assert.equal(h.call('saveResource', { ...scope, Resource_ID: 'R-alias', Resource_Name: 'Report slide',
     Link: url + '#slide=id.p2', Parent_Folder_URL: folder, expectedVersion: 0 }).ok, true);
   const payload = { title: 'Shared report', ids: ['R-main'] };
-  const first = h.call('saveResourceShare', payload).share;
+  const nonce=h.uuid();
+  const first = h.call('saveResourceShare', payload,nonce).share;
+  assert.equal(h.call('saveResourceShare',payload,nonce).deduplicated,true);
+  assert.equal(h.call('listResourceShares').shares.length,1);
   assert.ok(first);
   const read = () => h.call('readResourceShare', { fileId: first.fileId, secret: first.secret }).snapshot.rows;
   assert.equal(read()[0][3].parentFolderUrl, undefined);
   const changed = h.call('saveResourceShare', { ...payload, includeFolders: true, existing: first }).share;
-  assert.deepEqual(changed, first);
+  assert.equal(changed.fileId,first.fileId);
+  assert.equal(changed.secret,first.secret);
+  assert.notEqual(changed.revision,first.revision);
   assert.equal(read().length, 1);
   assert.equal(read()[0][3].parentFolderUrl, folder);
-  h.call('saveResourceShare', { ...payload, existing: first });
+  assert.equal(h.call('saveResourceShare',{...payload,existing:first}).code,'VERSION_CONFLICT');
+  assert.equal(h.call('revokeResourceShare',first).code,'VERSION_CONFLICT');
+  h.call('saveResourceShare', { ...payload, existing: changed });
   assert.equal(read()[0][3].parentFolderUrl, undefined);
 });
 
@@ -749,11 +767,11 @@ test('task and update images have no external click target when embedded', () =>
   assert.ok(emailHtml(snap, '', 'https://example.com/report', {update:[{url,cid:''}]}).includes(url));
 });
 
-function newUser(h,i,project='P001',role='Editor') {
+function newUser(h,i,project='P001',role='Editor',grants=[],projects=[]) {
   const token = createHash('sha256').update(randomUUID()).digest('hex');
   const email = 'demo'+i+'@example.com';
   const digest = createHash('sha256').update(token).digest('hex');
-  const add = h.call('teamAdd',{name:'User'+i,role,email,project,digest});
+  const add = h.call('teamAdd',{name:'User'+i,role,email,project,digest,grants,projects});
   assert.equal(add.ok,true,add.error);
   assert.ok(!JSON.stringify(add).includes(digest));
   const login = h.call('teamLogin',{},h.uuid(),{token});
@@ -817,7 +835,7 @@ test('team isolation, grants, session revocation and audit',()=>{
 });
 
 test('Reply-To from verified member record and lock released for mail',()=>{
-  const h=harness(), a=newUser(h,1,'*');
+  const h=harness(), a=newUser(h,1,'*','Editor',['mail']);
   h.seed('DRI_Master',{DRI_ID:'D1',DRI_Name:'Demo',Email_or_Contact:'demo@gmail.com'});
   h.seed('Update_Log',{Project_ID:'P001',Update_ID:'U1',Publish_Status:'Published',Fact:'test'});
   const r=a.call('notifyUpdateGroup',{updateId:'U1',confirmShare:true,toIds:['D1'],replyTo:'wrong@example.com'});
@@ -920,7 +938,9 @@ test('personal activity: explicit confirmation, automatic reads, retries and ind
   assert.equal(read(b).events[0].priority,true);
   assert.equal(read(h).sent[0].receipts.filter(r=>r.at).length,1);
   const extra={Task_ID:'T1',Update_ID:created.updateId,remindIds:[b.id]};
-  const res=a.call('sendReminder',extra);
+  const request=h.uuid();
+  const res=a.call('sendReminder',extra,request);
+  assert.ok(a.call('sendReminder',extra,request).deduplicated);
   assert.ok(res.ok,res.error);
   assert.equal(read(b).events.length,2);
   assert.equal(read(v).events.length,0);
@@ -990,7 +1010,7 @@ test('quick reminders: 10 clients, 200 sends including retries and 100 receipts 
 });
 
 test('guided collaboration: per-account aliases, scoped decisions, message privacy and concurrent changes',()=>{
-  const h=harness(),a=newUser(h,1),b=newUser(h,2),v=newUser(h,3,'P001','Viewer');
+  const h=harness(),a=newUser(h,1,'P001','Editor',['conclusion']),b=newUser(h,2,'P001','Editor',['conclusion']),v=newUser(h,3,'P001','Viewer');
   h.seed('Task_Master',{Task_ID:'T1',Project_ID:'P001',Task_Name:'test',DRI:'王',Collaborators:'李、陈'});
   const read=x=>x.call('getBootstrapData',{}).activity;
   const created=a.call('createUpdate',{Project_ID:'P001',Task_ID:'T1',Fact:'two',Update_Type:'Decision',Publish_Status:'Published',remindIds:[b.id],remindPurpose:'请确认',remindNote:'check'});
@@ -1086,17 +1106,22 @@ function staticFixture(){
 test('static mail preview matches delivery and omits sensitive references and task access',()=>{
   const {h,p}=staticFixture();
   assert.deepEqual(mailDefaults,{includeCurrent:true,includeHistory:true,includeImages:true,includeResources:true,
-    includeMaterials:false,includeContacts:false,includeShipping:false});
+    includeMaterials:true,includeContacts:true,includeShipping:false});
   const preview=h.call('previewStaticMail',p);
   assert.equal(preview.ok,true);
   assert.equal(h.mail.length,0);assert.equal(h.batches.length,0);
   assert.equal(h.call('notifyUpdateGroup',p).notificationStatus,'sent');
   const sent=h.mail[0];
   assert.equal(preview.html,sent.htmlBody);assert.equal(preview.subject,mailLabels(p.subject,p));
-  assert.doesNotMatch(JSON.stringify(sent),/NeverShow|HiddenSensor|VendorA|VendorB|000-TEST|TestStreet|ITM-003|CNT-|report\.html|qr_code|扫码|交互网页/);
+  assert.doesNotMatch(JSON.stringify(sent),/NeverShow|000-TEST|TestStreet|ITM-003|CNT-|report\.html|qr_code|扫码|交互网页/);
   for(const part of [sent.body,sent.htmlBody]){
-    for(const value of ['CurrentFact','Memo','ImpactValue','NextStep','PriorFact','current.png','task.png','TaskDoc','UpdateDoc','内含保密资料，未经许可，请勿转发'])
+    for(const value of ['HiddenSensor','VendorB','CurrentFact','Memo','ImpactValue','NextStep','PriorFact','current.png','task.png','TaskDoc','UpdateDoc','内含保密资料，未经许可，请勿转发'])
       assert.ok(part.includes(value),value);
+  }
+  for(const part of [sent.htmlBody,sent.body]){
+    assert.ok(part.indexOf('NextStep')<part.indexOf('current.png'));
+    assert.ok(part.indexOf('current.png')<part.indexOf('UpdateDoc'));
+    assert.ok(part.indexOf('task.png')<part.indexOf('TaskDoc'));
   }
   assert.equal(h.jsonFiles.size,0);
 });
@@ -1111,7 +1136,7 @@ test('all 16 combinations of static mail content switches apply to both formats'
       for(const [key,visible] of [['Memo',current],['CurrentFact',current],['NextStep',current],['PriorFact',history],['task.png',images],
         ['current.png',images&&current],['TaskDoc',resources],['UpdateDoc',resources&&current]])
         assert.equal(part.includes(key),visible,mask+' '+key);
-      assert.doesNotMatch(part,/NeverShow|HiddenSensor|VendorA|TestStreet/);
+      assert.doesNotMatch(part,/NeverShow|000-TEST|TestStreet/);
     }
     assert.equal(h.jsonFiles.size,0);
   }
@@ -1119,7 +1144,7 @@ test('all 16 combinations of static mail content switches apply to both formats'
 test('shipping cards expand only on the highlighted update with explicit consent',()=>{
   for(const flag of ['includeMaterials','includeContacts','includeShipping']){
     const {h,p}=staticFixture();
-    assert.equal(h.call('notifyUpdateGroup',{...p,[flag]:true}).notificationStatus,'sent');
+    assert.equal(h.call('notifyUpdateGroup',{...p,includeMaterials:false,includeContacts:false,[flag]:true}).notificationStatus,'sent');
     for(const part of [h.mail[0].body,h.mail[0].htmlBody]){
       assert.equal(part.includes('HiddenSensor'),flag==='includeMaterials');
       assert.equal(part.includes('VendorB'),flag==='includeContacts');
@@ -1151,8 +1176,502 @@ test('adjacent mail references use three colors without disclosing IDs or markin
   const data={...p,message,includeMaterials:true,includeContacts:true};
   const preview=h.call('previewStaticMail',data);
   assert.match(preview.html,/#edf3f1[^>]*>Widget<\/span><span[^>]+#f1eff6[^>]*>VendorB · Sam<\/span><span[^>]+#eaf2ff[^>]*>@Demo<\/span> test@Demo.com/);
+  assert.doesNotMatch(preview.html,/<details|<summary|引用资料|提及的 DRI|物料名称：|demo@example.com/i);
   h.call('notifyUpdateGroup',data);
   assert.equal(h.mail[0].htmlBody,preview.html);
   assert.doesNotMatch(JSON.stringify(h.mail[0]),/ITM-003|CNT-003|[\uE000-\uE003]/);
+  assert.doesNotMatch(h.mail[0].body,/引用资料/);
   assert.match(h.mail[0].body,/WidgetVendorB · Sam@Demo/);
+});
+
+test('multi-image task and update uploads preserve order and allow only their own saved files',()=>{
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ZkAAAAASUVORK5CYII=';
+  for(const kind of ['Task','Update']){
+    const h=harness(),table=kind==='Task'?'Task_Master':'Update_Log';
+    const base={Project_ID:'P001',...(kind==='Task'?{Task_Name:'Photo'}:{Fact:'Photo'})};
+    assert.equal(h.call('create'+kind,{...base,imageBase64:Array(7).fill(png)}).code,'INVALID_INPUT');
+    const id=h.uuid(),input={...base,imageBase64:[png,png,png]};
+    h.reject();
+    assert.equal(h.call('create'+kind,input,id).code,'SERVICE_ERROR');
+    const created=h.call('create'+kind,input,id,{delta:true});
+    assert.equal(created.ok,true);
+    const revisions=kind==='Task'?'taskRevisions':'updateRevisions';
+    const target=created.taskId||created.updateId;
+    assert.equal(created.delta.rows[0].revision,h.call('getBootstrapData')[revisions][target]);
+    const col=h.rows(table)[0].indexOf('Image_URL'),row=h.rows(table)[1],urls=row[col].split('\n');
+    assert.equal(new Set(urls).size,3);
+    const edit={kind,recordId:row[0],previousUrl:row[col],previousDescription:''};
+    assert.equal(h.call('editImage',{...edit,imageBase64:['https://example.com/foreign.png']}).code,'INVALID_INPUT');
+    assert.equal(h.call('editImage',{...edit,imageBase64:[urls[0],urls[2],png]}).ok,true);
+    const after=h.rows(table)[1][col].split('\n');
+    assert.deepEqual(after.slice(0,2),[urls[0],urls[2]]);
+    assert.equal(after.length,3);
+    assert.equal(h.call('editImage',{...edit,Image_URL:''}).code,'VERSION_CONFLICT');
+    const caption=h.call('editImage',{...edit,previousUrl:after.join('\n'),Image_Description:'说明'},h.uuid(),{delta:true});
+    assert.equal(caption.delta.rows[0].row.Image_Description,'说明');
+    assert.equal(caption.delta.rows[0].revision,h.call('getBootstrapData')[revisions][target]);
+    const cleared=h.call('editImage',{...edit,previousUrl:after.join('\n'),previousDescription:'说明',Image_URL:''},h.uuid(),{delta:true});
+    assert.equal(cleared.delta.rows[0].revision,h.call('getBootstrapData')[revisions][target]);
+    assert.ok(!h.rows(table)[1][col]);
+  }
+});
+test('six photos per group use two compact rows in mail and respect the image switch',()=>{
+  const {h,p}=staticFixture();
+  for(const table of ['Task_Master','Update_Log']){
+    const rows=h.rows(table);
+    rows[1][rows[0].indexOf('Image_URL')]=Array.from({length:6},(_,i)=>{
+      const id=table+'-'+i;
+      h.jsonFiles.set(id,{isTrashed:()=>false,getSize:()=>3,getMimeType:()=>'image/png',
+        getParents:()=>({hasNext:()=>true,next:()=>h.folders.get(h.config.DRIVE_ROOT_FOLDER_ID)}),
+        getBlob:()=>({getBytes:()=>[1,2,3],getContentType:()=>'image/png'})});
+      return 'https://drive.google.com/file/d/'+id+'/view';
+    }).join('\n');
+  }
+  const preview=h.call('previewStaticMail',p);
+  assert.equal((preview.html.match(/data:image\/png;base64,AQID/g)||[]).length,12);
+  h.call('notifyUpdateGroup',p);
+  const mail=h.mail[0];
+  assert.equal(Object.keys(mail.inlineImages).length,12);
+  assert.doesNotMatch(mail.htmlBody,/<a\b[^>]*>\s*<img src="cid:/i);
+  assert.doesNotMatch(preview.html,/<a\b[^>]*>\s*<img src="data:/i);
+  assert.equal((mail.body.match(/drive.google.com/g)||[]).length,12);
+  assert.equal((mail.htmlBody.match(/height="90"/g)||[]).length,12);
+  h.call('notifyUpdateGroup',{...p,includeImages:false});
+  assert.doesNotMatch(h.mail[1].htmlBody+h.mail[1].body,/drive.google.com|cid:/);
+  const task=h.rows('Task_Master');
+  task[1][task[0].indexOf('Image_URL')]='https://drive.google.com/file/d/Update_Log-0/view';
+  const repeated=h.call('previewStaticMail',{...p,fullHistory:true});
+  assert.equal(repeated.fullHistory,true);
+  assert.equal(repeated.html.split('data:image/png;base64,AQID').length-1,7);
+  assert.doesNotMatch(repeated.html,/src="cid:/);
+});
+
+test('full mail includes published history only, without disclosing saved shipping details',()=>{
+  const {h,p}=staticFixture();
+  const input={...p,fullHistory:true,confirmFullHistory:true};
+  h.seed('Update_Log',{Update_ID:'U5',Task_ID:'T1',Project_ID:'P001',Publish_Status:'Published',
+    Fact:'Older'+'.'.repeat(460)+'EndOfFacts',Impact:'PriorImpact <script>bad</script>',Next_Step:'PriorNext',
+    Image_URL:'https://example.com/p1.png\nhttps://example.com/p2.png',Image_Description:'OldPhoto'});
+  assert.equal(h.call('editImage',{kind:'Update',recordId:'U5',previousUrl:'https://example.com/p1.png\nhttps://example.com/p2.png',
+    previousDescription:'',Image_Description:'OldPhoto'}).ok,true);
+  h.seed('Resource_Master',{Resource_ID:'R5',Resource_Name:'OldWeb',Link:'https://example.com/site'});
+  h.seed('Update_Resource_Relation',{Relation_ID:'R5',Update_ID:'U5',Resource_ID:'R5'});
+  assert.equal(h.call('notifyUpdateGroup',{...p,fullHistory:true}).code,'INVALID_INPUT');
+  const preview=h.call('previewStaticMail',input);
+  assert.equal(preview.fullHistory,true);
+  assert.equal(h.call('notifyUpdateGroup',input).notificationStatus,'sent');
+  assert.equal(h.mail[0].htmlBody,preview.html);
+  assert.doesNotMatch(preview.html,/<script>/);
+  for(const body of [preview.html,h.mail[0].body]){
+    for(const word of ['EndOfFacts','PriorImpact','PriorNext','OldWeb','example.com/site','p1.png','p2.png','OldPhoto'])assert.ok(body.includes(word),word);
+    const positions=['PriorImpact','PriorNext','p1.png','p2.png','example.com/site'].map(word=>body.indexOf(word));
+    assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
+    assert.doesNotMatch(body,/NeverShow|000-TEST|TestStreet/);
+  }
+  const excluded=h.call('previewStaticMail',{...input,includeImages:false,includeResources:false,includeContacts:false});
+  assert.match(excluded.html,/PriorImpact/);
+  assert.doesNotMatch(excluded.html,/OldWeb|p1.png|p2.png|OldPhoto|VendorA|VendorB/);
+  assert.doesNotMatch(h.call('previewStaticMail',p).html,/EndOfFacts|PriorImpact|PriorNext|OldWeb|p1.png/);
+  assert.doesNotMatch(h.call('previewStaticMail',{...input,includeHistory:false}).html,/Older|PriorImpact|PriorNext|OldWeb|p1.png/);
+});
+test('oversized full mail fails without sending a truncated history',()=>{
+  const {h,p}=staticFixture();
+  for(let i=0;i<25;i++)h.seed('Update_Log',{Update_ID:'H'+i,Task_ID:'T1',Project_ID:'P001',Publish_Status:'Published',Impact:'情况'.repeat(650)});
+  assert.equal(h.call('notifyUpdateGroup',{...p,fullHistory:true,confirmFullHistory:true}).code,'INVALID_INPUT');
+  assert.equal(h.mail.length,0);
+});
+
+test('resource rows align inside history and attach only matching directory icons',()=>{
+  const {h,p}=staticFixture();
+  for(const [id,name,type] of [['R-file','TestReport','Document'],['R-folder','TestReport · 所在目录','Folder'],['Archive','Independent','Folder']]){
+    h.seed('Resource_Master',{Resource_ID:id,Resource_Name:name,Resource_Type:type,Link:'https://example.com/'+id,Scope:'Project',Owner_Project_ID:'P001'});
+    h.seed('Update_Resource_Relation',{Relation_ID:'L-'+id,Resource_ID:id,Update_ID:'U2',Relation_Type:'Evidence'});
+  }
+  h.addSheet('Resource_Folder_Relation',501,[['Resource_ID','Parent_Folder_URL','Legacy_Folder_Resource_ID'],
+    ['Task','https://example.com/task-parent',''],['Update','https://example.com/current-parent','']]);
+  const data={...p,fullHistory:true,confirmFullHistory:true};
+  const {html}=h.call('previewStaticMail',data);
+  assert.equal((html.match(/&#128193;/gu)||[]).length,3);
+  assert.equal((html.match(/TestReport/g)||[]).length,1);
+  assert.match(html,/href="https:\/\/example.com\/R-folder"[^>]*>&#128193; 目录<\/a>/u);
+  assert.match(html,/Independent/);
+  assert.doesNotMatch(html,/TestReport · 所在目录/);
+  assert.doesNotMatch(html.slice(html.indexOf('PriorFact'),html.indexOf('TestReport')),/sheet-pad/);
+  assert.equal(h.call('notifyUpdateGroup',data).notificationStatus,'sent');
+  assert.equal(h.mail[0].htmlBody,html);
+  assert.match(h.mail[0].body,/TestReport：https:\/\/example.com\/R-file\n  所在目录：https:\/\/example.com\/R-folder/);
+  assert.doesNotMatch(h.call('previewStaticMail',{...data,includeResources:false}).html,/📁|TestReport|Independent|task-parent/u);
+});
+
+test('only expressly selected published cross-project history on the same task enters the mail',()=>{
+  const {h,p}=staticFixture();
+  h.seed('Project_Master',{Project_ID:'P002',Project_Code:'Other'});
+  for(const [id,task,status] of [['Cross','T1','Published'],['Unrelated','T2','Published'],['DraftExtra','T1','Draft'],['NotChosen','T1','Published']]){
+    h.seed('Update_Log',{Project_ID:'P002',Task_ID:task,Update_ID:id,Update_Date:'2026-12-09',Fact:id+'Fact',Impact:id+'Impact',Publish_Status:status});
+  }
+  const data={...p,confirmStatic:false,fullHistory:true,extraHistoryIds:['Cross']};
+  assert.doesNotMatch(h.call('previewStaticMail',{...p,fullHistory:true}).html,/CrossFact/);
+  const preview=h.call('previewStaticMail',data);
+  assert.match(preview.html,/CrossFact/);
+  assert.match(preview.html,/CrossImpact/);
+  assert.doesNotMatch(preview.html,/NotChosenFact|UnrelatedFact|DraftExtraFact/);
+  for(const id of ['Unrelated','DraftExtra','U1','unknown']){
+    assert.equal(h.call('previewStaticMail',{...data,extraHistoryIds:[id]}).code,'INVALID_INPUT');
+  }
+  assert.equal(h.call('notifyUpdateGroup',data).code,'INVALID_INPUT');
+  assert.equal(h.call('notifyUpdateGroup',{...data,confirmExtraHistory:true}).notificationStatus,'sent');
+  assert.equal(h.mail[0].htmlBody,preview.html);
+});
+
+test('role grants, stable author identity, multi-project isolation and revocation',()=>{
+ const h=harness();
+ for(const id of ['P002','P003'])h.seed('Project_Master',{Project_ID:id,Project_Code:id});
+ const a=newUser(h,11,'P001','Editor',[],['P002']),b=newUser(h,12),v=newUser(h,13,'P001','Viewer');
+ const view=a.call('getBootstrapData');
+ assert.deepEqual(Array.from(view.data.Project_Master,x=>x.Project_ID),['P001','P002']);
+ assert.equal(a.call('createTask',{Project_ID:'P003',Task_Name:'X'}).code,'NOT_FOUND');
+ for(const call of ['adminWrite','adminOverview','previewStaticMail','setConclusion','teamList','saveResource','contactDetail'])
+   assert.equal(a.call(call,{}).code,'FORBIDDEN',call);
+ assert.equal(v.call('itemCatalog',{}).code,'FORBIDDEN');
+ const task=a.call('createTask',{Task_Name:'Demo',Project_ID:'P001'}).taskId;
+ const u=a.call('createUpdate',{Project_ID:'P001',Task_ID:task,Fact:'Hello',Publish_Status:'Published'}).updateId;
+ const edit={Task_ID:task,Update_ID:u,Fact:'New',baseUpdate:{Fact:'Hello'}};
+ assert.equal(b.call('editUpdate',edit).code,'FORBIDDEN');
+ assert.equal(b.call('editImage',{kind:'Update',recordId:u,previousUrl:'',previousDescription:''}).code,'FORBIDDEN');
+ assert.equal(a.call('editUpdate',edit).ok,true);
+ assert.equal(a.call('editUpdate',{...edit,Boss_Attention:true}).code,'FORBIDDEN');
+ const data=v.call('getBootstrapData').data;
+ assert.equal(data.Update_Log[0].Fact,'New');
+ assert.ok(!('Created_By' in data.Task_Master[0])&&!('Owner_Member_ID' in data.Update_Log[0])&&!('Drive_Root_Folder_ID' in data.Project_Master[0]));
+ const change={id:b.id,name:'User12',email:b.email,role:'Editor',project:'P001',expected:0,grants:['others']};
+ assert.ok(h.call('teamEdit',change).ok);
+ assert.ok(b.call('editUpdate',{...edit,Fact:'2',baseUpdate:{Fact:'New'}}).ok);
+ assert.ok(h.call('teamEdit',{...change,expected:1,grants:[]}).ok);
+ assert.equal(b.call('editUpdate',edit).code,'FORBIDDEN');
+ const expected=a.call('getBootstrapData').updateRevisions[u];
+ assert.equal(b.call('withdrawUpdate',{Update_ID:u,expected}).code,'FORBIDDEN');
+ assert.ok(a.call('withdrawUpdate',{Update_ID:u,expected}).ok);
+ assert.equal(v.call('getBootstrapData').data.Update_Log.length,0);
+ const version=h.call('adminOverview').version;
+ assert.ok(h.call('adminWrite',{action:'restore',recordId:u,table:'Update_Log',version}).ok);
+ assert.equal(v.call('getBootstrapData').data.Update_Log.length,1);
+});
+test('admin edit, transfer, archive, stale version guard and recovery',()=>{
+ const h=harness();
+ const write=(table,action,recordId,fields={},version=h.call('adminOverview').version)=>h.call('adminWrite',{table,action,recordId,fields,version,reason:'test'});
+ const version=h.call('adminOverview').version;
+ const p=write('Project_Master','save','P001',{Project_Name:'New',Active:true,Project_Status:'正常'});
+ assert.ok(p.ok,p.error);
+ assert.equal(write('Project_Master','save','P001',{},version).code,'VERSION_CONFLICT');
+ const a=write('DRI_Master','save','',{DRI_Name:'One',Active:true}),b=write('DRI_Master','save','',{DRI_Name:'Two',Active:true});
+ assert.ok(a.ok&&b.ok);
+ const t=h.call('createTask',{Project_ID:'P001',Task_Name:'A',DRI:'One'}).taskId;
+ assert.equal(write('DRI_Master','archive',a.recordId).code,'CONFLICT');
+ assert.ok(write('DRI_Master','transfer',a.recordId,{target:b.recordId}).ok);
+ assert.equal(h.call('getBootstrapData').data.Task_Master[0].DRI,'Two');
+ assert.ok(write('DRI_Master','archive',a.recordId).ok);
+ assert.ok(write('DRI_Master','restore',a.recordId).ok);
+ assert.equal(write('Task_Master','move',t,{Project_ID:'P001',Parent_Task_ID:t}).code,'INVALID_INPUT');
+ assert.ok(write('Task_Master','archive',t).ok);
+ assert.ok(write('Task_Master','restore',t).ok);
+});
+
+test('permission bounds on sharing, reused resources, own links and read-only original access',()=>{
+ const h=harness(),a=newUser(h,21),b=newUser(h,22),v=newUser(h,23,'P001','Viewer');
+ const id=a.call('createTask',{Project_ID:'P001',Task_Name:'A'}).taskId;
+ const obj={ownerType:'Task',ownerId:id,resource:{Resource_Name:'Demo',Link:'https://example.com/demo',Relation_Type:'Input'}};
+ assert.ok(a.call('attachResource',obj).ok);
+ const link=h.call('getBootstrapData').data.Task_Resource_Relation[0];
+ assert.equal(b.call('attachResource',{...obj,resource:{...obj.resource,Parent_Folder_URL:'https://example.com/other'}}).code,'FORBIDDEN');
+ const unlink={ownerType:'Task',relationId:link.Relation_ID};
+ assert.equal(b.call('removeResourceLink',unlink).code,'FORBIDDEN');
+ assert.ok(a.call('removeResourceLink',unlink).ok);
+ assert.equal(v.call('getDrawerImage',{original:true}).code,'FORBIDDEN');
+ assert.equal(a.call('notifyUpdateGroup',{toIds:[]}).code,'FORBIDDEN');
+ assert.equal(a.call('getBootstrapData').data.Resource_Master.length,1);
+});
+test('admin category rename, merge and transfer are atomic with related tasks and updates',()=>{
+ const h=harness();
+ h.addSheet('Category_Master',511,[['Category_ID','Category_Name','Sort_Order','Active','Notes'],['A','Alpha',1,true,''],['B','Beta',2,true,'']]);
+ h.seed('Project_Master',{Project_ID:'P002',Project_Name:'Second'});
+ const write=(table,action,recordId,fields)=>h.call('adminWrite',{version:h.call('adminOverview').version,table,action,recordId,fields,reason:'check'});
+ const task=h.call('createTask',{Project_ID:'P001',Task_Name:'demo',Category:'Alpha'}).taskId;
+ const u=h.call('createUpdate',{Project_ID:'P001',Task_ID:task,Fact:'test',Publish_Status:'Published'}).updateId;
+ const read=()=>h.call('getBootstrapData').data;
+ assert.ok(write('Category_Master','save','A',{Category_Name:'ABC',Sort_Order:1,Active:true}).ok);
+ assert.equal(read().Task_Master[0].Category,'ABC');
+ assert.ok(write('Category_Master','merge','A',{target:'B'}).ok);
+ assert.equal(read().Task_Master[0].Category,'Beta');
+ assert.ok(write('Task_Master','move',task,{Project_ID:'P002'}).ok);
+ assert.equal(read().Update_Log[0].Project_ID,'P002');
+ const target=h.call('createTask',{Project_ID:'P002',Task_Name:'dest',Category:'Beta'}).taskId;
+ assert.ok(write('Task_Master','merge',task,{target}).ok);
+ assert.equal(read().Update_Log.find(r=>r.Update_ID===u).Task_ID,target);
+});
+
+test('static mail resolves scoped published references and masks missing targets',()=>{
+  const {h,p}=staticFixture();
+  h.seed('Update_Log',{Update_ID:'URef',Task_ID:'T1',Project_ID:'P001',Publish_Status:'Published',Update_Date:'2026-12-21',
+    Fact:'CheckRef 〔TASK:T1〕 / 〔UPDATE:URef〕 / 〔TASK:Missing〕'});
+  const preview=h.call('previewStaticMail',{...p,fullHistory:true});
+  assert.match(preview.html,/CheckRef/);
+  assert.match(preview.html,/2026-12-21 动态/);
+  assert.match(preview.html,/【引用不可用】/);
+  assert.doesNotMatch(preview.html,/〔TASK:|〔UPDATE:/);
+});
+
+test('member retries preserve the last change without exposing its receipt',()=>{
+  const h=harness(),id=h.uuid();
+  const p={name:'Alice',role:'Editor',email:'alice@example.com',project:'P001',digest:'b'.repeat(64)};
+  const first=h.call('teamAdd',p,id);
+  assert.ok(first.ok,first.error);
+  const second=h.call('teamAdd',p,id);
+  assert.ok(second.deduplicated);
+  assert.deepEqual(second.members,first.members);
+  assert.ok(!JSON.stringify(second).includes('lastWrite'));
+  assert.equal(h.call('teamAdd',{...p,name:'Another'},id).code,'REQUEST_CONFLICT');
+  const disable={id:first.members.find(m=>m.name==='Alice').id,expected:0},next=h.uuid();
+  assert.ok(h.call('teamDisable',disable,next).ok);
+  assert.ok(h.call('teamDisable',disable,next).deduplicated);
+});
+
+test('personal DRI selection compares the previously displayed name',()=>{
+  const h=harness();
+  h.seed('DRI_Master',{DRI_ID:'D1',DRI_Name:'Alice'});
+  const id=h.uuid(),p={expected:'',value:'Alice'};
+  assert.ok(h.call('setMyDri',p,id).ok);
+  assert.ok(h.call('setMyDri',p,id).deduplicated);
+  assert.equal(h.call('setMyDri',{expected:'',value:''}).code,'VERSION_CONFLICT');
+  assert.ok(h.call('setMyDri',{expected:'Alice',value:''}).ok);
+});
+
+test('queue review returns field authors only for scoped records and never raw journal history',()=>{
+  const h=harness(),a=newUser(h,1);
+  h.seed('Project_Master',{Project_ID:'P002'});
+  const other=h.call('createTask',{Project_ID:'P002',Task_Name:'Other'}).taskId;
+  const id=h.call('createTask',{Project_ID:'P001',Task_Name:'Initial'}).taskId;
+  for(const [task,project] of [[other,'P002'],[id,'P001']]){
+    const data=h.call('getBootstrapData');
+    const t=data.data.Task_Master.find(x=>x.Task_ID===task);
+    assert.ok(h.call('updateTask',{Task_ID:task,Task_Name:'Changed',baseTask:{Task_Name:t.Task_Name,Project_ID:project}}).ok);
+  }
+  assert.deepEqual(a.call('getBootstrapData',{review:{task:other}}).fieldAuthors,{});
+  const authors=a.call('getBootstrapData',{review:{task:id}}).fieldAuthors;
+  assert.equal(authors.Task_Name.actor,'管理员');
+  assert.deepEqual(Object.keys(authors.Task_Name).sort(),['actor','at']);
+  assert.equal(a.call('getBootstrapData').fieldAuthors,undefined);
+});
+
+test('reminder receipts match the sender snapshot and replay only once',()=>{
+  const h=harness(),b=newUser(h,1);
+  h.seed('Task_Master',{Task_ID:'T1',Project_ID:'P001',Task_Name:'demo'});
+  h.seed('Update_Log',{Update_ID:'U1',Task_ID:'T1',Project_ID:'P001',Publish_Status:'Published'});
+  for(const Update_ID of [undefined,'U1']){
+    const before=h.call('getBootstrapData').syncVersion;
+    const p={Task_ID:'T1',Update_ID,remindIds:[b.id],remindNote:'demo'},id=h.uuid();
+    const result=h.call('sendReminder',p,id,{delta:true});
+    assert.equal(result.before,before);
+    assert.equal(result.version,id);
+    assert.deepEqual(result.sentReminder,h.call('getBootstrapData').activity.sent[0]);
+    assert.ok(h.call('sendReminder',p,id,{delta:true}).deduplicated);
+  }
+  assert.equal(b.call('getBootstrapData').activity.events.length,2);
+});
+
+test('work inbox: per-person state, explicit read, idempotent reply, version conflict and privacy',()=>{
+  const h=harness(),a=newUser(h,1),b=newUser(h,2),other=newUser(h,3),viewer=newUser(h,4,'P001','Viewer');
+  h.seed('Task_Master',{Task_ID:'T1',Project_ID:'P001',Task_Name:'demo'});
+  const get=x=>x.call('getBootstrapData').activity;
+  const id=h.uuid();
+  const result=h.call('sendReminder',{Task_ID:'T1',remindPurpose:'请处理',remindIds:[a.id,b.id,viewer.id]},id,{delta:true});
+  assert.deepEqual(result.sentReminder,get(h).sent[0]);
+  assert.ok(a.call('markActivity',{ids:[id],confirm:true}).ok);
+  assert.equal(get(a).events.length,0);
+  assert.ok(get(a).inbox[0].readAt);
+  const p={Task_ID:'T1',eventId:id,status:'接受',expected:''};
+  assert.equal(other.call('respondReminder',p).code,'FORBIDDEN');
+  assert.equal(h.call('respondReminder',p).code,'FORBIDDEN');
+  assert.equal(a.call('respondReminder',{...p,Task_ID:'wrong'}).code,'FORBIDDEN');
+  const req=h.uuid();
+  const before=h.batches.length;
+  const r=a.call('respondReminder',p,req);
+  assert.ok(r.ok,r.error);
+  assert.ok(a.call('respondReminder',p,req).deduplicated);
+  assert.equal(h.batches.length,before+1);
+  assert.equal(a.call('respondReminder',{...p,status:'完成',text:'done'}).code,'VERSION_CONFLICT');
+  const version=h.uuid();
+  assert.ok(a.call('respondReminder',{...p,status:'反馈阻塞',expected:req,text:'waiting'},version).ok);
+  const finish={...p,status:'完成',text:'ready',expected:version};
+  assert.ok(a.call('respondReminder',finish).ok);
+  assert.equal(a.call('respondReminder',finish).code,'VERSION_CONFLICT');
+  assert.equal(get(h).sent[0].receipts.find(x=>x.name==='User1').responses.length,3);
+  assert.equal(get(b).inbox[0].responses.length,0);
+  assert.equal(get(other).inbox.length,0);
+  assert.ok(viewer.call('respondReminder',{...p,status:'完成',text:'confirmed'}).ok);
+  assert.equal(get(viewer).events.length,0);
+  assert.equal(get(viewer).inbox[0].responses[0].closed,true);
+  assert.equal(h.rows('Update_Log').length,1); // header only
+  assert.equal(h.mail.length,0);
+});
+test('work inbox: purpose validation, publication, private note and archive checks',()=>{
+  const h=harness(),a=newUser(h,1),viewer=newUser(h,2,'P001','Viewer');
+  h.seed('Task_Master',{Task_ID:'T1',Project_ID:'P001',Task_Name:'demo'});
+  const send=purpose=>{
+    const id=h.uuid();
+    const res=h.call('createUpdate',{Project_ID:'P001',Task_ID:'T1',Fact:'body',Publish_Status:'Published',remindIds:[a.id],remindPurpose:purpose,remindNote:'private'},id);
+    assert.ok(res.ok,res.error);
+    return {eventId:id,Task_ID:'T1',Update_ID:res.updateId,expected:''};
+  };
+  const ack=send('知会');
+  assert.equal(a.call('respondReminder',{...ack,status:'接受'}).code,'FORBIDDEN');
+  assert.equal(a.call('getBootstrapData').activity.inbox.length,0);
+  const p=send('请确认'),req=h.uuid();
+  assert.equal(a.call('respondReminder',{...p,status:'完成',text:'x'}).code,'INVALID_INPUT');
+  assert.ok(a.call('respondReminder',{...p,status:'补充说明',text:'please clarify'},req).ok);
+  assert.ok(a.call('respondReminder',{...p,status:'不同意',text:'no',expected:req}).ok);
+  assert.ok(!JSON.stringify(viewer.call('getBootstrapData').activity).includes('private'));
+  const feedback=send('请反馈');
+  assert.equal(a.call('respondReminder',{...feedback,status:'已反馈',text:' '}).code,'INVALID_INPUT');
+  assert.ok(a.call('respondReminder',{...feedback,status:'已反馈',text:'ok'}).ok);
+  const hidden=send('请确认');
+  const edit=h.call('withdrawUpdate',{Update_ID:hidden.Update_ID,expected:h.call('getBootstrapData').updateRevisions[hidden.Update_ID]});
+  assert.ok(edit.ok,edit.error);
+  assert.equal(a.call('respondReminder',{...hidden,status:'确认'}).code,'FORBIDDEN');
+});
+
+test('proposal ownership, discussion, atomic decision, replay and withdrawal',()=>{
+ const h=harness(),a=newUser(h,1),b=newUser(h,2),v=newUser(h,3,'P001','Viewer');
+ h.seed('Task_Master',{Task_ID:'T1',Project_ID:'P001',Task_Name:'demo',Category:'项目记录'});
+ const list=u=>u.call('getBootstrapData').activity.guide.proposals;
+ const send=(u,p,id=h.uuid())=>u.call('proposal',{Task_ID:'T1',Project_ID:'P001',...p},id);
+ const init={op:'open',owner:b.id,question:'Q',options:'A\nB',reason:'internal'};
+ assert.equal(send(v,init).ok,false);
+ assert.equal(send(a,{...init,owner:v.id}).ok,false);
+ const result=send(a,init);assert.ok(result.ok,result.error);
+ const cardId=result.cardId;
+ assert.equal(list(v).length,0);
+ const first=list(b)[0];
+ const choice={op:'decide',cardId,expected:first.version,choice:'B',explanation:'ok',follow:'review',dri:'QA'};
+ assert.equal(send(a,choice).code,'FORBIDDEN');
+ assert.ok(send(a,{op:'comment',cardId,expected:first.version,message:'why'}).ok);
+ assert.equal(send(b,choice).code,'VERSION_CONFLICT');
+ const updated=list(b)[0]; assert.equal(updated.messages[0].text,'why');
+ choice.expected=updated.version;
+ assert.equal(send(b,{...choice,choice:'Z'}).ok,false);
+ const id=h.uuid(),done=send(b,choice,id);assert.ok(done.ok,done.error);
+ assert.ok(send(b,choice,id).deduplicated);
+ assert.equal(send(b,choice).ok,false);
+ assert.equal(h.rows('Update_Log').length,2);
+ assert.equal(h.rows('Task_Master').length,3);
+ assert.equal(list(a)[0].update,done.updateId);
+ assert.equal(list(a)[0].state,'decided');
+ assert.ok(!JSON.stringify(v.call('getBootstrapData').activity).includes('internal'));
+ assert.ok(h.call('withdrawUpdate',{Update_ID:done.updateId,expected:h.call('getBootstrapData').updateRevisions[done.updateId]}).ok);
+ assert.equal(list(a)[0].state,'inactive');
+ const second=send(a,init);
+ assert.ok(send(a,{op:'cancel',cardId:second.cardId,expected:second.cardId}).ok);
+ assert.equal(list(a)[0].state,'cancelled');
+});
+
+test('project dossiers: scope, administrator, conflicting versions, audit and replay',()=>{
+ const h=harness();
+ h.seed('Project_Master',{Project_ID:'P002',Project_Code:'Other'});
+ const v=newUser(h,1,'P001','Viewer'), e=newUser(h,2,'P001','Editor');
+ const list=u=>u.call('getBootstrapData').activity.guide.dossiers;
+ const p={Project_ID:'P001',expected:'',baseline:'A'};
+ const id=h.uuid();
+ for(const user of [e,v])assert.equal(user.call('saveDossier',p).code,'FORBIDDEN');
+ const first=h.call('saveDossier',p,id);
+ assert.ok(first.ok,first.error);
+ assert.equal(h.call('saveDossier',p,id).deduplicated,true);
+ assert.equal(h.call('saveDossier',p).code,'VERSION_CONFLICT');
+ assert.ok(h.call('saveDossier',{...p,expected:id,baseline:'B'}).ok);
+ assert.ok(h.call('saveDossier',{...p,Project_ID:'P002',baseline:'secret'}).ok);
+ assert.ok(h.call('saveDossier',{global:true,expected:'',standard:'common'}).ok);
+ assert.equal(list(h).find(r=>r.project==='P001').history[0].data.baseline,'A');
+ for(const user of [v,e]){
+   const rows=list(user);
+   assert.equal(rows.length,2);
+   assert.equal(rows.find(r=>!r.project).data.standard,'common');
+   assert.equal(rows.find(r=>r.project==='P001').data.baseline,'B');
+   assert.ok(!JSON.stringify(rows).includes('secret'));
+   assert.ok(rows.every(r=>!r.history));
+ }
+});
+
+test('conversation mail: immutable originals, scoped replies, MIME threading, no blind retries',()=>{
+ const {h,p}=staticFixture(),out=[],messages=[];
+ const mock=(id,sent,refs='')=>({id,threadId:'th1',internalDate:Date.now(),labelIds:[sent?'SENT':'INBOX'],payload:{
+  mimeType:'text/html',body:{data:Buffer.from('frozen '+id).toString('base64url'),size:10},
+  headers:Object.entries({From:sent?'owner@test.org':'demo@example.com',To:sent?'demo@example.com':'owner@test.org',
+    Subject:sent?'Status':'Re: Status','Message-ID':'<'+id+'@test.org>',References:refs}).map(([name,value])=>({name,value}))}});
+ h.context.pmGmail_=(path,data)=>{
+  if(path==='profile')return {emailAddress:'owner@test.org'};
+  if(path==='messages/send'){
+   out.push(data);
+   const sent=mock('out'+out.length,true);
+   messages.push(sent);
+   return sent;
+  }
+  if(path.startsWith('threads/th1?'))return {messages};
+  if(path.startsWith('messages?'))return {messages:messages.filter(m=>m.labelIds.includes('SENT'))};
+  if(path.startsWith('messages/'))return messages.find(m=>path.startsWith('messages/'+m.id+'?'));
+  throw Error(path);
+ };
+ h.context.checkConversationAuthorization();
+ const send={...p,subject:'Status',trackConversation:true};
+ const id=h.uuid();
+ const first=h.call('sendConversation',send,id);
+ assert.equal(first.notificationStatus,'sent',JSON.stringify(first));
+ assert.equal(h.call('sendConversation',send,id).deduplicated,true);
+ assert.equal(out.length,1);
+ const read=x=>h.call('mailConversation',{updateId:'U2',thread:'th1',...x});
+ assert.equal(read({op:'list'}).records.length,1);
+ assert.equal(read({thread:'unknown'}).code,'FORBIDDEN');
+ const detail=read({messageId:'out1'});assert.equal(detail.html,'frozen out1',JSON.stringify(detail));
+ messages.push(mock('hidden',false,'<other@test.org>'),mock('reply',false,'<out1@test.org>'));
+ assert.equal(read({}).items.length,2);
+ assert.equal(read({messageId:'hidden'}).code,'FORBIDDEN');
+ const note={...send,thread:'th1',parent:'reply',latest:'reply',updateId:'U2',noteOnly:true,message:'<follow>',confirmRecipients:['demo@example.com','']};
+ assert.equal(h.call('sendConversation',{...note,latest:'out1'}).code,'VERSION_CONFLICT');
+ assert.equal(h.call('sendConversation',{...note,confirmRecipients:[]}).code,'VERSION_CONFLICT');
+ const quoted={...note,parent:'out1',noteOnly:false,quotedMail:'Previous <img> & report'};
+ const previous=h.call('previewStaticMail',quoted);
+ assert.match(previous.html,/Previous &lt;img&gt; &amp; report/);
+ assert.ok(previous.html.indexOf('PriorFact')<previous.html.indexOf('Previous &lt;img&gt;'));
+ assert.equal(h.call('previewStaticMail',{...quoted,parent:'reply'}).code,'FORBIDDEN');
+ assert.equal(h.call('sendConversation',{...quoted,quotedMail:'x'.repeat(10001)}).ok,false);
+ const preview=h.call('previewStaticMail',note);
+ assert.match(preview.html,/&lt;follow&gt;/);
+ assert.doesNotMatch(preview.html,/CurrentFact|PriorFact/);
+ const result=h.call('sendConversation',note);
+ assert.equal(result.notificationStatus,'sent',JSON.stringify(result));
+ assert.equal(out[1].threadId,'th1');
+ const raw=Buffer.from(out[1].raw,'base64url').toString();
+ assert.match(raw,/In-Reply-To: <reply@test.org>/);
+ assert.match(raw,/References: <out1@test.org>/);
+ assert.ok(raw.includes(Buffer.from(preview.html).toString('base64').slice(0,60)));
+ assert.equal(read({op:'list'}).records.length,2);
+ const other=newUser(h,2,'P001','Editor',['mail']);
+ assert.equal(other.call('mailConversation',{op:'list',updateId:'U1'}).records.length,0);
+ assert.equal(other.call('mailConversation',{op:'search',updateId:'U1'}).code,'FORBIDDEN');
+ const legacy=mock('historical',true);
+ legacy.internalDate=Date.parse(first.notificationReceipts[0].sentAt);
+ messages.push(legacy);
+ const found=h.call('mailConversation',{op:'search',updateId:'U1'});
+ assert.equal(found.items[0].id,'historical');
+ assert.equal(h.call('linkConversation',{updateId:'U1',candidate:'fake',confirmLink:true}).ok,false);
+ assert.ok(h.call('linkConversation',{updateId:'U1',candidate:'historical',confirmLink:true}).ok);
+ const viewer=newUser(h,3,'P001','Viewer');
+ assert.equal(viewer.call('mailConversation',{updateId:'U2',op:'list'}).code,'FORBIDDEN');
+});
+
+test('Gmail authorization distinguishes service, scope and policy errors without exposing response data',()=>{
+ const h=harness();
+ h.context.ScriptApp.getOAuthToken=()=> 'fake';
+ for(const reason of ['SERVICE_DISABLED','ACCESS_TOKEN_SCOPE_INSUFFICIENT','domainPolicy']){
+   h.context.UrlFetchApp={fetch:()=>({getResponseCode:()=>403,getContentText:()=>JSON.stringify({error:{message:'sensitive',details:[{reason}]}})})};
+   assert.throws(()=>h.context.checkConversationAuthorization(),e=>e.message.includes(reason)&&!e.message.includes('sensitive'));
+   assert.notEqual(h.config.PM_MAIL_READY,'1');
+ }
 });

@@ -64,6 +64,65 @@ function doPost(event) {
 
 // Team credentials live in Script Properties, outside user-editable sheets.
 const TEAM_KEY = 'PM_MEMBER_';
+const GRANTS = {
+  others:'修改他人的动态及图片',
+  archive:'归档任务',
+  resources:'维护资源及解除他人关联',
+  boss:'设置 BOSS 关注',
+  conclusion:'设置有效结论',
+  mail:'发送邮件及预览',
+  pdf:'导出任务 PDF',
+  shipping:'查看完整收货资料'
+};
+function permitted(m,key){
+  if(!m)return true;
+  if(!Object.hasOwn(GRANTS,key)||!(m.role==='Editor'||(m.role==='Viewer'&&key==='pdf')))return false;
+  return Array.isArray(m.grants)&&m.grants.includes(key);
+}
+function inScope(m,id){
+  return !m||m.project==='*'||m.project===id||!!m.projects?.includes(id);
+}
+function owns(m,row){
+  return !m||!!(m.id&&row?.Owner_Member_ID===m.id);
+}
+
+function memberFields_(p,role,project,sheetId){
+  const grants=p.grants??[];
+  if(!Array.isArray(grants)||grants.some(k=>!permitted({role,grants},k)))fail_('INVALID_INPUT','角色不支持所选权限');
+  if(p.projects!==undefined&&!Array.isArray(p.projects))fail_('INVALID_INPUT','项目范围无效');
+  const projects=project==='*'?[]:[...new Set([project,...(p.projects||[])])];
+  if(projects.length>50||projects.includes('*'))fail_('INVALID_INPUT','项目范围无效');
+  if(projects.length>1){
+    const db=database_(sheetId,'','tasks');
+    for(const id of projects)find_(db,'Project_Master',id);
+  }
+  return {projects,grants:[...new Set(grants)].sort()};
+}
+function requireGrant_(member,key){
+  if(!permitted(member,key))fail_('FORBIDDEN','未获授权：'+GRANTS[key]);
+}
+function memberCheck_(db,action,p){
+  const m=db.member;
+  if(!m)return;
+  if(action==='createUpdate'&&p.Publish_Status==='Archived')fail_('FORBIDDEN','不能直接创建归档动态');
+  if(['createTask','updateTask','createUpdate','editUpdate'].includes(action)&&p.Boss_Attention!==undefined&&
+    (!action.startsWith('create')||p.Boss_Attention!==false))requireGrant_(m,'boss');
+  const upd=action==='editUpdate'||(action==='editImage'&&p.kind==='Update');
+  if(upd){
+    const u=find_(db,'Update_Log',action==='editUpdate'?p.Update_ID:p.recordId).data;
+    if(!owns(m,u)&&(action==='editImage'||Object.keys(p).some(k=>['Fact','Impact','Next_Step','Update_Date','Update_Type','Publish_Status'].includes(k))))requireGrant_(m,'others');
+  }
+  if(action==='removeResourceLink'){
+    const kind=enum_(p.ownerType,Object.keys(RELATIONS),'ownerType');
+    const r=find_(db,kind+'_Resource_Relation',p.relationId).data;
+    if(!owns(m,r))requireGrant_(m,'resources');
+  }
+  if(action==='saveResource'&&m.project!=='*'){
+    const old=p.Resource_ID&&find_(db,'Resource_Master',p.Resource_ID).data;
+    if(p.Scope!=='Project'||(old&&(old.Scope!=='Project'||old.Owner_Project_ID!==p.Owner_Project_ID)))
+      fail_('FORBIDDEN','仅可维护授权项目内的资源');
+  }
+}
 function teamAuth_(req, props, rootToken) {
   const token = req.token;
   if (!rootToken || typeof token !== 'string' || !token || token.length > 512) fail_('UNAUTHORIZED','请重新登录');
@@ -76,6 +135,7 @@ function teamAuth_(req, props, rootToken) {
   if (!value) fail_('UNAUTHORIZED','密钥无效或登录已过期');
   const member = JSON.parse(value);
   delete member.adminLog;
+  delete member.lastWrite;
   if (!member.avatar) member.avatar = legacyAvatar_(member);
   if (!member.enabled || !['Editor','Viewer'].includes(member.role)) fail_('UNAUTHORIZED','账号已停用');
   if (login) {
@@ -99,23 +159,36 @@ function teamFields_(p,entries,sheetId,props,id) {
   const role=enum_(p.role,['Editor','Viewer'],'角色');
   const project=str_(p.project,'项目',true,160);
   if(project!=='*')find_(database_(sheetId,props.getProperty('DRIVE_ROOT_FOLDER_ID')),'Project_Master',project);
-  return {name,email,role,project};
+  return {name,email,role,project,...memberFields_(p,role,project,sheetId)};
 }
 
-function teamAdmin_(action, p, props, sheetId) {
+function teamAdmin_(action, p, props, sheetId, requestId) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) fail_('BUSY','成员配置繁忙，请重试');
   try {
     const entries = Object.entries(props.getProperties()).filter(([key]) => key.startsWith(TEAM_KEY))
       .map(([key, value]) => [key, JSON.parse(value)]);
+    const view=()=>({policyVersion:1,avatarPicker:true,memberEditing:true,
+      members:entries.map(([,{adminLog,lastWrite,...m}])=>({...m,avatar:m.avatar||legacyAvatar_(m)}))});
+    // Keep the latest retry receipt in the same property as the member change.
+    let lastWrite;
+    if(action!=='teamList'&&requestId){
+      if(!/^[a-f0-9-]{36}$/i.test(requestId))fail_('INVALID_INPUT','请求编号无效');
+      lastWrite={id:requestId,digest:hash_(canonical_([action,p]))};
+      const previous=entries.find(([,m])=>m.lastWrite?.id===requestId);
+      if(previous){
+        if(previous[1].lastWrite.digest!==lastWrite.digest)fail_('REQUEST_CONFLICT','请求内容已变化');
+        return {...view(),deduplicated:true};
+      }
+    }
     if (action === 'teamAdd') {
-      const {name,email,role,project}=teamFields_(p,entries,sheetId,props);
+      const {name,email,role,project,projects,grants}=teamFields_(p,entries,sheetId,props);
       if (typeof p.digest!=='string'||!/^[a-f0-9]{64}$/.test(p.digest) || entries.some(([k])=>k === TEAM_KEY + p.digest)) fail_('CONFLICT','密钥重复');
       const choices=['panda','redPanda','rabbit','dolphin','seal','cat','frog','koala','tiger','chick'];
       const used=new Set(entries.filter(([,m])=>m.enabled).map(([,m])=>m.avatar||legacyAvatar_(m)));
       const avatar=p.avatar==null?choices.find(key=>!used.has(key)):enum_(p.avatar,choices,'成员头像');
       if(!avatar||used.has(avatar))fail_('CONFLICT','头像已被占用，请重新选择');
-      const member = { id:Utilities.getUuid(), name,email,role,project,avatar,enabled:true };
+      const member = { id:Utilities.getUuid(), name,email,role,project,projects,grants,avatar,enabled:true,lastWrite };
       props.setProperty(TEAM_KEY + p.digest, JSON.stringify(member));
       entries.push([TEAM_KEY + p.digest,member]);
     } else if (action !== 'teamList') {
@@ -124,12 +197,14 @@ function teamAdmin_(action, p, props, sheetId) {
       const [key,old]=entry;
       if((action!=='teamDisable'||p.expected!==undefined||old.revision) && p.expected!==(old.revision||0))
         fail_('CONFLICT','成员信息已变化，请重新打开团队成员后再操作');
-      const next={...old,revision:(old.revision||0)+1};
+      if(action==='teamEdit'&&((old.grants?.length&&!Array.isArray(p.grants))||(old.projects?.length>1&&!Array.isArray(p.projects))))
+        fail_('INVALID_INPUT','请刷新网页后再编辑成员权限');
+      const next={...old,lastWrite,revision:(old.revision||0)+1};
       const changes=[];
       if(action==='teamEdit'){
         const fields=teamFields_(p,entries,sheetId,props,old.id);
         if(old.email!==fields.email && p.confirmEmail!==true)fail_('INVALID_INPUT','请确认新回复邮箱');
-        for(const k of Object.keys(fields))if(old[k]!==fields[k])changes.push([old.id,k,old[k],fields[k]]);
+        for(const k of Object.keys(fields))if(JSON.stringify(old[k])!==JSON.stringify(fields[k]))changes.push([old.id,k,old[k],fields[k]]);
         if(!changes.length)fail_('INVALID_INPUT','没有需要保存的更改');
         if(!next.avatar)next.avatar=legacyAvatar_(old);
         Object.assign(next,fields);
@@ -139,7 +214,7 @@ function teamAdmin_(action, p, props, sheetId) {
         if(typeof p.digest!=='string'||!/^[a-f0-9]{64}$/.test(p.digest)||props.getProperty(TEAM_KEY+p.digest))
           fail_('INVALID_INPUT','新密钥无效或重复');
       }else fail_('FORBIDDEN','不支持的操作');
-      if(old.role!==next.role||old.project!==next.project||action==='teamRotate')next.accessRevision=next.revision;
+      if(old.role!==next.role||old.project!==next.project||changes.some(c=>['projects','grants'].includes(c[1]))||action==='teamRotate')next.accessRevision=next.revision;
       const audit={at:new Date().toISOString(),actor:'管理员',target:old.name,
         action:({teamEdit:'修改成员',teamDisable:'停用成员',teamRotate:'重置密钥'})[action],changes};
       next.adminLog=[audit,...(old.adminLog||[])].slice(0,5);
@@ -156,19 +231,20 @@ function teamAdmin_(action, p, props, sheetId) {
     if(action!=='teamList'){
       try{CacheService.getScriptCache().put('version:'+sheetId,Utilities.getUuid(),21600);}catch(_){}
     }
-    return { avatarPicker:true,memberEditing:true,members:entries.map(([,{adminLog,...m}])=>({...m,avatar:m.avatar || legacyAvatar_(m)})) };
+    return view();
   } finally { lock.releaseLock(); }
 }
 
 function teamScope_(db, member) {
   if (!member) return db;
+  db.member=member;
   const tables = db.tables;
   const filter = (name, predicate) => {
     const t = tables[name];
     t.rows = t.rows.filter(row=>predicate(row.data));
     t.byId = new Map(t.rows.map(row=>[String(row.data[t.headers[0]]),row]));
   };
-  filter('Project_Master', r=>!archived_(r) && (member.project === '*' || member.project === r.Project_ID));
+  filter('Project_Master', r=>!archived_(r) && (inScope(member,r.Project_ID)));
   filter('Task_Master',r=>!archived_(r) && tables.Project_Master.byId.has(r.Project_ID));
   if (tables.Update_Log) filter('Update_Log',r=>tables.Project_Master.byId.has(r.Project_ID) && (!r.Task_ID || tables.Task_Master.byId.get(r.Task_ID)?.data.Project_ID === r.Project_ID) &&
     (member.role === 'Viewer' ? r.Publish_Status === 'Published' : r.Publish_Status !== 'Archived'));
@@ -180,6 +256,9 @@ function teamScope_(db, member) {
     filter(type + '_Resource_Relation',r=>owner.byId.has(r[type+'_ID']) && tables.Resource_Master.byId.has(r.Resource_ID));
   }
   if (tables[RESOURCE_FOLDER_TABLE]) filter(RESOURCE_FOLDER_TABLE,r=>tables.Resource_Master.byId.has(r.Resource_ID));
+  if(member.role==='Editor'){
+    for(const row of tables.DRI_Master.rows)delete row.data.Notes;
+  }
   if (member.role === 'Viewer') {
     tables.DRI_Master.rows = [];
     for (const row of tables.Update_Log.rows) delete row.data.Created_By;
@@ -194,8 +273,8 @@ function activityPeople_(member) {
   for (const [key,raw] of Object.entries(props)) {
     if (!key.startsWith(TEAM_KEY)) continue;
     const u = JSON.parse(raw);
-    if (!u.enabled || (member && member.project !== '*' && u.project !== '*' && member.project !== u.project)) continue;
-    users.push({id:u.id,name:u.name,avatar:u.avatar || legacyAvatar_(u),role:u.role,project:u.project});
+    if (!u.enabled || (member && member.project !== '*' && u.project !== '*' && !(u.projects||[u.project]).some(id=>inScope(member,id)))) continue;
+    users.push({id:u.id,name:u.name,avatar:u.avatar || legacyAvatar_(u),role:u.role,project:u.project,projects:u.projects||[u.project]});
   }
   return users;
 }
@@ -242,6 +321,108 @@ function planSnapshot_(db,member,entries) {
   return [...map.values()].filter(i=>i.initial||i.dates.length||i.statusDay||i.progressDay);
 }
 
+// The internal discussion stays in the journal. Only the confirmed outcome is published.
+function proposalList_(db,member,entries){
+  if(member?.role==='Viewer')return [];
+  const cards=new Map();
+  for(const e of entries){
+    if(!e.key.startsWith('PM_PROPOSAL_'))continue;
+    const row=JSON.parse(e.value);
+    const item=db.tables.Task_Master.byId.get(row.task)?.data;
+    if(!item||archived_(item)||item.Project_ID!==row.project||!inScope(member,row.project))continue;
+    const prior=cards.get(row.id);
+    const card={...prior,...row,messages:prior?.messages||[]};
+    if(row.message)card.messages.push({at:row.at,by:row.by,text:row.message});
+    delete card.message;
+    cards.set(row.id,card);
+  }
+  for(const card of cards.values()){
+    if(!card.update)continue;
+    const u=db.tables.Update_Log.byId.get(card.update)?.data;
+    if(!u||u.Task_ID!==card.task||u.Project_ID!==card.project||u.Publish_Status!=='Published'||u.Update_Type!=='Decision')card.state='inactive';
+    else if(u.Fact!==card.fact)card.state='edited';
+  }
+  return [...cards.values()].reverse();
+}
+
+function proposalWrite_(db,p,id){
+  const task=find_(db,'Task_Master',p.Task_ID).data;
+  if(archived_(task)||task.Project_ID!==p.Project_ID)fail_('FORBIDDEN','任务已归档或项目已变更');
+  find_(db,'Project_Master',task.Project_ID);
+  const op=enum_(p.op,['open','comment','decide','cancel'],'操作');
+  const self=db.member?.id||'admin';
+  const cardId=op==='open'?id:str_(p.cardId,'议题编号',true,64);
+  const key='PM_PROPOSAL_'+cardId;
+  const row={id:cardId,task:task.Task_ID,project:task.Project_ID,version:id,at:db.now,by:db.member?.name||'管理员'};
+  let result={cardId};
+  if(op==='open'){
+    const owner=activityPeople_(db.member).find(x=>x.id===p.owner&&x.role!=='Viewer'&&inScope(x,row.project));
+    if(!owner)fail_('FORBIDDEN','请指定有项目编辑权限的决策人');
+    const options=[...new Set(str_(p.options,'备选方案',true,3000).split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
+    if(options.length<2)fail_('INVALID_INPUT','请分行填写至少两个不同方案');
+    Object.assign(row,{creator:self,owner:owner.id,ownerName:owner.name,created:db.now,author:row.by,state:'open',
+      question:str_(p.question,'待议问题',true,500),options,reason:str_(p.reason,'推荐方案及理由',false,1500),due:date_(p.due||'')});
+  }else{
+    const card=proposalList_(db,db.member,journalEntries_(db.ss,key))[0];
+    if(!card||card.task!==row.task||card.project!==row.project)fail_('FORBIDDEN','无法访问该议题');
+    if(card.state!=='open'||card.version!==p.expected)fail_('VERSION_CONFLICT','议题已变化，请刷新后核对');
+    if(op==='comment')row.message=str_(p.message,'讨论内容',true,1500);
+    if(op==='cancel'){
+      if(db.member&&self!==card.creator&&self!==card.owner)fail_('FORBIDDEN','仅发起人、决策人或管理员可撤销');
+      row.state='cancelled';
+    }
+    if(op==='decide'){
+      if(self!==card.owner)fail_('FORBIDDEN','仅指定决策人可拍板');
+      const selected=enum_(p.choice,card.options,'确认方案');
+      const reason=str_(p.explanation,'决策依据',true,1500);
+      row.fact=card.question+'\n决策：'+selected+'\n依据：'+reason;
+      row.state='decided';
+      const next=str_(p.follow,'后续行动',false,400);
+      if(next){
+        result.taskId=createTask_(db,{Project_ID:row.project,Parent_Task_ID:row.task,Task_Name:next,
+          Task_Type:'Action',Category:task.Category||'项目记录',DRI:str_(p.dri,'行动负责人',true),Due_Date:date_(p.deadline||'')},id).taskId;
+        row.child=result.taskId;
+      }
+      result.updateId=createUpdate_(db,{Project_ID:row.project,Task_ID:row.task,Update_Type:'Decision',
+        Fact:row.fact,Next_Step:next?next+' · '+p.dri+(p.deadline?' · '+p.deadline:''):'',Publish_Status:'Published'},id).updateId;
+      row.update=result.updateId;
+    }
+  }
+  db.proposal={key,value:JSON.stringify(row)};
+  return result;
+}
+
+function dossierList_(db,member,entries){
+  const visible=new Set(db.tables.Project_Master.rows.filter(r=>!archived_(r.data)).map(r=>r.data.Project_ID));
+  const latest=new Map();
+  for(const e of entries){
+    if(!e.key.startsWith('PM_DOSSIER_'))continue;
+    const row=JSON.parse(e.value);
+    if(row.project && !visible.has(row.project))continue;
+    const previous=latest.get(row.project);
+    if(!member && previous){
+      const {history=[],...prior}=previous;
+      row.history=[prior,...history.slice(0,4)];
+    }
+    latest.set(row.project,row);
+  }
+  return [...latest.values()];
+}
+
+function saveDossier_(db,p,id){
+  if(db.member)fail_('FORBIDDEN','仅管理员可维护项目档案');
+  const project=p.global===true?'':str_(p.Project_ID,'Project_ID',true,160);
+  if(project && archived_(find_(db,'Project_Master',project).data))fail_('NOT_FOUND','项目已归档');
+  const key='PM_DOSSIER_'+(project?'PROJECT_'+project:'GLOBAL');
+  const last=journalEntries_(db.ss,key).pop();
+  if((last?JSON.parse(last.value).version:'')!==p.expected)fail_('VERSION_CONFLICT','档案已更新，请刷新核对后再保存');
+  const data={};
+  for(const name of project?['background','goal','constraints','baseline','source']:['standard','source'])
+    data[name]=str_(p[name],name,false,800);
+  db.guide={key,value:JSON.stringify({project,data,version:id,at:new Date().toISOString(),actor:db.actor})};
+  return {saved:true};
+}
+
 function guideSnapshot_(db,member,entries) {
   const self=member?.id || 'admin';
   let myDri='';
@@ -264,7 +445,7 @@ function guideSnapshot_(db,member,entries) {
     }
     list.set(item.task,item);
   }
-  return {myDri,plans:planSnapshot_(db,member,entries),pins:[...pins.values()],waits:[...waits.values()]};
+  return {mailQuote:true,mailConversations:PropertiesService.getScriptProperties().getProperty('PM_MAIL_READY')==='1',myDri,dossiers:dossierList_(db,member,entries),proposals:proposalList_(db,member,entries),plans:planSnapshot_(db,member,entries),pins:[...pins.values()],waits:[...waits.values()]};
 }
 
 function guideWrite_(db,p,id,action) {
@@ -274,7 +455,12 @@ function guideWrite_(db,p,id,action) {
     const names=db.tables.Task_Master.rows.flatMap(r=>[r.data.DRI,...String(r.data.Collaborators||'').split(/[,，、;；\n]/)]);
     if(value && !names.concat(db.tables.DRI_Master.rows.map(r=>r.data.DRI_Name)).some(n=>String(n||'').trim()===value))
       fail_('INVALID_INPUT','请选择可用的负责人');
-    db.guide={key:'PM_DRI_'+(member?.id||'admin'),value:JSON.stringify({value})};
+    const key='PM_DRI_'+(member?.id||'admin');
+    if(Object.hasOwn(p,'expected')){
+      const prior=journalEntries_(db.ss,key).pop();
+      if((prior?JSON.parse(prior.value).value:'')!==p.expected)fail_('VERSION_CONFLICT','姓名关联已变化，请刷新后核对');
+    }
+    db.guide={key,value:JSON.stringify({value})};
     return {};
   }
   const task=find_(db,'Task_Master',p.Task_ID).data;
@@ -297,25 +483,63 @@ function guideWrite_(db,p,id,action) {
   return {taskId:task.Task_ID};
 }
 
+// An append-only, per-recipient history. Do not put private replies into the shared request receipt.
+function reminderKey_(eventId,userId){return 'PM_REPLY_'+eventId+'_'+userId;}
+function respondReminder_(db,p,id){
+  const self=db.member?.id||'admin';
+  const eventId=str_(p.eventId,'提醒编号',true,64);
+  const entry=journalEntries_(db.ss,'PM_EVENT_'+eventId)[0];
+  const event=entry&&JSON.parse(entry.value);
+  if(!event?.track || !event.focus.some(u=>u.id===self) || !event.audience.includes(self) ||
+     !activityVisible_(db,event) || event.task!==p.Task_ID || (event.update||'')!==(p.Update_ID||''))
+    fail_('FORBIDDEN','提醒不存在或无权处理，请刷新');
+  const key=reminderKey_(eventId,self);
+  const last=journalEntries_(db.ss,key).pop();
+  const prior=last&&JSON.parse(last.value);
+  if(p.expected!==(prior?.version||'') || prior?.closed)
+    fail_('VERSION_CONFLICT','回复已变化，请刷新后核对');
+  const options={'请确认':['确认','不同意','补充说明'],'请处理':['接受','反馈阻塞','完成'],'请反馈':['已反馈']};
+  const status=enum_(p.status,options[event.purpose]||[],'处理方式');
+  const text=str_(p.text,'回复内容',!['确认','接受'].includes(status),500);
+  if(status==='接受'&&prior?.status===status)fail_('INVALID_INPUT','已经接受该事项');
+  const closed=['确认','不同意','完成','已反馈'].includes(status);
+  if(!event.read[self]){
+    event.read[self]=db.now;
+    db.requests.push(journalPatch_(db.ss.getSheetByName(PM_JOURNAL_SHEET).getSheetId(),entry,event));
+  }
+  db.reply={key,value:JSON.stringify({version:id,status,text,closed,at:db.now})};
+  return {responded:true};
+}
+
 function activitySnapshot_(db,member,entries) {
   const self = member?.id || 'admin';
   const people = activityPeople_(member);
-  const events = [], sent = [];
+  const events = [], sent = [], inbox = [];
+  const replies=new Map();
+  for(const entry of entries){
+    if(!entry.key.startsWith('PM_REPLY_'))continue;
+    if(!replies.has(entry.key))replies.set(entry.key,[]);
+    replies.get(entry.key).push(JSON.parse(entry.value));
+  }
   for (const entry of entries) {
     if (!entry.key.startsWith('PM_EVENT_')) continue;
     const e = JSON.parse(entry.value);
     if (!activityVisible_(db,e)) continue;
     const {id,task,update,actor,at,label} = e;
-    const core = {id,task,update,actor,at,label};
+    const core = {id,task,update,actor,at,label,...(e.track?{track:true}:{})};
+    const history=uid=>replies.get(reminderKey_(id,uid))||[];
+    if(e.track && e.focus.some(u=>u.id===self) && e.audience.includes(self)){
+      inbox.push({...core,purpose:e.purpose,note:e.note,readAt:e.read[self]||'',responses:history(self)});
+    }
     if (actor.id === self) {
-      if (e.focus.length) sent.push({...core,purpose:e.purpose,note:e.note,receipts:e.focus.map(to=>({name:to.name,at:e.read[to.id] || ''}))});
+      if (e.focus.length) sent.push({...core,purpose:e.purpose,note:e.note,receipts:e.focus.map(to=>({name:to.name,at:e.read[to.id] || '',...(e.track?{responses:history(to.id)}:{})}))});
     } else if (e.audience.includes(self) && !e.read[self]) {
       const priority=e.focus.some(u=>u.id===self);
       events.push({...core,priority,...(priority?{purpose:e.purpose,note:e.note}:{})});
     }
   }
-  return {self,guide:guideSnapshot_(db,member,entries),people:member?.role==='Viewer'?[]:people.filter(u=>u.id!==self).map(u=>
-    member && member.project!=='*' ? {...u,project:member.project} : u),events:events.reverse(),sent:sent.reverse()};
+  return {self,inbox:inbox.reverse(),guide:guideSnapshot_(db,member,entries),people:member?.role==='Viewer'?[]:people.filter(u=>u.id!==self).map(u=>
+    member && member.project!=='*' ? {...u,project:u.project==='*'?'*':u.projects.filter(id=>inScope(member,id))[0],projects:(u.projects||[]).filter(id=>inScope(member,id))} : u),events:events.reverse(),sent:sent.reverse()};
 }
 
 function addActivity_(db,action,p,result,id,records) {
@@ -343,6 +567,7 @@ function addActivity_(db,action,p,result,id,records) {
     if (task && task!==row.Task_ID) fail_('INVALID_INPUT','动态与任务不匹配');
     task = row.Task_ID;
     const status = action==='editUpdate' && p.Publish_Status!==undefined?p.Publish_Status:row.Publish_Status;
+    if (status==='Archived'&&action==='sendReminder')fail_('NOT_FOUND','动态已归档');
     if (status==='Archived') return;
     published = status==='Published';
   }
@@ -350,7 +575,7 @@ function addActivity_(db,action,p,result,id,records) {
   const project = action==='createTask'?p.Project_ID:find_(db,'Task_Master',task).data.Project_ID;
   const users = activityPeople_(member);
   const actor = users.find(u=>u.id===(member?.id || 'admin'));
-  const audience = users.filter(u=>u.id!==actor.id && (u.project==='*'||u.project===project) && (published || u.role!=='Viewer'));
+  const audience = users.filter(u=>u.id!==actor.id && inScope(u,project) && (published || u.role!=='Viewer'));
   const focus = audience.filter(u=>requested.includes(u.id)).map(({id,name})=>({id,name}));
   if (focus.length!==requested.length) fail_('INVALID_INPUT','提醒对象不可用或无权查看，请刷新后重新选择');
   if (!audience.length) return;
@@ -361,6 +586,9 @@ function addActivity_(db,action,p,result,id,records) {
   const note=explicit?str_(p.remindNote,'提醒留言',false,300):'';
   const event = {id,task,update,project,purpose,note,actor:{id:actor.id,name:actor.name,avatar:actor.avatar},at:db.now,label,
     audience:explicit && (action==='sendReminder'||(action==='editUpdate'&&!keys.length))?focus.map(u=>u.id):audience.map(u=>u.id),focus,read:{}};
+  if(explicit && purpose!=='知会')event.track=true;
+  if(action==='sendReminder')db.sentReminder={id,task,update,purpose,note,actor:event.actor,at:event.at,label,
+    ...(event.track?{track:true}:{}),receipts:focus.map(u=>({name:u.name,at:'',...(event.track?{responses:[]}:{} )}))};
   records.push({key:'PM_EVENT_'+id,value:JSON.stringify(event)});
 }
 
@@ -387,18 +615,26 @@ function markActivity_(req,p,member,props,sheetId,rootId) {
       changes.push(journalPatch_(ledger.sheetId,entry,event));
     }
     if(ids.size)fail_('FORBIDDEN','提醒已变化，请刷新后确认');
+    const cache=CacheService.getScriptCache(),key='version:'+sheetId;
+    const before=cache.get(key)||'';
+    let version=before;
     if(changes.length) {
       Sheets.Spreadsheets.batchUpdate({requests:changes},sheetId);
-      try {CacheService.getScriptCache().put('version:'+sheetId,Utilities.getUuid(),21600);} catch(_){}
+      try {version=Utilities.getUuid();cache.put(key,version,21600);} catch(_){version='';}
     }
-    return {marked:p.ids};
+    return {marked:p.ids,before,version};
   } finally {lock.releaseLock();}
 }
 
 function teamAllowed_(member,action,p) {
-  if (!member || ['getBootstrapData','getDrawerImage','teamLogout','teamVersion','markActivity','setMyDri'].includes(action)) return;
+  if (!member || ['getBootstrapData','teamLogout','teamVersion','markActivity','respondReminder','setMyDri'].includes(action)) return;
   const allowed = ['setWaiting','setConclusion','sendReminder','createTask','updateTask','createUpdate','editUpdate','attachResource','editImage','notifyUpdateGroup','previewStaticMail','resolveNotificationRule'];
-  if (member.project === '*') allowed.push('saveResource','removeResourceLink');
+  allowed.push('mailConversation','sendConversation','removeResourceLink','withdrawUpdate','proposal');
+  if(permitted(member,'archive')&&p.table==='Task_Master')allowed.push('archiveRecord');
+  if(permitted(member,'resources'))allowed.push('saveResource');
+  if(['mailConversation','sendConversation','previewStaticMail','notifyUpdateGroup','resolveNotificationRule'].includes(action))requireGrant_(member,'mail');
+  if(action==='setConclusion')requireGrant_(member,'conclusion');
+  if(action==='getDrawerImage'){if(p.original===true)requireGrant_(member,'pdf');return;}
   if (member.role !== 'Editor' || !allowed.includes(action)) fail_('FORBIDDEN','无此操作权限，请联系管理员');
   if (p.Image_URL && ['createTask','updateTask','createUpdate','editImage'].includes(action)) fail_('FORBIDDEN','请上传图片文件');
   if (action === 'notifyUpdateGroup' && !Array.isArray(p.toIds)) fail_('INVALID_INPUT','请选择收件人');
@@ -412,7 +648,7 @@ function contactAllowed_(props,member,partner){
   const raw=props.getProperty('CONTACT_PARTNERS_JSON');
   let rules={};
   if(raw)try{rules=JSON.parse(raw)||{};}catch(_){return false;}
-  const list=rules[member.id]??rules[member.project];
+  const list=rules[member.id]??(member.project==='*'?rules['*']:(member.projects||[member.project]).flatMap(id=>Array.isArray(rules[id])?rules[id]:[]));
   return list===undefined?member.project==='*':Array.isArray(list)&&list.includes(partner);
 }
 function contactDirectory_(props,member){
@@ -453,7 +689,7 @@ function savedShipping_(ss,props,member,key){
   const entry=journalEntries_(ss,'PM_SHIP_'+key)[0];
   if(!entry)return null;
   const c=JSON.parse(entry.value);
-  return contactAllowed_(props,member,c.Partner_ID)?c:null;
+  return permitted(member,'shipping')&&contactAllowed_(props,member,c.Partner_ID)?c:null;
 }
 function captureShipping_(db,props,p,records){
   const keys=new Set();
@@ -466,6 +702,7 @@ function captureShipping_(db,props,p,records){
   let directory;
   for(const key of keys){
     if(existing.has('PM_SHIP_'+key))continue;
+    requireGrant_(db.member,'shipping');
     if(!directory)directory=contactDirectory_(props,db.member);
     const c=directory.find(r=>r.Contact_ID+'@'+r.stamp===key);
     if(!c)fail_('INVALID_INPUT','收货资料已变更或无权访问，请重新选择联系人');
@@ -482,6 +719,18 @@ function contactMail_(value,lookup){
   });
 }
 
+function itemMasterColumns_(rawHeader) {
+  const header = rawHeader.map(s => String(s || '').trim());
+  const hasId = header.includes('Item_ID');
+  const hasPart = header.includes('Part_Number');
+  const hasDraw = header.includes('Drawing_Number');
+  if (!hasId && hasPart && hasDraw) {
+    return header.map(h => h === 'Part_Number' ? 'Item_ID' : h === 'Drawing_Number' ? 'Part_Number' : h);
+  }
+  if (hasId && hasPart && !hasDraw) return header;
+  fail_('CONFIGURATION', '物料表列名缺失或重复');
+}
+
 function itemCatalog_(props, sheetId, member) {
   const id = (props.getProperty('ITEM_MASTER_SPREADSHEET_ID') || '').trim();
   if (!id || id === sheetId) fail_('CONFIGURATION','请配置物料表 ITEM_MASTER_SPREADSHEET_ID');
@@ -489,9 +738,11 @@ function itemCatalog_(props, sheetId, member) {
   if (member && member.project !== '*') {
     const rows = SpreadsheetApp.openById(sheetId).getSheetByName('Project_Master').getDataRange().getDisplayValues();
     const keys = rows.shift();
-    const row = rows.find(r=>r[keys.indexOf('Project_ID')] === member.project);
+    const matches=rows.filter(r=>inScope(member,r[keys.indexOf('Project_ID')])&&r[keys.indexOf('Is_Archived')]!=='TRUE');
+    const row=matches[0];
     project = row && String(row[keys.indexOf('Project_Code')] || '').trim();
     if (!project || project === '*' || row[keys.indexOf('Is_Archived')] === 'TRUE') fail_('FORBIDDEN','项目不可用');
+    project=new Set(matches.map(r=>r[keys.indexOf('Project_Code')]).filter(Boolean));
   }
   const cache = CacheService.getScriptCache(), key = 'catalog:v1:'+id;
   const saved = cache.get(key);
@@ -501,7 +752,7 @@ function itemCatalog_(props, sheetId, member) {
     const sheet = SpreadsheetApp.openById(id).getSheetByName('Item_Master');
     if (!sheet) fail_('CONFIGURATION','找不到 Item_Master');
     const rows = sheet.getDataRange().getDisplayValues();
-    const header = rows.shift().map(s=>s.trim());
+    const header = itemMasterColumns_(rows.shift());
     const fields = 'Item_ID Item_Name Part_Number Alias_Names Item_Type Unit Project_Code Status'.split(' ');
     if (fields.some(f=>header.filter(x=>x===f).length!==1)) fail_('CONFIGURATION','物料表列名缺失或重复');
     const seen = new Set();
@@ -516,7 +767,7 @@ function itemCatalog_(props, sheetId, member) {
     const json = JSON.stringify(items);
     if(json.length<24000) cache.put(key,json,120);
   }
-  return {items:items.filter(r=>project==='*'||r.Project_Code===project||r.Project_Code==='Common')};
+  return {items:items.filter(r=>project==='*'||project.has(r.Project_Code)||r.Project_Code==='Common')};
 }
 
 function dispatch_(req) {
@@ -538,7 +789,7 @@ function dispatch_(req) {
       .slice(-60).map(e=>JSON.parse(e.value).audit).filter(Boolean).reverse();
     return {entries:recent.concat(admin).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,60)};
   }
-  if (req.action === 'teamVersion') return {profile:member,scope:member?hash_(canonical_([sheetId,rootId,member.id,member.role,member.project])):'',version: CacheService.getScriptCache().get('version:'+sheetId) || ''};
+  if (req.action === 'teamVersion') return {profile:member,scope:member?hash_(canonical_([sheetId,rootId,member.id,member.role,member.project,member.accessRevision||0])):'',version: CacheService.getScriptCache().get('version:'+sheetId) || ''};
   if(member && req.memberRevision!==undefined && req.memberRevision!==(member.revision||0))
     fail_('PROFILE_CHANGED','权限已更新，请刷新');
   if (!sheetId || !rootId) fail_('CONFIGURATION', '服务端未配置 Sheet 或 Drive 根目录');
@@ -548,8 +799,9 @@ function dispatch_(req) {
   const p = req.payload ?? {};
   if (typeof p !== 'object' || Array.isArray(p)) fail_('INVALID_INPUT', 'payload 必须为对象');
   if(req.action==='contactCatalog')return {contacts:contactDirectory_(props,member).map(c=>{
-    const {Phone,stamp,...index}=c;return {...index,hasPhone:!!Phone};
+    const {Phone,stamp,Shipping_Address,...index}=c;return permitted(member,'shipping')?{...index,Shipping_Address,hasPhone:!!Phone}:index;
   })};
+  if(['contactDetail','contactHistory'].includes(req.action)||p.includeShipping===true)requireGrant_(member,'shipping');
   if(req.action==='contactDetail'){
     const contact=contactDirectory_(props,member).find(c=>c.Contact_ID===p.id);
     return {contact:contact||null};
@@ -564,6 +816,7 @@ function dispatch_(req) {
     }
     return {cards};
   }
+  if(member?.role==='Viewer'&&['itemCatalog','itemLocation'].includes(req.action))fail_('FORBIDDEN','只读账号不能读取物料库');
   if (req.action === 'itemCatalog') return itemCatalog_(props,sheetId,member);
   if (req.action === 'itemLocation') {
     if (!itemCatalog_(props,sheetId,member).items.some(r=>r.Item_ID===p.id))
@@ -571,31 +824,46 @@ function dispatch_(req) {
     const book = SpreadsheetApp.openById(props.getProperty('ITEM_MASTER_SPREADSHEET_ID').trim());
     const tab = book.getSheetByName('Item_Master');
     const rows = tab.getDataRange().getDisplayValues();
-    const head = rows.shift();
+    const head = itemMasterColumns_(rows.shift());
     const hits = rows.map((r,i)=>r[head.indexOf('Item_ID')]===p.id?i+2:0).filter(Boolean);
     if(hits.length!==1)fail_('NOT_FOUND','物料编号已更改，请刷新物料库');
     return {url:'https://docs.google.com/spreadsheets/d/'+book.getId()+'/edit#gid='+tab.getSheetId()+'&range=A'+hits[0]+':J'+hits[0]};
   }
   teamAllowed_(member, req.action, p);
+  if(['sendConversation','linkConversation','mailConversation'].includes(req.action)&&props.getProperty('PM_MAIL_READY')!=='1')fail_('MAIL_UNAVAILABLE','请先运行 checkConversationAuthorization 并刷新');
+  if(p.thread&&['notifyUpdate','notifyUpdateGroup'].includes(req.action))fail_('INVALID_INPUT','请使用会话追加入口');
   if(req.action==='markActivity') return markActivity_(req,p,member,props,sheetId,rootId);
-  if (['teamAdd','teamDisable','teamList','teamEdit','teamRotate'].includes(req.action)) return teamAdmin_(req.action, p, props, sheetId);
+  if (['teamAdd','teamDisable','teamList','teamEdit','teamRotate'].includes(req.action)) return teamAdmin_(req.action, p, props, sheetId,req.client_request_id);
   if (['saveResourceShare', 'listResourceShares', 'revokeResourceShare'].includes(req.action)) {
-    return resourceShareAdmin_(req.action, p, sheetId, rootId);
+    return resourceShareAdmin_(req.action, p, sheetId, rootId,req.client_request_id);
+  }
+  if(req.action==='mailConversation'){
+    const db=teamScope_(database_(sheetId,rootId),member);
+    db.member=member;
+    return pmRead_(db,p);
   }
   if (req.action === 'previewStaticMail') {
     const db=teamScope_(database_(sheetId,rootId),member);
     db.member=member;
-    const mail=staticMail_(db,p);
-    let html=mail.htmlBody;
-    for(const [cid,blob] of Object.entries(mail.inlineImages||{})){
-      html=html.replace('src="cid:'+cid+'"','src="data:'+blob.getContentType()+';base64,'+Utilities.base64Encode(blob.getBytes())+'"');
-    }
-    return {html,subject:mail.subject};
+    const mail=pmContent_(db,p);
+    // Resolve repeated references in one pass over the original HTML.
+    const sources=new Map();
+    const html=mail.htmlBody.replace(/src="cid:(thumb_[0-9]+)"/g,(original,cid)=>{
+      const blob=mail.inlineImages?.[cid];
+      if(!blob)return original;
+      if(!sources.has(cid))sources.set(cid,'src="data:'+blob.getContentType()+';base64,'+Utilities.base64Encode(blob.getBytes())+'"');
+      return sources.get(cid);
+    });
+    return {html,subject:mail.subject,fullHistory:p.fullHistory===true,extraHistoryIds:p.extraHistoryIds||[]};
+  }
+  if(req.action==='adminOverview'){
+    const db=database_(sheetId,rootId);
+    return adminOverview_(db);
   }
   if (req.action === 'getDrawerImage') return drawerImage_(teamScope_(database_(sheetId, rootId,'updates'),member), p);
   if (req.action === 'migrateCategoryMaster') return migrateCategoryMaster_(sheetId, rootId, p.dryRun);
   if (req.action === 'listNotificationRules' || req.action === 'resolveNotificationRule') {
-    const db = teamScope_(database_(sheetId, rootId),member);
+    const db = teamScope_(database_(sheetId, rootId,'rules'),member);
     const rules = notificationRules_(db);
     if (req.action === 'listNotificationRules') return { rules: rules.rows.map(({ data }) => data) };
     const { projectId, taskId } = notificationScope_(db, p);
@@ -628,7 +896,7 @@ function dispatch_(req) {
     }
   }
   const guideAction=(db,p,id)=>guideWrite_(db,p,id,req.action);
-  const actions = {setMyDri:guideAction,setConclusion:guideAction,setWaiting:guideAction, sendReminder:()=>({}), registerProject: register_, createTask: createTask_, updateTask: updateTask_,
+  const actions = {sendConversation:pmPrepare_,linkConversation:pmLink_,saveDossier:saveDossier_,proposal:proposalWrite_,respondReminder:respondReminder_,adminWrite:adminWrite_,withdrawUpdate:withdrawUpdate_,setMyDri:guideAction,setConclusion:guideAction,setWaiting:guideAction, sendReminder:()=>({}), registerProject: register_, createTask: createTask_, updateTask: updateTask_,
     createUpdate: createUpdate_, editUpdate: editUpdate_, attachResource: attach_, archiveRecord: archive_, saveResource: saveResource_, removeResourceLink: removeResourceLink_, editImage: editImage_, notifyUpdateGroup: prepareUpdateNotification_, notifyUpdate: prepareUpdateNotification_,
     saveNotificationRule: saveNotificationRule_ };
   if (req.action === 'getBootstrapData' || req.action === 'scanDriveProjects') {
@@ -636,9 +904,13 @@ function dispatch_(req) {
     const db = teamScope_(database_(sheetId, rootId),member);
     if (req.action === 'getBootstrapData') {
       const entries = journalEntries_(db.ss);
-      return { syncVersion, scope:member?hash_(canonical_([sheetId,rootId,member.id,member.role,member.project])):'', activity:activitySnapshot_(db,member,entries), schemaVersion: '1.2', teamEnabled:true, taskBossAttention: true, workbenchStorage: Boolean(props.getProperty('WORKBENCH_ROOT_FOLDER_ID')), data: { ...Object.fromEntries(Object.entries(db.tables).map(
+      if(member?.role==='Viewer')return {syncVersion,scope:hash_(canonical_([sheetId,rootId,member.id,member.role,member.project,member.accessRevision||0])),
+        activity:activitySnapshot_(db,member,entries),schemaVersion:'1.2',teamEnabled:true,taskRevisions:{},
+        notificationReceipts:[],data:viewerData_(db,new Set(['*']))};
+      return { ...(p.review?{fieldAuthors:reviewAuthors_(db,entries,p.review)}:{}),syncVersion, scope:member?hash_(canonical_([sheetId,rootId,member.id,member.role,member.project,member.accessRevision||0])):'', activity:activitySnapshot_(db,member,entries), schemaVersion: '1.2', teamEnabled:true, taskBossAttention: true, workbenchStorage: Boolean(props.getProperty('WORKBENCH_ROOT_FOLDER_ID')), data: { ...Object.fromEntries(Object.entries(db.tables).map(
         ([name, t]) => [name, t.rows.map(row => row.data)])), Category_Master: categoryRows_(db.ss) },
         notificationReceipts: member?.role === 'Viewer' ? [] : bootstrapNotificationReceipts_(db,entries),
+        updateRevisions:Object.fromEntries(db.tables.Update_Log.rows.map(r=>[r.data.Update_ID,revision_(r)])),
         taskRevisions: Object.fromEntries(db.tables.Task_Master.rows.map(row => [row.data.Task_ID, revision_(row)])) };
     }
     return scan_(db);
@@ -657,19 +929,22 @@ function dispatch_(req) {
     const digest = hash_(canonical_(member ? [member.id, req.action, p] : [req.action, p]));
     const cache = CacheService.getScriptCache();
     const cached = cache.get(sheetId + ':' + key);
-    const metadata = cached || journalEntries_(SpreadsheetApp.openById(sheetId), key)[0]?.value;
+    const ss=cached?null:SpreadsheetApp.openById(sheetId);
+    const metadata = cached || journalEntries_(ss, key)[0]?.value;
     if (metadata) {
       const prior = JSON.parse(metadata);
       if (prior.digest !== digest) fail_('REQUEST_CONFLICT', '同一请求 ID 已用于其他内容');
       return { ...prior.result, deduplicated: true };
     }
     const basic = !p.attachedResource && ['createTask','updateTask','createUpdate','editUpdate','editImage'].includes(req.action);
-    const narrow = basic ? (['createTask','updateTask'].includes(req.action) ? 'tasks' : 'updates') : '';
-    const db = teamScope_(database_(sheetId, rootId, narrow),member);
+    const narrow = basic ? (['createTask','updateTask'].includes(req.action) ? 'tasks' : 'updates')
+      : ['setMyDri','saveNotificationRule'].includes(req.action) ? 'rules'
+      : req.action==='sendReminder'&&!p.Update_ID ? 'tasks'
+      : ['setConclusion','setWaiting','sendReminder','respondReminder'].includes(req.action) ? 'updates' : '';
+    const db = teamScope_(database_(sheetId, rootId, narrow,ss),member);
     if (member && req.action === 'updateTask' && p.baseTask && !Object.hasOwn(p.baseTask,'Project_ID')) fail_('VERSION_CONFLICT','请刷新任务');
     const before=cache.get('version:'+sheetId)||'';
-    if(req.delta===true && basic && !p.remindIds?.length && !p.imageBase64 && p.Image_URL===undefined &&
-      req.action!=='editImage' && p.Publish_Status!=='Archived') db.deltaRows=[];
+    if(req.delta===true && basic && !p.remindIds?.length && p.Publish_Status!=='Archived') db.deltaRows=[];
     db.operationKey = id + '-' + digest.slice(0, 12);
     db.actor = member?.email || 'Admin';
     db.member = member;
@@ -681,17 +956,22 @@ function dispatch_(req) {
         fail_('GMAIL_UNAVAILABLE', '无法访问 Gmail。请在 Apps Script 编辑器运行 checkMailAuthorization，完成发信账号授权后重试。');
       }
     }
+    memberCheck_(db,req.action,p);
     const output = actions[req.action](db, p, id);
-    const notification = ['notifyUpdate', 'notifyUpdateGroup'].includes(req.action) ? output : null;
+    const notification = ['notifyUpdate', 'notifyUpdateGroup','sendConversation'].includes(req.action) ? output : null;
     const result = notification ? { notificationStatus: 'unknown' } : output;
-    const audit = { at:db.now, actor:db.actor, action:req.action,
+    const audit = { at:db.now, actor:db.actor, actorName:member?.name||'管理员', action:req.action,
       target: p.Update_ID || p.updateId || p.recordId || output.updateId || p.Task_ID || output.taskId || output.resourceId || output.projectId || '',
       changes:db.changes || [] };
     if(req.action==='createTask'||(db.changes||[]).some(c=>c[0]==='Task_Master'&&['Due_Date','Status','Progress'].includes(c[1]))){
       audit.plan={task:p.Task_ID||output.taskId,project:db.tables.Task_Master.byId.get(p.Task_ID)?.data.Project_ID||p.Project_ID,
         day:db.today,due:p.Due_Date||'',reason:db.scheduleReason||'',by:member?.name||'管理员'};
     }
+    if(p.action&&req.action==='adminWrite')audit.action='管理 · '+p.action;
+    if(db.auditReason)audit.reason=db.auditReason;
+    if(db.history) audit.history=db.history;
     const journal = JSON.stringify({ digest, result, audit });
+    if(journal.length>47000)fail_('INVALID_INPUT','变动太多，请分批保存');
     const ledger = prepareJournal_(db.ss, false, db.newFolderSheetId);
     const records = [{ key, value: journal }, ...(db.assignments || []).map(assignment => ({
       key: taskAssignmentKey_(assignment.taskId), value: JSON.stringify(assignment)
@@ -699,6 +979,9 @@ function dispatch_(req) {
     if(['createTask','createUpdate','editUpdate','updateTask','editImage'].includes(req.action))
       captureShipping_(db,props,p,records);
     if(db.guide) records.push(db.guide);
+    if(db.reply) records.push(db.reply);
+    if(db.proposal) records.push(db.proposal);
+    if(db.archiveEntry)records.push(db.archiveEntry);
     addActivity_(db,req.action,p,output,id,records);
     db.requests.push(...ledger.requests, journalAppend_(ledger.sheetId, records));
     Sheets.Spreadsheets.batchUpdate({ requests: db.requests }, sheetId);
@@ -709,7 +992,12 @@ function dispatch_(req) {
       held = false;
       // Reserve the request before sending so transport retries cannot resend it.
       try {
-        if (req.action === 'notifyUpdateGroup') {
+        let sentRecord;
+        if(req.action==='sendConversation'){
+          const sent=pmGmail_('messages/send',pmRaw_(notification,member,id));
+          if(!sent.id||!sent.threadId)throw Error('Missing Gmail receipt');
+          sentRecord=pmRecord_(db.conversation,p,{id:sent.id,thread:sent.threadId,subject:notification.subject,at:Date.now()});
+        }else if (req.action === 'notifyUpdateGroup') {
           const { to, subject, body, cc, htmlBody, inlineImages } = notification;
           GmailApp.sendEmail(to, subject, body, { ...(member ? {name:member.name + ' · PM Workbench',replyTo:member.email} : {}), ...(cc ? { cc } : {}), htmlBody, ...(inlineImages ? { inlineImages } : {}) });
         } else {
@@ -729,8 +1017,9 @@ function dispatch_(req) {
               return byId.has(assignment.id)
                 ? [journalPatch_(journalSheet.getSheetId(), entry, byId.get(assignment.id))] : [];
             });
+            if(sentRecord)requests.push(journalAppend_(journalSheet.getSheetId(),[sentRecord]));
             if (requests.length) Sheets.Spreadsheets.batchUpdate({ requests }, sheetId);
-          } catch (_) { /* Keep persisted assignments with unconfirmed delivery. */ }
+          } catch (_) { if(sentRecord)return {notificationStatus:'sent',indexPending:true}; }
         }
         return { notificationStatus: 'sent', notificationReceipts: receipts };
       } catch (error) {
@@ -738,11 +1027,11 @@ function dispatch_(req) {
         return { notificationStatus: 'unknown' };
       }
     }
+    if(db.sentReminder&&req.delta===true)return {...result,sentReminder:db.sentReminder,before,version:id};
     // Keep the idempotency receipt small. Replays use the full read path.
     if(db.deltaRows?.length && !result.pendingProgress){
       try{
-        const rows=db.deltaRows.map(({table,row})=>table==='Task_Master'?
-          {table,row,revision:revision_({data:row})}:{table,row});
+        const rows=db.deltaRows.map(({table,row})=>({table,row,revision:revision_({data:row})}));
         return {...result,delta:{before,version:id,rows}};
       }catch(_){ /* the batch already committed */ }
     }
@@ -868,23 +1157,25 @@ const RESOURCE_FOLDER_TABLE = 'Resource_Folder_Relation';
 const RESOURCE_FOLDER_HEADERS = ['Resource_ID', 'Parent_Folder_URL', 'Legacy_Folder_Resource_ID'];
 const PARENT_FOLDER_NOTE = 'PM_PARENT_FOLDER_URL=';
 
-function database_(sheetId, rootId, narrow = '') {
-  const ss = SpreadsheetApp.openById(sheetId);
+function database_(sheetId, rootId, narrow = '', ss = SpreadsheetApp.openById(sheetId)) {
   const zone = ss.getSpreadsheetTimeZone();
   const tables = {};
   const schemas = narrow ? {Project_Master: TABLES.Project_Master, Task_Master: TABLES.Task_Master,
-    ...(narrow === 'updates' ? {Update_Log:TABLES.Update_Log} : {})} : ss.getSheetByName(RESOURCE_FOLDER_TABLE)
+    ...(narrow === 'rules' ? {DRI_Master:TABLES.DRI_Master} : narrow === 'updates' ? {Update_Log:TABLES.Update_Log} : {})} : ss.getSheetByName(RESOURCE_FOLDER_TABLE)
     ? { ...TABLES, [RESOURCE_FOLDER_TABLE]: RESOURCE_FOLDER_HEADERS } : TABLES;
   for (const [name, baseHeaders] of Object.entries(schemas)) {
     const sheet = ss.getSheetByName(name);
-    const headers = name === 'Task_Master' && sheet?.getLastColumn() === baseHeaders.length + 1
+    const columns=sheet?.getLastColumn();
+    const headers = name === 'Task_Master' && columns === baseHeaders.length + 1
       ? [...baseHeaders, 'Boss_Attention'] : baseHeaders;
-    if (!sheet || sheet.getLastColumn() !== headers.length) fail_('SCHEMA_MISMATCH', name + ' 的列数不符合 V1.2');
+    if (!sheet || columns !== headers.length) fail_('SCHEMA_MISMATCH', name + ' 的列数不符合 V1.2');
     const values = sheet.getRange(1, 1, sheet.getLastRow(), headers.length).getValues();
     if (headers.some((field, index) => values[0][index] !== field)) fail_('SCHEMA_MISMATCH', name + ' 的表头不符合 V1.2');
     const imageColumn = headers.indexOf("Image_URL") + 1;
-    const imageNotes = imageColumn && sheet.getLastRow() > 1
-      ? sheet.getRange(2, imageColumn, sheet.getLastRow() - 1, 1).getNotes?.() : null;
+    const ownerNotes=(name==='Update_Log'||name.endsWith('_Resource_Relation'))&&values.length>1?
+      sheet.getRange(2,1,values.length-1,1).getNotes?.():null;
+    const imageNotes = imageColumn && values.length > 1
+      ? sheet.getRange(2, imageColumn, values.length - 1, 1).getNotes?.() : null;
     const linkNotes = name === 'Resource_Master' && values.length > 1
       ? sheet.getRange(2, headers.indexOf('Link') + 1, values.length - 1, 1).getNotes?.() : null;
     const resourceNotes = name === 'Resource_Master' && values.length > 1
@@ -894,6 +1185,8 @@ function database_(sheetId, rootId, narrow = '') {
     values.slice(1).forEach((cells, index) => {
       if (cells[0] === '') return;
       const data = Object.fromEntries(headers.map((field, col) => [field, cellValue_(cells[col], field, zone)]));
+      const owner=/^PM_OWNER=([a-zA-Z0-9_-]+)$/.exec(ownerNotes?.[index]?.[0]||'');
+      if(owner)data.Owner_Member_ID=owner[1];
       if (imageNotes?.[index]?.[0]) data.Image_Description = imageNotes[index][0];
       const id = String(cells[0]);
       if (byId.has(id)) fail_('SCHEMA_MISMATCH', name + ' 存在重复主键');
@@ -1131,7 +1424,7 @@ function updateTask_(db, p, id) {
   applyStatus_(fields, task.data, db.today);
   const resourceIds = p.attachedResource ? addResource_(db, 'Task', task.data.Task_ID, project.data.Project_ID, p.attachedResource, id) : [];
   if (p.imageBase64 || p.Image_URL !== undefined) {
-    const url = image_(db, project, 'Tasks', p, db.today);
+    const url = image_(db, project, 'Tasks', p, db.today,task.data.Image_URL);
     patchImage_(db, 'Task_Master', task, url, imageNote_(p, url));
   }
   patch_(db, 'Task_Master', task, { ...fields, ...version_(db, task) });
@@ -1203,7 +1496,10 @@ function editUpdate_(db, p) {
     }
     fields[key] = value;
   }
-  if (Object.keys(fields).length) patch_(db, 'Update_Log', row, fields);
+  if (Object.keys(fields).length){
+    db.history=Object.fromEntries(Object.keys(fields).map(k=>[k,row.data[k]??'']));
+    patch_(db, 'Update_Log', row, fields);
+  }
   return { updateId: row.data.Update_ID };
 }
 
@@ -1217,6 +1513,15 @@ function attach_(db, p, id) {
 
 function addResource_(db, kind, ownerId, projectId, resource, id) {
   if (!resource || typeof resource !== 'object' || Array.isArray(resource)) fail_('INVALID_INPUT', '缺少资源对象');
+  if(resource.Resource_ID){
+    const item=find_(db,'Resource_Master',resource.Resource_ID).data;
+    if(item.Scope!=='Global'&&item.Owner_Project_ID!==projectId)fail_('FORBIDDEN','该资源不属于当前项目');
+    const relation=enum_(resource.Relation_Type,RELATIONS[kind],'关联类型');
+    const table=kind+'_Resource_Relation',owner=kind+'_ID';
+    if(!db.tables[table].rows.some(x=>x.data[owner]===ownerId&&x.data.Resource_ID===item.Resource_ID&&x.data.Relation_Type===relation))
+      append_(db,table,{Relation_ID:'L-'+id+'-ref',[owner]:ownerId,Resource_ID:item.Resource_ID,Relation_Type:relation,Notes:str_(resource.Notes,'备注'),Created_At:db.now});
+    return [item.Resource_ID];
+  }
   const name = str_(resource.Resource_Name, 'Resource_Name', true);
   const type = enum_(resource.Resource_Type ?? 'Document',
     ['Presentation', 'Section', 'Spreadsheet', 'Folder', 'Wiki', 'Document', 'WebPage', 'Image'], 'Resource_Type');
@@ -1243,6 +1548,7 @@ function addResource_(db, kind, ownerId, projectId, resource, id) {
     }
     if (link && folder && folder !== link && (!existing || existing.data.Parent_Folder_URL !== folder ||
         !db.tables[RESOURCE_FOLDER_TABLE]?.byId.has(resourceId))) {
+      if(existing&&existing.data.Parent_Folder_URL!==folder)requireGrant_(db.member,'resources');
       saveResourceFolder_(db, resourceId, folder);
       if (existing) patch_(db, 'Resource_Master', existing, version_(db, existing));
     }
@@ -1261,6 +1567,7 @@ function archive_(db, p) {
   const table = enum_(p.table, ['Project_Master', 'Task_Master', 'DRI_Master', 'Resource_Master'], 'table');
   const row = find_(db, table, p.recordId, true);
   if (!archived_(row.data)) {
+    if(table==='Task_Master'&&db.tables.Task_Master.rows.some(r=>!archived_(r.data)&&r.data.Parent_Task_ID===p.recordId))fail_('CONFLICT','请先调整子任务');
     checkRevision_(row, p, table === 'Task_Master');
     patch_(db, table, row, { Is_Archived: true, ...version_(db, row) });
   }
@@ -1311,17 +1618,33 @@ function checkWorkbenchStorage() {
   let count = 0;
   for (const { data } of rows) {
     if (!data.Image_URL) continue;
-    const id = data.Image_URL.split('/file/d/')[1]?.split('/')[0];
+    for(const url of imageUrls_(data.Image_URL)){
+    const id = url.split('/file/d/')[1]?.split('/')[0];
     if (!id) continue;
     const file = DriveApp.getFileById(id);
     if (file.isTrashed() || !file.getMimeType().startsWith('image/')) throw new Error('图片失效 ' + id);
     count++;
+    }
   }
   console.log('读取成功，任务 ' + db.tables.Task_Master.rows.length + '，动态 ' + db.tables.Update_Log.rows.length +
     '，图片 ' + count + '，附件目录 ' + storageFolder_('03. Attachments').getId() + '，分享目录 ' + storageFolder_('02. Shares').getId());
 }
 
-function image_(db, project, kind, p, day) {
+function imageUrls_(value){
+  return String(value||'').split(/\r?\n/).filter(Boolean);
+}
+function image_(db, project, kind, p, day, previous='') {
+  if(Array.isArray(p.imageBase64)){
+    const entries=p.imageBase64,existing=new Set(imageUrls_(previous));
+    if(!entries.length||entries.length>6||entries.some(v=>typeof v!=='string')||entries.join('').length>7000000)
+      fail_('INVALID_INPUT','每条最多 6 张，请分批保存大图');
+    for(const v of entries){
+      if(existing.delete(v))continue;
+      if(!/^data:image\/(?:png|jpeg|webp);base64,/.test(v))fail_('INVALID_INPUT','只能保留本条记录已有的图片');
+    }
+    return entries.map((v,i)=>v.startsWith('data:')?
+      image_(db,project,kind,{imageBase64:v,imageFilename:'Photo_'+(i+1)},day):v).join('\n');
+  }
   if (!p.imageBase64) return link_(p.Image_URL);
   const data = typeof p.imageBase64 === 'string' &&
     p.imageBase64.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
@@ -1366,8 +1689,10 @@ function find_(db, table, key, allowArchived = false) {
 
 function append_(db, table, fields) {
   const { sheetId, headers } = db.tables[table];
+  const owner=db.member&&(table==='Update_Log'||table.endsWith('_Resource_Relation'))?db.member.id:'';
   if(db.deltaRows && ['Task_Master','Update_Log'].includes(table)){
     const row=Object.fromEntries(headers.map(k=>[k,fields[k]??'']));
+    if(owner)row.Owner_Member_ID=owner;
     if(fields.Image_Description)row.Image_Description=fields.Image_Description;
     db.deltaRows.push({table,row});
   }
@@ -1377,6 +1702,7 @@ function append_(db, table, fields) {
       return { userEnteredValue: { formulaValue } };
     }
     const cell = cell_(field, fields[field]);
+    if(owner&&field===headers[0])cell.note="PM_OWNER="+owner;
     if (field === "Image_URL" && fields.Image_Description) cell.note = fields.Image_Description;
     if (table === 'Resource_Master' && field === 'Resource_Type' && fields.Resource_Icon) {
       cell.note = '[PM Resource Icon: ' + fields.Resource_Icon + ']';
@@ -1392,7 +1718,7 @@ function patch_(db, table, row, fields) {
     if(fields.DRI!==undefined&&fields.DRI!==row.data.DRI)data.DRI_ID='';
     db.deltaRows.push({table,row:data});
   }
-  if (row.data && ['Task_Master','Update_Log','Resource_Master'].includes(table)) {
+  if (row.data && ['Task_Master','Update_Log','Resource_Master','Project_Master','DRI_Master','Category_Master'].includes(table)) {
     for (const [field,value] of Object.entries(fields)) {
       if (!['Updated_By','Updated_At','Record_Version'].includes(field) && value !== row.data[field]) {
         if (!db.changes) db.changes = [];
@@ -1402,6 +1728,7 @@ function patch_(db, table, row, fields) {
   }
   const { sheetId, headers } = db.tables[table];
   for (const [field, value] of Object.entries(fields)) {
+    if(!headers.includes(field))fail_('SCHEMA_MISMATCH','缺少字段 '+field);
     const columnIndex = headers.indexOf(field);
     const cell = cell_(field, value);
     db.requests.push({ updateCells: { start: { sheetId, rowIndex: row.index, columnIndex },
@@ -1682,7 +2009,7 @@ function editImage_(db, p) {
   }
   const project = find_(db, 'Project_Master', row.data.Project_ID);
   const url = p.imageBase64 || p.Image_URL !== undefined
-    ? image_(db, project, kind === 'Task' ? 'Tasks' : 'Updates', p, row.data.Update_Date || db.today)
+    ? image_(db, project, kind === 'Task' ? 'Tasks' : 'Updates', p, row.data.Update_Date || db.today,row.data.Image_URL)
     : row.data.Image_URL || '';
   patchImage_(db, table, row, url, imageNote_(p, url));
   if (kind === 'Task') patch_(db, table, row, version_(db, row));
@@ -1690,6 +2017,13 @@ function editImage_(db, p) {
 }
 
 function patchImage_(db, table, row, url, description) {
+  if(db.deltaRows){
+    // Image descriptions live in a cell note. Include its exact post-write state in the revision.
+    row.data={...row.data,Image_URL:url};
+    if(description)row.data.Image_Description=description;
+    else delete row.data.Image_Description;
+    if(table==='Update_Log')db.deltaRows.push({table,row:row.data});
+  }
   const cell = cell_('Image_URL', url);
   if (description) cell.note = description;
   const { sheetId, headers } = db.tables[table];
@@ -1771,6 +2105,8 @@ function removeResourceLink_(db, p) {
   const kind = enum_(p.ownerType, Object.keys(RELATIONS), 'ownerType');
   const table = kind + '_Resource_Relation';
   const row = find_(db, table, p.relationId, true);
+  if(p.baseLink&&[kind+'_ID','Resource_ID','Relation_Type'].some(k=>p.baseLink[k]!==row.data[k]))
+    fail_('VERSION_CONFLICT','资源关联已变化，请刷新后核对');
   db.requests.push({ deleteDimension: { range: {
     sheetId: db.tables[table].sheetId, dimension: 'ROWS', startIndex: row.index, endIndex: row.index + 1
   } } });
@@ -1864,6 +2200,10 @@ const NOTIFICATION_RULE_HEADERS = [
   'Rule_ID', 'Project_ID', 'Task_ID', 'To_DRI_IDs', 'Cc_DRI_IDs', 'Active', 'Notes', 'Updated_At'
 ];
 
+function ruleRevision_(r){
+  return canonical_([r.ruleId,r.updatedAt,r.active,r.toIds,r.ccIds,r.notes]);
+}
+
 function notificationRules_(db) {
   const sheet = db.ss.getSheetByName('Notification_Rules');
   if (!sheet) fail_('SCHEMA_MISMATCH', '缺少 Notification_Rules 工作表');
@@ -1888,6 +2228,7 @@ function notificationRules_(db) {
       active: String(active).toLowerCase() === 'true', notes: String(notes),
       updatedAt: cellValue_(updatedAt, 'Updated_At', db.ss.getSpreadsheetTimeZone())
     };
+    data.revision=ruleRevision_(data);
     const key = JSON.stringify([data.projectId, data.taskId]);
     if (!data.projectId || scopes.has(key) || (data.ruleId && ruleIds.has(data.ruleId))) {
       fail_('SCHEMA_MISMATCH', 'Notification_Rules 第 ' + (i + 2) + ' 行缺少项目或存在重复规则');
@@ -1924,6 +2265,8 @@ function saveNotificationRule_(db, p, id) {
   const { projectId, taskId } = notificationScope_(db, p);
   const rules = notificationRules_(db);
   const prior = rules.scopes.get(JSON.stringify([projectId, taskId]));
+  if((p.expectedRevision??'')!==(prior?.data.revision||''))
+    fail_('VERSION_CONFLICT','通知规则已变化，请刷新并核对收件人后再保存');
   if (typeof p.active !== 'boolean') fail_('INVALID_INPUT', '请选择是否启用规则');
   const toIds = p.toIds ?? prior?.data.toIds ?? [];
   const ccIds = p.ccIds ?? prior?.data.ccIds ?? [];
@@ -1947,6 +2290,7 @@ function saveNotificationRule_(db, p, id) {
   const values = [rule.ruleId, projectId, taskId, rule.toIds.join(','), rule.ccIds.join(','), rule.active, notes, db.now];
   db.requests.push({ updateCells: { start: { sheetId: rules.sheetId, rowIndex: index, columnIndex: 0 },
     rows: [{ values: values.map((value, i) => cell_(rules.headers[i], value)) }], fields: 'userEnteredValue' } });
+  rule.revision=ruleRevision_(rule);
   return { rule };
 }
 
@@ -1970,7 +2314,10 @@ function resolveNotificationRule_(db, rules, projectId, taskId) {
 }
 
 function prepareUpdateNotification_(db, p, id) {
-  if (p.confirmStatic !== true && p.confirmShare !== true) fail_('INVALID_INPUT','请确认邮件发送范围');
+  if(p.extraHistoryIds!==undefined&&!Array.isArray(p.extraHistoryIds))fail_('INVALID_INPUT','历史动态选项无效');
+  const confirmed=p.extraHistoryIds?.length ? p.confirmExtraHistory===true :
+    p.fullHistory===true ? p.confirmFullHistory===true : p.confirmStatic===true||p.confirmShare===true;
+  if(!confirmed)fail_('INVALID_INPUT','请确认邮件发送范围');
   const toIds = p.toIds ?? [p.recipientId];
   const ccIds = p.ccIds ?? [];
   if (!Array.isArray(toIds) || !Array.isArray(ccIds) || !toIds.length ||
@@ -1996,7 +2343,7 @@ function prepareUpdateNotification_(db, p, id) {
     fail_('MAIL_UNAVAILABLE', '发信服务不可用。请在 GAS 编辑器运行 checkMailAuthorization 并检查执行日志');
   }
   if (remaining < seen.size) fail_('MAIL_QUOTA', '今日邮件发送额度已用完');
-  const mail=staticMail_(db,p);
+  const mail=pmContent_(db,p);
   db.assignments = [...to.map(item => ({ ...item, role: 'to' })), ...cc.map(item => ({ ...item, role: 'cc' }))]
     .map(({ person, email, role }, index) => ({
       id: index === 0 ? id : Utilities.getUuid(), taskId: mail.taskId, updateId: p.updateId,
@@ -2018,12 +2365,22 @@ function staticMail_(db,p) {
   if(task && task.Project_ID!==update.Project_ID)fail_('INVALID_INPUT','动态的任务归属已变更，请刷新');
   const current=p.includeCurrent!==false, history=p.includeHistory!==false;
   const allowImages=p.includeImages===true, allowResources=p.includeResources!==false;
+  const fullHistory=history&&p.fullHistory===true;
   const shipping=current && p.includeShipping===true
     ? key=>savedShipping_(db.ss,PropertiesService.getScriptProperties(),db.member,key):null;
   const names=db.tables.DRI_Master.rows.map(({data:r})=>String(r.DRI_Name||'').trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
   const plain=value=>String(value).replace(/[\uE000-\uE003]/g,'');
   function clean(value,lookup=null){
-    return plain(value??'').replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕|〔CNT-\d+(@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g,(token,item,stamp)=>{
+    const expanded=plain(value??'').replace(/〔(TASK|UPDATE):([\w.-]+)〕/g,(_,kind,id)=>{
+      const u=kind==='UPDATE'?db.tables.Update_Log.byId.get(id)?.data:null;
+      const task=db.tables.Task_Master.byId.get(kind==='UPDATE'?u?.Task_ID:id)?.data;
+      const project=db.tables.Project_Master.byId.get(task?.Project_ID)?.data;
+      if(!task||!project||archived_(task)||archived_(project)||
+        (kind==='UPDATE'&&(!u||u.Publish_Status!=='Published'||u.Project_ID!==task.Project_ID)))return '【引用不可用】';
+      return plain((project.Project_Code||project.Project_Name)+' · '+task.Task_Name+
+        (u?' · '+String(u.Update_Date).slice(0,10)+' 动态':''));
+    });
+    return expanded.replace(/〔ITM-\d+｜([^〔〕\r\n]+)〕|〔CNT-\d+(@[a-f0-9]{20})?｜[^〔〕\r\n]+〕/g,(token,item,stamp)=>{
       if(item)return p.includeMaterials===true?'\uE000'+item+'\uE003':'【物料已隐藏】';
       if(token.startsWith('〔')){
         if(!(stamp&&lookup)&&p.includeContacts!==true)return '【联系人已隐藏】';
@@ -2032,23 +2389,37 @@ function staticMail_(db,p) {
       return token;
     });
   }
-  const resources=(kind,id)=>allowResources?taskShareResources_(db,kind,id)
-    .filter(([,href])=>/^https?:\/\//i.test(href)&&href.length<=1500&&!/\/report\.html[?#]/i.test(href))
-    .map(([label,href])=>[clean(label),href]):[];
-  const image=row=>allowImages&&row?.Image_URL&&!/\/report\.html[?#]/i.test(row.Image_URL)?[link_(row.Image_URL),clean(row.Image_Description)]:[];
+  const resources=(kind,id)=>allowResources?mailResources_(db,kind,id)
+    .map(([label,href,folder])=>[clean(label),href,folder]):[];
+  const resourceLine=([label,url,folder])=>(label||'关联资源')+'：'+url+(folder?'\n  所在目录：'+folder:'');
+  const image=row=>allowImages?imageUrls_(row?.Image_URL).filter(url=>!/\/report\.html[?#]/i.test(url))
+    .map((url,i)=>[link_(url),i?'':clean(row.Image_Description)]):[];
   const focused=current?{id:update.Update_ID,date:update.Update_Date,type:update.Update_Type,
     fact:clean(update.Fact,shipping),impact:clean(update.Impact,shipping),next:clean(update.Next_Step,shipping),
     image:image(update),resources:resources('Update',update.Update_ID)}:null;
+  const extraIds=new Set(Array.isArray(p.extraHistoryIds)?p.extraHistoryIds:[]);
+  if(extraIds.size){
+    if(db.member||!history||!task)fail_('FORBIDDEN','无法附带跨项目历史动态');
+    for(const id of extraIds){
+      const row=db.tables.Update_Log.byId.get(id)?.data;
+      const source=row&&db.tables.Project_Master.byId.get(row.Project_ID)?.data;
+      if(!source||archived_(source)||row.Task_ID!==task.Task_ID||row.Publish_Status!=='Published'||
+         row.Project_ID===task.Project_ID||row.Update_ID===update.Update_ID)
+        fail_('INVALID_INPUT','跨项目记录已变化，请刷新后重新选择');
+    }
+  }
   const prior=history&&task?db.tables.Update_Log.rows.map(r=>r.data)
-    .filter(r=>r.Task_ID===task.Task_ID&&r.Project_ID===project.Project_ID&&r.Update_ID!==update.Update_ID&&r.Publish_Status==='Published')
+    .filter(r=>r.Task_ID===task.Task_ID&&(r.Project_ID===project.Project_ID||extraIds.has(r.Update_ID))&&r.Update_ID!==update.Update_ID&&r.Publish_Status==='Published')
     .sort((a,b)=>String(b.Update_Date).localeCompare(String(a.Update_Date))||String(b.Created_At).localeCompare(String(a.Created_At)))
-    .map(r=>({id:r.Update_ID,date:r.Update_Date,type:r.Update_Type,status:'Published',fact:clean(r.Fact)})):[];
+    .map(r=>({id:r.Update_ID,date:r.Update_Date,type:r.Update_Type,status:'Published',fact:clean(r.Fact),
+      ...(fullHistory?{impact:clean(r.Impact),next:clean(r.Next_Step),resources:resources('Update',r.Update_ID),image:image(r)}:{})})):[];
   const mailSnapshot={project:clean(project.Project_Name||project.Project_Code),title:clean(task?.Task_Name||'项目动态'),
     highlighted:update.Update_ID,details:task?taskDetailsForMail_(task).map(([k,v])=>[k,clean(v)]):[],
     image:image(task),resources:task?resources('Task',task.Task_ID):[],updates:focused?[focused,...prior]:prior};
   if(!current&&!prior.length&&!mailSnapshot.resources.length&&!mailSnapshot.image.length)
     fail_('INVALID_INPUT','请至少选择一项有内容的邮件范围');
   mailSnapshot.driNames=names;
+  mailSnapshot.fullHistory=fullHistory;
   const message=current?clean(str_(p.message,'留言',false,2000)):'';
   const subject=plain(clean(str_(p.subject,'邮件主题',false,160)).trim()||
     '[PM 工作台] '+mailSnapshot.project+' · '+mailSnapshot.title).replace(/[\r\n]+/g,' ').slice(0,160);
@@ -2056,29 +2427,49 @@ function staticMail_(db,p) {
     ...mailSnapshot.details.filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,160)),
     ...[['客观事实',focused?.fact],['影响',focused?.impact],['下一步',focused?.next]]
       .filter(([,v])=>v).map(([k,v])=>k+'：'+v.slice(0,4500)),
-    ...[...mailSnapshot.resources,...(focused?.resources||[])].slice(0,8).map(([label,href])=>label+'：'+href),
-    ...[mailSnapshot.image,focused?.image].filter(row=>row?.[0]).map(([url,caption])=>(caption||'图片')+'：'+url),
-    ...prior.map(r=>[r.date,r.type,r.fact.slice(0,Math.min(350,Math.floor(12000/prior.length)))].filter(Boolean).join(' · ')),
+    ...[...mailSnapshot.image,...(focused?.image||[])].filter(row=>row?.[0]).map(([url,caption])=>(caption||'图片')+'：'+url),
+    ...[...mailSnapshot.resources,...(focused?.resources||[])].slice(0,fullHistory?undefined:8).map(resourceLine),
+    ...prior.map(r=>fullHistory?[
+      [r.date,r.type].filter(Boolean).join(' · '),
+      r.fact&&'客观事实：'+r.fact,r.impact&&'影响评估：'+r.impact,r.next&&'下一步：'+r.next,
+      ...r.image.map(([url,caption])=>(caption||'图片')+'：'+url),
+      ...r.resources.map(resourceLine)
+    ].filter(Boolean).join('\n'):[r.date,r.type,r.fact.slice(0,Math.min(350,Math.floor(12000/prior.length)))].filter(Boolean).join(' · ')),
     MAIL_NOTICE].filter(Boolean).join('\n\n'));
   const inlineImages = {};
   const images = { task: [], update: [] };
-  const added = new Set();
-  for (const [kind, image] of [['update', focused?.image], ['task', mailSnapshot.image]]) {
-    const [source, caption] = image || [];
-    if (!source || source.length > 1500 || !/^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s\\]*)?$/i.test(source) || added.has(source)) continue;
-    added.add(source);
-    const blob = mentionEmailImage_(source, db.rootId);
-    const cid = blob ? 'thumb_' + Object.keys(inlineImages).length : '';
-    if (blob) inlineImages[cid] = blob;
-    images[kind].push({ url: source, caption, cid });
+  let remainingBytes=13500000;
+  const seenImages=new Map();
+  function collectMedia(entries){
+    const result=[];
+    for(const [source,caption] of entries||[]){
+      if(!source||source.length>1500||!/^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s\\]*)?$/i.test(source))continue;
+      // Keep each reference on its own update even when a Drive file was used twice.
+      const blob=remainingBytes>0&&!seenImages.has(source)?mentionEmailImage_(source,db.rootId):null;
+      let cid=seenImages.get(source)||'';
+      if(blob){
+        const size=blob.getBytes().length;
+        if(size<=remainingBytes){
+          remainingBytes-=size;
+          cid='thumb_'+Object.keys(inlineImages).length;
+          inlineImages[cid]=blob;
+        }
+      }
+      seenImages.set(source,cid);
+      result.push({url:source,caption,cid});
+    }
+    return result;
   }
+  images.update=collectMedia(focused?.image);
+  images.task=collectMedia(mailSnapshot.image);
+  if(fullHistory)for(const row of prior)row.media=collectMedia(row.image);
   let htmlBody = mentionEmailHtml_(mailSnapshot, message, null, images);
-  for (const limit of [2400, 900, 300]) {
+  for (const limit of (fullHistory?[]:[2400, 900, 300])) {
     if (Utilities.newBlob(htmlBody).getBytes().length <= 80000) break;
     htmlBody = mentionEmailHtml_(mailSnapshot, message, null, images, limit);
   }
   if (Utilities.newBlob(htmlBody).getBytes().length > 80000) {
-    fail_('INVALID_INPUT', '邮件过长，请取消历史动态或精简正文');
+    fail_('INVALID_INPUT', fullHistory?'全量邮件过长，请取消图片、关联资源或切换至摘要。邮件未发送。':'邮件过长，请取消历史动态或精简正文');
   }
   return { taskId:task?.Task_ID||"", subject, body, htmlBody, ...(Object.keys(inlineImages).length ? { inlineImages } : {}) };
 }
@@ -2090,7 +2481,7 @@ function drawerImage_(db, p) {
   const row = find_(db, table[p.kind], p.id).data;
   const url = str_(p.url, 'Image_URL', true, 2048);
   const match = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view(?:[?#].*)?$/.exec(url);
-  if (!match || row.Image_URL !== url || row.Publish_Status === 'Archived') {
+  if (!match || !imageUrls_(row.Image_URL).includes(url) || row.Publish_Status === 'Archived') {
     fail_('NOT_FOUND', '图片不存在或已更换');
   }
   const file = DriveApp.getFileById(match[1]);
@@ -2102,7 +2493,7 @@ function drawerImage_(db, p) {
     const folder = parents.next();
     if (folder.getId() === db.rootId || folder.getId() === attachmentsId) {
       const thumbnail = p.original===true ? null : file.getThumbnail();
-      const blob = thumbnail || (file.getSize() <= 5 * 1024 * 1024 ? file.getBlob() : null);
+      const blob = thumbnail || (permitted(db.member,'pdf') && file.getSize() <= 5 * 1024 * 1024 ? file.getBlob() : null);
       if (!blob || !imageType.test(blob.getContentType())) break;
       const bytes = blob.getBytes();
       if (!bytes.length || bytes.length > 5 * 1024 * 1024) break;
@@ -2329,23 +2720,38 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
       '</div>'
     : '';
 
-  const resourcesStrip = function (label, list) {
-    const links = (Array.isArray(list) ? list : [])
-      .filter(function (item) { return Array.isArray(item) && safe(item[1]) && item[1].length <= 1500; })
-      .slice(0, textLimit > 1000 ? 8 : 3)
-      .map(function (entry) {
-        return a(prose(entry[0] || '打开资源', 140) + ' ↗', entry[1], 'display:inline-block;padding:2px 9px;border-radius:4px;background:#F4F6FA;border:1px solid #DCE4F2;color:#2B59C3;text-decoration:none;font-weight:600;margin:2px 8px 2px 0;line-height:1.5;');
+  function resourcesStrip(label,list,outer=false){
+    const links=(list||[]).filter(entry=>Array.isArray(entry)&&safe(entry[1]))
+      .slice(0,outer&&!snap.fullHistory?(textLimit>1000?8:3):undefined)
+      .map(([name,url,folder])=>{
+        const icon=safe(folder)&&folder!==url
+          ? '<a href="'+esc(folder)+'" title="打开所在目录" aria-label="打开所在目录" target="_blank" style="display:inline-block;color:#73521b;font-size:12px;white-space:nowrap;text-decoration:none;vertical-align:middle;">&#128193; 目录</a>':'';
+        const file=a(prose(name||'打开资源',140)+' ↗',url,'color:#2B59C3;text-decoration:none;font-weight:600;overflow-wrap:anywhere;word-break:break-word;');
+        return '<div style="margin:3px 0;"><span style="display:inline-block;box-sizing:border-box;max-width:100%;padding:3px 9px;border-radius:4px;background:#F4F6FA;border:1px solid #DCE4F2;">'+file+(icon?'&nbsp;'+icon:'')+'</span></div>';
       });
-    if (!links.length) return '';
-    return '<div class="sheet-pad" style="padding:12px 24px 0;">' +
-      '<div style="padding:8px 14px;background:#FFFFFF;border:1px solid #E5E5E5;border-radius:8px;font-size:12px;line-height:1.6;">' +
-        '<span style="font-size:11px;font-weight:700;color:#8E8A84;letter-spacing:0.05em;margin-right:10px;vertical-align:middle;">' + esc(label) + '</span>' +
-        links.join('') +
-      '</div>' +
-    '</div>';
-  };
+    if(!links.length)return '';
+    const box='<div style="padding:6px 10px;background:#FFFFFF;border:1px solid #E5E5E5;border-radius:8px;font-size:12px;line-height:1.6;">'+
+      table('<tr><td width="64" valign="top" style="padding:7px 0;font-size:11px;font-weight:700;color:#79756F;white-space:nowrap;">'+esc(label)+'</td>'+
+        '<td valign="top" style="font-size:12px;line-height:1.5;overflow-wrap:anywhere;">'+links.join('')+'</td></tr>','table-layout:fixed;')+'</div>';
+    return (outer?'<div class="sheet-pad" style="padding:12px 24px 0;">':'<div style="margin-top:12px;">')+box+'</div>';
+  }
 
   const gallery = function (list, maxHeight) {
+    if(Array.isArray(list)&&list.length>1){
+      const cols=Math.min(3,list.length), height=list.length>3?90:134;
+      const rows=[];
+      for(let i=0;i<list.length;i+=cols){
+        const cells=list.slice(i,i+cols).map((img,j)=>{
+          const label='图片 '+(i+j+1);
+          const content=img.cid?'<img src="cid:'+esc(img.cid)+'" alt="'+label+'" height="'+height+'" style="display:block;width:100%;height:'+height+'px;object-fit:contain">':label+' ↗';
+          const cell=img.cid?content:'<a href="'+esc(img.url)+'" style="font-size:12px;color:#315e52">'+content+'</a>';
+          return '<td width="'+Math.floor(100/cols)+'%" align="center" style="padding:3px">'+cell+'</td>';
+        });
+        rows.push('<tr>'+cells.join('')+'</tr>');
+      }
+      return '<table role="presentation" width="100%" style="table-layout:fixed;border-spacing:0;margin-top:10px">'+rows.join('')+'</table>'+
+        (list[0].caption?'<div style="font-size:12px">'+prose(list[0].caption,180)+'</div>':'');
+    }
     const capH = maxHeight || 340;
     return (Array.isArray(list) ? list : []).map(function (img) {
       if (!img || typeof img !== 'object') return '';
@@ -2408,15 +2814,8 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
               '<div style="font-size:13.5px;line-height:1.7;color:#181714;">' + prose(cleanNext) + '</div>' +
             '</div>'
           : '') +
-        (updateResources.length
-          ? '<div style="margin-top:12px;font-size:12px;line-height:1.6;">' +
-              updateResources
-                .filter(function (item) { return Array.isArray(item) && safe(item[1]); })
-                .map(function (entry) { return a(prose(entry[0], 140) + ' ↗', entry[1], 'display:inline-block;padding:2px 9px;border-radius:4px;background:#F4F6FA;border:1px solid #DCE4F2;color:#2B59C3;text-decoration:none;font-weight:600;margin:2px 8px 2px 0;line-height:1.5;'); })
-                .join('') +
-            '</div>'
-          : '') +
         gallery(safeImages.update, 340) +
+        resourcesStrip('关联资源',updateResources) +
       '</div>'
     : '';
 
@@ -2446,16 +2845,24 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
     stageHtml = '<div class="sheet-pad" style="padding:10px 24px 0;">' + stickyNoteCard + '</div>';
   }
 
+  function historyContent(item){
+    if(!snap.fullHistory)return '<div style="color:#3F3B35;">'+prose(item.fact,historyLimit)+'</div>';
+    const sections=[['客观事实',item.fact,'#3F3B35'],['影响评估',item.impact,'#9B4C32'],['下一步行动',item.next,'#2B59C3']];
+    return sections.filter(([,value])=>value).map(([label,value,color])=>
+      '<div style="margin-top:7px;overflow-wrap:anywhere"><strong style="color:'+color+'">'+label+'</strong><br>'+
+      prose(value,value.length+1)+'</div>').join('')+
+      gallery(item.media,180)+resourcesStrip('关联资源',item.resources);
+  }
   const historyHtml = history.length
     ? '<div class="sheet-pad" style="padding:16px 24px 0;">' +
-        '<div style="font-size:11px;font-weight:700;color:#8E8A84;letter-spacing:0.06em;margin-bottom:8px;">历史已发布动态（' + history.length + ' 条）</div>' +
+        '<div style="font-size:11px;font-weight:700;color:#8E8A84;letter-spacing:0.06em;margin-bottom:8px;">历史已发布动态（' + (snap.fullHistory?'全量 · ':'') + history.length + ' 条）</div>' +
         '<div style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:10px;overflow:hidden;">' +
           table(history.map(function (item, idx) {
             return '<tr><td style="padding:11px 14px;' + (idx < history.length - 1 ? 'border-bottom:1px solid #EEEEEE;' : '') + 'font-size:12.5px;line-height:1.6;">' +
               '<div style="margin-bottom:5px;">' +
                 '<span style="display:inline-block;font-family:' + MONO + ';font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:#F0F0EE;color:#3F3B35;white-space:nowrap;">' + prose(item.date, 20) + ' · ' + prose(item.type, 40) + '</span>' +
               '</div>' +
-              '<div style="color:#3F3B35;">' + prose(item.fact, historyLimit) + '</div>' +
+              historyContent(item) +
             '</td></tr>';
           }).join('')) +
         '</div>' +
@@ -2502,8 +2909,8 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
               headerMetaHtml +
             '</div>' +
           '</div>' +
-          resourcesStrip('关联资源', snap.resources) +
           (hasTaskImages ? '<div class="sheet-pad" style="padding:0 24px;">' + gallery(safeImages.task, 260) + '</div>' : '') +
+          resourcesStrip('关联资源', snap.resources,true) +
           '<div style="height:16px;font-size:0;line-height:0;">&nbsp;</div>' +
         '</div>' +
 
@@ -2529,6 +2936,234 @@ function mentionEmailHtml_(snapshot, message, url, images, limit, extraLimit) {
 }
 
 // Run in the Apps Script editor to verify or grant MailApp access without sending email.
+
+// Mail ledger contains identifiers, never message bodies. Gmail retains the original MIME snapshot.
+function pmGmail_(path,body){
+  const res=UrlFetchApp.fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{
+    method:body?'post':'get',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},
+    ...(body?{contentType:'application/json',payload:JSON.stringify(body)}:{}),
+    muteHttpExceptions:true,followRedirects:false});
+  const code=res.getResponseCode();
+  if(code!==200){
+    let error;
+    try{error=JSON.parse(res.getContentText()).error;}catch(_){}
+    const reason=error?.details?.find(d=>d.reason)?.reason||error?.errors?.[0]?.reason||error?.status||'UNKNOWN';
+    const hints={
+      SERVICE_DISABLED:'当前关联项目未启用 Gmail API。请在服务中添加 Gmail API，标准 Cloud 项目还需在控制台启用。',
+      ACCESS_TOKEN_SCOPE_INSUFFICIENT:'缺少 Gmail 授权范围，请检查清单中的 oauthScopes 并重新授权。',
+      domainPolicy:'组织策略限制了 Gmail 访问，请联系 Workspace 管理员。',
+      accessNotConfigured:'请在脚本关联的 Cloud 项目中启用 Gmail API。',
+      insufficientPermissions:'请核对 Gmail 授权范围并重新授权。'
+    };
+    const hint=Object.hasOwn(hints,reason)?hints[reason]:code===404?'原邮件不可用或已删除':'请检查执行账号、服务配置和组织权限';
+    fail_('MAIL_UNAVAILABLE','Gmail API '+code+' ('+String(reason).replace(/[^a-zA-Z0-9_]/g,'').slice(0,64)+') '+hint);
+  }
+  return JSON.parse(res.getContentText());
+}
+function checkConversationAuthorization(){
+  GmailApp.getAliases();
+  pmGmail_('profile');
+  PropertiesService.getScriptProperties().setProperty('PM_MAIL_READY','1');
+  return 'Gmail API ready';
+}
+function mailAddresses_(line){
+  return [...new Set((String(line||'').match(/[a-z0-9.!#$%&'*+_=?^{}|~-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)||[]).map(x=>x.toLowerCase()))];
+}
+function pmSubject_(s){return String(s||'').replace(/^(?:\s*re\s*:\s*)+/i,'').trim();}
+function pmHeader_(m,k){return m.payload.headers.find(h=>h.name.toLowerCase()===k)?.value||'';}
+function pmMeta_(m){
+  const h=k=>pmHeader_(m,k);
+  return {id:m.id,thread:m.threadId,subject:h('subject'),at:Number(m.internalDate),
+    from:mailAddresses_(h('from')),reply:mailAddresses_(h('reply-to')),to:mailAddresses_(h('to')),cc:mailAddresses_(h('cc')),
+    rfc:h('message-id'),refs:((h('references')+' '+h('in-reply-to')).match(/<[^<>\s]+>/g)||[]),
+    sent:m.labelIds?.includes('SENT')||false};
+}
+function pmContext_(db,p){
+  const u=find_(db,'Update_Log',p.updateId).data;
+  const t=find_(db,'Task_Master',u.Task_ID).data;
+  if(archived_(t)||u.Publish_Status==='Archived'||u.Project_ID!==t.Project_ID)fail_('NOT_FOUND','任务或动态已不可用');
+  const owner=db.member?.id||'admin',key='PM_THREAD_'+t.Task_ID;
+  const records=journalEntries_(db.ss,key).map(e=>JSON.parse(e.value)).filter(r=>{
+    const source=db.tables.Update_Log.byId.get(r.update)?.data;
+    return r.owner===owner&&r.project===t.Project_ID&&source?.Task_ID===t.Task_ID&&source.Project_ID===t.Project_ID&&source.Publish_Status!=='Archived'&&(!r.shipping||permitted(db.member,'shipping'));
+  });
+  return {u,t,key,owner,records};
+}
+function pmRecord_(c,p,m){
+  return {key:c.key,value:JSON.stringify({owner:c.owner,project:c.t.Project_ID,update:c.u.Update_ID,
+    id:m.id,thread:m.thread,subject:m.subject,at:m.at,shipping:!!p.includeShipping,linked:!!p.candidate,
+    parent:p.thread?String(p.parent):'',kind:p.candidate?'linked':p.noteOnly?'note':p.thread?'followup':'initial',
+    scope:['includeCurrent','includeHistory','fullHistory','includeResources','includeImages','includeShipping','includeMaterials','includeContacts'].filter(k=>p[k]===true)})};
+}
+function pmThread_(db,c,thread){
+  const known=c.records.filter(r=>r.thread===thread);
+  if(!known.length)fail_('FORBIDDEN','会话不属于当前任务或账号');
+  const messages=pmGmail_('threads/'+encodeURIComponent(thread)+'?format=metadata').messages;
+  const allowed=new Set(),items=[];
+  for(const m of messages){
+    const x=pmMeta_(m);
+    if(m.labelIds?.some(l=>['TRASH','SPAM','DRAFT'].includes(l)))continue;
+    const original=known.find(r=>r.id===x.id);
+    if(!original){
+      if(x.sent||!x.refs.some(ref=>allowed.has(ref)))continue;
+      if(db.member&&![...x.to,...x.cc].includes(db.member.email.toLowerCase()))continue;
+    }
+    if(x.rfc)allowed.add(x.rfc);
+    items.push({...x,kind:original?.kind,scope:original?.scope,update:original?.update||'',privateReply:!original&&x.to.length+x.cc.length<=1});
+  }
+  if(!items.length)fail_('NOT_FOUND','会话中没有可见邮件');
+  return items;
+}
+function pmCandidates_(db,c){
+  if(db.member)fail_('FORBIDDEN','旧邮件仅管理员可关联');
+  const times=journalEntries_(db.ss,taskAssignmentKey_(c.t.Task_ID)).map(e=>JSON.parse(e.value))
+    .filter(r=>r.updateId===c.u.Update_ID).map(r=>Date.parse(r.sentAt||r.assignedAt)).filter(Number.isFinite);
+  if(!times.length)return [];
+  const marker=c.t.Task_ID.slice(0,10).toUpperCase().replace(/[^A-Z0-9_-]/g,'');
+  if(!marker)return [];
+  const q='in:sent "PM Workbench" "'+marker+'" after:'+Math.floor((Math.min(...times)-600000)/1000)+' before:'+Math.ceil((Math.max(...times)+600000)/1000);
+  const result=pmGmail_('messages?maxResults=40&q='+encodeURIComponent(q));
+  const candidates=[];
+  for(const hit of result.messages||[]){
+    if(c.records.some(r=>r.id===hit.id))continue;
+    const x=pmMeta_(pmGmail_('messages/'+hit.id+'?format=metadata'));
+    if(x.sent&&times.some(t=>Math.abs(t-x.at)<=600000))candidates.push(x);
+  }
+  return candidates;
+}
+function pmLink_(db,p){
+  const c=pmContext_(db,p);
+  const mail=pmCandidates_(db,c).find(x=>x.id===p.candidate);
+  if(!mail||!p.confirmLink)fail_('INVALID_INPUT','请重新核对历史候选邮件');
+  db.guide=pmRecord_(c,p,mail);
+  return {linked:true};
+}
+function pmRead_(db,p){
+  const c=pmContext_(db,p);
+  if(p.op==='list')return {records:c.records};
+  const items=p.candidate||p.op==='search'?pmCandidates_(db,c):pmThread_(db,c,p.thread);
+  if(!p.messageId)return {items,mailbox:pmGmail_('profile').emailAddress};
+  const selected=items.find(x=>x.id===p.messageId);
+  if(!selected)fail_('FORBIDDEN','邮件不可访问');
+  const m=pmGmail_('messages/'+selected.id+'?format=full');
+  const parts=[];
+  function walk(part){
+    if(part.mimeType==='message/rfc822')return;
+    if(part.parts)part.parts.forEach(walk);
+    else parts.push(part);
+  }
+  walk(m.payload);
+  function bytes(part){
+    const b=part.body;
+    return b.data|| (b.attachmentId?pmGmail_('messages/'+selected.id+'/attachments/'+encodeURIComponent(b.attachmentId)).data:'');
+  }
+  function read(type){
+    const part=parts.find(a=>a.mimeType===type&&!a.filename);
+    if(!part||part.body.size>1000000)return '';
+    return Utilities.newBlob(Utilities.base64DecodeWebSafe(bytes(part))).getDataAsString();
+  }
+  const text=read('text/plain'),html=read('text/html');
+  const images=parts.filter(a=>/^image\/(jpeg|png|gif|webp)$/i.test(a.mimeType)&&a.headers?.some(h=>h.name.toLowerCase()==='content-id'));
+  const media=images.map(a=>a.headers.find(h=>h.name.toLowerCase()==='content-id').value.replace(/[<>]/g,''));
+  if(Number.isInteger(p.image)){
+    const part=images[p.image];
+    if(!part||part.body.size>2500000)fail_('INVALID_INPUT','请在原邮箱查看大图');
+    return {data:bytes(part),mime:part.mimeType};
+  }
+  return {text,html,media};
+}
+
+function pmContent_(db,p){
+  const mail=pmBaseContent_(db,p);
+  if(!p.quotedMail)return mail;
+  const text=str_(p.quotedMail,'历史邮件摘录',true,10000);
+  const prior=pmContext_(db,p).records.find(r=>r.id===p.parent&&r.thread===p.thread);
+  if(!prior)fail_('FORBIDDEN','只可引用当前会话已关联的发件原文');
+  const title='上次邮件 · '+Utilities.formatDate(new Date(prior.at),'Asia/Shanghai','yyyy-MM-dd HH:mm');
+  const escape=v=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br>');
+  const section='<div style="margin:16px auto;padding:14px;border-left:3px solid #96aeca;background:#f6f8fb;max-width:740px;color:#435266;font:14px/1.65 sans-serif;overflow-wrap:anywhere"><strong>'+title+'</strong><br>'+escape(text)+'</div>';
+  mail.body+='\n\n—— '+title+' ——\n'+text;
+  mail.htmlBody+=section;
+  if(Utilities.newBlob(mail.htmlBody).getBytes().length>90000)fail_('INVALID_INPUT','邮件过长，请缩短历史摘录后重试');
+  return mail;
+}
+function pmBaseContent_(db,p){
+  if(!p.thread)return staticMail_(db,p);
+  const c=pmContext_(db,p);
+  const record=c.records.find(r=>r.thread===p.thread);
+  if(!record)fail_('FORBIDDEN','当前任务没有该会话');
+  if(!p.noteOnly)return {...staticMail_(db,p),subject:record.subject};
+  const body=str_(p.message,'追加留言',true,2000);
+  const escaped=body.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br>');
+  return {taskId:c.t.Task_ID,subject:record.subject,body:body+'\n\n'+MAIL_NOTICE,
+    htmlBody:'<div style="font:15px/1.7 sans-serif">'+escaped+'<hr><small>'+MAIL_NOTICE+'</small></div>'};
+}
+function pmPrepare_(db,p,id){
+  const c=pmContext_(db,p);
+  if(!Array.isArray(p.toIds))fail_('INVALID_INPUT','请选择主送人');
+  const mail=prepareUpdateNotification_(db,p,id);
+  if(!p.thread&&p.parent)fail_('INVALID_INPUT','请选择原会话');
+  if(p.noteOnly&&!p.thread)fail_('INVALID_INPUT','请选择会话');
+  if(p.thread){
+    const items=pmThread_(db,c,p.thread);
+    const parent=items.find(x=>x.id===p.parent);
+    if(!parent||items[items.length-1].id!==p.latest||!/^<[^<>\s]+>$/.test(parent.rfc))
+      fail_('VERSION_CONFLICT','会话已有新回复或原件缺少标识，请刷新后核对');
+    if(pmSubject_(parent.subject)!==pmSubject_(mail.subject))fail_('INVALID_INPUT','所选邮件主题已变更，请另起邮件');
+    if(JSON.stringify([mail.to,mail.cc||''])!==JSON.stringify(p.confirmRecipients))
+      fail_('VERSION_CONFLICT','目录邮箱已变化，请重新核对收件人');
+    if(p.quotedMail){
+      const prior=new Set([...parent.to,...parent.cc]);
+      if(!parent.sent||mailAddresses_([mail.to,mail.cc].join(',')).some(a=>!prior.has(a)))
+        fail_('INVALID_INPUT','新增收件人时请取消引用历史邮件');
+    }
+    mail.parent=parent;
+  }
+  mail.sender=pmGmail_('profile').emailAddress;
+  db.conversation=c;
+  return mail;
+}
+function pmRaw_(mail,member,id){
+  const {to,cc,body,htmlBody,inlineImages={},subject,sender,parent}=mail;
+  const encoded=value=>Utilities.base64Encode(Utilities.newBlob(value).getBytes());
+  function word(s){
+    const chunks=[];
+    let chunk='';
+    for(const ch of s){
+      if(chunk.length+ch.length>14){chunks.push(chunk);chunk='';}
+      chunk+=ch;
+    }
+    if(chunk)chunks.push(chunk);
+    return chunks.map(c=>'=?UTF-8?B?'+encoded(c)+'?=').join('\r\n ');
+  }
+  const rel='rel_'+id,alt='alt_'+id;
+  const headers=['From: '+word(member?member.name+' · PM Workbench':'PM Workbench')+' <'+sender+'>',
+    'To: '+to.replace(/,/g,',\r\n '),'Subject: '+word(subject),'X-PM-Request: '+id,'MIME-Version: 1.0'];
+  if(cc)headers.push('Cc: '+cc.replace(/,/g,',\r\n '));
+  if(member){
+    if(!EMAIL_ADDRESS_PATTERN_.test(member.email))fail_('INVALID_INPUT','回复邮箱无效');
+    headers.push('Reply-To: '+member.email);
+  }
+  if(parent){
+    const refs=[...new Set([...parent.refs,parent.rfc])].filter(x=>/^<[^<>\s]+>$/.test(x)).slice(-20);
+    headers.push('In-Reply-To: '+parent.rfc,'References: '+refs.join('\r\n '));
+  }
+  const lines=[...headers,'Content-Type: multipart/related; boundary="'+rel+'"','','--'+rel,
+    'Content-Type: multipart/alternative; boundary="'+alt+'"',''];
+  const fold=b64=>b64.match(/.{1,76}/g)?.join('\r\n')||'';
+  for(const [type,value] of [['plain',body],['html',htmlBody]])
+    lines.push('--'+alt,'Content-Type: text/'+type+'; charset=UTF-8','Content-Transfer-Encoding: base64','',fold(encoded(value)));
+  lines.push('--'+alt+'--');
+  for(const [cid,blob] of Object.entries(inlineImages)){
+    const mime=blob.getContentType();
+    if(!/^image\/[a-z0-9.+-]+$/i.test(mime))fail_('INVALID_INPUT','图片格式无效');
+    lines.push('--'+rel,'Content-Type: '+mime,'Content-ID: <'+cid+'>','Content-Disposition: inline',
+      'Content-Transfer-Encoding: base64','',fold(Utilities.base64Encode(blob.getBytes())));
+  }
+  lines.push('--'+rel+'--','');
+  return {raw:Utilities.base64EncodeWebSafe(lines.join('\r\n')),...(parent?{threadId:parent.thread}:{})};
+}
+
 function checkMailAuthorization() {
   GmailApp.getAliases();
   const remaining = MailApp.getRemainingDailyQuota();
@@ -2538,6 +3173,32 @@ function checkMailAuthorization() {
 
 const TASK_SHARE_FOLDER = '_PM_Task_Shares';
 const TASK_SHARE_NAME = /^PM-Task-Share-[a-f0-9-]{36}\.json$/;
+
+// Build mail-only pairs. Leave shared snapshot tuples and stored relations unchanged.
+function mailResources_(db,kind,id){
+  const allowed=url=>typeof url==='string'&&url.length<=1500&&/^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s\\]*)?$/i.test(url)&&!/\/report\.html[?#]/i.test(url);
+  const rows=db.tables[kind+'_Resource_Relation'].rows.filter(({data})=>data[kind+'_ID']===id)
+    .map(({data})=>({rel:data,resource:db.tables.Resource_Master.byId.get(String(data.Resource_ID))?.data}))
+    .filter(({resource:r})=>r&&!archived_(r)&&allowed(r.Link));
+  const paired=new Set(),parents=new Map();
+  for(const file of rows){
+    const r=file.resource;
+    if(r.Resource_Type==='Folder')continue;
+    const candidates=rows.filter(({resource:f,rel})=>f.Resource_Type==='Folder'&&
+      f.Scope===r.Scope&&f.Owner_Project_ID===r.Owner_Project_ID&&rel.Relation_Type===file.rel.Relation_Type);
+    let match=candidates.find(({resource:f})=>r.Legacy_Folder_Resource_ID===f.Resource_ID);
+    if(!match&&/-file$/.test(file.rel.Relation_ID))
+      match=candidates.find(({rel})=>rel.Relation_ID===file.rel.Relation_ID.replace(/-file$/,'-folder'));
+    if(!match){
+      const same=candidates.filter(({resource:f})=>f.Resource_Name===r.Resource_Name+' · 所在目录');
+      if(same.length===1&&rows.filter(x=>x.resource.Resource_Name===r.Resource_Name).length===1)match=same[0];
+    }
+    const parent=String(r.Parent_Folder_URL??match?.resource.Link??'').trim();
+    if(allowed(parent)&&parent!==r.Link)parents.set(file,parent);
+    if(match&&(parents.has(file)||r.Parent_Folder_URL===''||parent===r.Link))paired.add(match);
+  }
+  return rows.filter(row=>!paired.has(row)).map(row=>[row.resource.Resource_Name,row.resource.Link,parents.get(row)||'']);
+}
 
 function taskShareResources_(db, kind, id) {
   return db.tables[kind + '_Resource_Relation'].rows
@@ -2745,7 +3406,7 @@ function resourceShareDocumentKey_(row) {
   return feishu ? host + ':' + feishu[1] + ':' + feishu[2] : href;
 }
 
-function resourceShareAdmin_(action, p, sheetId, rootId) {
+function resourceShareAdmin_(action, p, sheetId, rootId,requestId) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) fail_('BUSY', '分享正在处理中，请重试');
   try {
@@ -2758,14 +3419,35 @@ function resourceShareAdmin_(action, p, sheetId, rootId) {
         const file = files.next();
         const match = RESOURCE_SHARE_NAME.exec(file.getName());
         if (file.isTrashed() || !match || file.getMimeType() !== 'application/json') continue;
-        const { title } = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
-        shares.push({ title, fileId: file.getId(), secret: match[1] });
+        const contents=file.getBlob().getDataAsString('UTF-8');
+        const { title } = JSON.parse(contents);
+        shares.push({ title, fileId: file.getId(), secret: match[1], revision:hash_(contents) });
       }
       return { shares };
     }
+    const cache=CacheService.getScriptCache();
+    const key=requestId?'share:'+hash_(canonical_([sheetId,rootId,requestId])):'';
+    const digest=hash_(canonical_([action,p]));
+    const prior=key&&cache.get(key);
+    if(prior){
+      const receipt=JSON.parse(prior);
+      if(receipt.digest!==digest)fail_('REQUEST_CONFLICT','请求内容已变化');
+      if(receipt.result.share)checkShare(receipt.result.share);
+      return {...receipt.result,deduplicated:true};
+    }
+    function checkShare(ref){
+      const file=resourceShareFile_(ref,rootId);
+      if(hash_(file.getBlob().getDataAsString('UTF-8'))!==ref.revision)
+        fail_('VERSION_CONFLICT','分享清单已变化，请重新打开分享窗口核对');
+      return file;
+    }
+    function done(result){
+      if(key)try{cache.put(key,JSON.stringify({digest,result}),21600);}catch(_){}
+      return result;
+    }
     if (action === 'revokeResourceShare') {
-      resourceShareFile_(p, rootId).setTrashed(true);
-      return {};
+      checkShare(p).setTrashed(true);
+      return done({});
     }
     const title = str_(p.title, '清单名称', true, 120);
     if (!Array.isArray(p.ids) || !p.ids.length || p.ids.length > 200 ||
@@ -2804,11 +3486,212 @@ function resourceShareAdmin_(action, p, sheetId, rootId) {
     const contents = JSON.stringify(layout ? { title, rows, layout } : { title, rows });
     if (Utilities.newBlob(contents).getBytes().length > 2000000) fail_('INVALID_INPUT', '清单过大，请减少资料数量');
     const secret = p.existing ? p.existing.secret : Utilities.getUuid();
-    const file = p.existing ? resourceShareFile_(p.existing, rootId).setContent(contents) :
+    const file = p.existing ? checkShare(p.existing).setContent(contents) :
       subfolder_(shareRoot_(rootId), RESOURCE_SHARE_FOLDER)
         .createFile('PM-Resource-Share-' + secret + '.json', contents, 'application/json');
-    return { share: { title, fileId: file.getId(), secret } };
+    return done({ share: { title, fileId: file.getId(), secret, revision:hash_(contents) } });
   } finally {
     lock.releaseLock();
+  }
+}
+
+// Administrative writes share the same lock, revision checks, receipt and atomic batch as normal edits.
+function adminTables_(db){
+  const sheet=db.ss.getSheetByName('Category_Master');
+  if(sheet){
+    categoryRows_(db.ss);
+    const rows=sheet.getRange(1,1,sheet.getLastRow(),CATEGORY_HEADERS.length).getValues().slice(1)
+      .map((v,i)=>({index:i+1,data:Object.fromEntries(CATEGORY_HEADERS.map((h,j)=>[h,v[j]]))})).filter(r=>r.data.Category_ID);
+    db.tables.Category_Master={headers:CATEGORY_HEADERS,sheetId:sheet.getSheetId(),rows,byId:new Map(rows.map(r=>[r.data.Category_ID,r]))};
+  }
+  const data=Object.fromEntries(Object.entries(db.tables).map(([name,t])=>[name,t.rows.map(r=>r.data)]));
+  return {data,version:hash_(canonical_(data))};
+}
+// Only return attribution for visible fields whose last logged value matches the live row.
+function reviewAuthors_(db,entries,review){
+  const update=!!review.update,table=update?'Update_Log':'Task_Master';
+  const id=update?review.update:review.task;
+  const row=db.tables[table].byId.get(id)?.data;
+  if(!row||archived_(row)||(update&&(row.Publish_Status==='Archived'||row.Task_ID!==review.task)))return {};
+  const authors={},seen=new Set();
+  for(let i=entries.length-1;i>=0;i--){
+    const e=entries[i];
+    if(!e.key.startsWith('PM_REQUEST_')||!e.value.includes(JSON.stringify(id)))continue;
+    let a;
+    try{a=JSON.parse(e.value).audit;}catch(_){continue;}
+    if(!a||!(update?a.action==='editUpdate'&&a.target===id:
+      (a.action==='updateTask'&&a.target===id)||(a.action==='createUpdate'&&a.plan?.task===id)))continue;
+    for(const [name,key,,after] of a.changes||[]){
+      if(name!==table||seen.has(key)||!Object.hasOwn(row,key))continue;
+      seen.add(key);
+      if(String(after).length>=400||String(row[key]??'')!==String(after))continue;
+      authors[key]={actor:a.actorName||(a.actor==='Admin'?'管理员':a.actor||'未记录'),at:a.at};
+    }
+  }
+  return authors;
+}
+
+function adminOverview_(db){
+  const result=adminTables_(db);
+  result.log=journalEntries_(db.ss).filter(r=>r.key.startsWith('PM_REQUEST_')).map(r=>JSON.parse(r.value).audit).filter(Boolean).reverse().slice(0,300);
+  return result;
+}
+function withdrawUpdate_(db,p){
+  const row=find_(db,'Update_Log',p.Update_ID);
+  if(!owns(db.member,row.data))fail_('FORBIDDEN','只能撤回本人动态');
+  if(row.data.Publish_Status==='Archived'||(db.member||p.expected)&&p.expected!==revision_(row))fail_('VERSION_CONFLICT','动态已变化，请刷新');
+  db.archiveEntry={key:'PM_WITHDRAW_'+p.Update_ID,value:JSON.stringify({status:row.data.Publish_Status,at:db.now})};
+  patch_(db,'Update_Log',row,{Publish_Status:'Archived'});
+  return {updateId:p.Update_ID};
+}
+function adminWrite_(db,p,id){
+  if(db.member)fail_('FORBIDDEN','仅管理员可操作');
+  if(adminTables_(db).version!==p.version)fail_('VERSION_CONFLICT','数据已更新，请刷新管理页后重试');
+  const table=enum_(p.table,['Project_Master','DRI_Master','Task_Master','Update_Log','Resource_Master','Category_Master'],'数据表');
+  const t=db.tables[table];
+  if(!t)fail_('SCHEMA_MISMATCH','请先初始化分类字典');
+  const row=p.recordId?t.byId.get(p.recordId):null;
+  if(p.recordId&&!row)fail_('NOT_FOUND','记录不存在');
+  const r=row?.data||{},f=p.fields||{},key=t.headers[0],rid=p.recordId||'M-'+id;
+  const rows=name=>db.tables[name].rows;
+  const update=(name,x,fields)=>patch_(db,name,x,db.tables[name].headers.includes('Record_Version')?{...fields,...version_(db,x)}:fields);
+  const reject=msg=>fail_('INVALID_INPUT',msg);
+  const save=fields=>{
+    if(row)update(table,row,fields);
+    else append_(db,table,{[key]:rid,...fields,...(table==='Category_Master'?{}:{...audit_(db),Is_Archived:false})});
+  };
+  db.auditReason=str_(p.reason,'原因',false,300);
+  if(!row&&!(p.action==='save'&&['Category_Master','DRI_Master'].includes(table)))reject('请选择记录');
+  const isUpdate=table==='Update_Log';
+  const archived=isUpdate?r.Publish_Status==='Archived':archived_(r);
+  if(archived&&p.action!=='restore')reject('请先恢复记录');
+  function checkTarget(project,task){
+    find_(db,'Project_Master',project);
+    if(task&&find_(db,'Task_Master',task).data.Project_ID!==project)reject('目标任务与项目不匹配');
+  }
+  function checkLinks(kind,owner,project){
+    for(const {data:l} of rows(kind+'_Resource_Relation')){
+      if(l[kind+'_ID']!==owner)continue;
+      const file=db.tables.Resource_Master.byId.get(l.Resource_ID)?.data;
+      if(!file||file.Scope!=='Global'&&file.Owner_Project_ID!==project)reject('存在目标项目不可用的资料，请先解除关联或核对资源范围');
+    }
+  }
+  if(p.action==='restore'){
+    if(!archived)reject('该记录不在回收站');
+    if(isUpdate){
+      checkTarget(r.Project_ID,r.Task_ID);
+      const last=journalEntries_(db.ss,'PM_WITHDRAW_'+rid).slice(-1)[0];
+      const status=last&&JSON.parse(last.value).status==='Published'?'Published':'Draft';
+      update(table,row,{Publish_Status:status});
+    }else{
+      if(table==='Task_Master')checkTarget(r.Project_ID,r.Parent_Task_ID);
+      if(table==='Resource_Master'&&r.Scope==='Project')checkTarget(r.Owner_Project_ID);
+      if(table==='DRI_Master'&&t.rows.some(x=>x!==row&&!archived_(x.data)&&x.data.DRI_Name===r.DRI_Name))reject('存在同名人员');
+      update(table,row,{Is_Archived:false});
+    }
+  }else if(p.action==='archive'){
+    if(!db.auditReason)reject('请填写归档原因');
+    if(isUpdate)return withdrawUpdate_(db,{Update_ID:rid});
+    if(table==='Category_Master')reject('分类请用停用');
+    if(table==='Project_Master'&&(rows('Task_Master').some(x=>x.data.Project_ID===rid&&!archived_(x.data))||
+      rows('Update_Log').some(x=>x.data.Project_ID===rid&&!x.data.Task_ID&&x.data.Publish_Status!=='Archived')))reject('请先处理未归档任务及项目级动态');
+    if(table==='DRI_Master')checkPersonUsage_(db,r);
+    return archive_(db,{table,recordId:rid,expectedVersion:Number(r.Record_Version||0),expectedRevision:revision_(row)});
+  }else if(p.action==='save'&&table==='Project_Master'){
+    const fields={};
+    for(const k of ['Project_Name','Customer','Project_Owner','Project_Phase'])fields[k]=str_(f[k],k,k==='Project_Name');
+    for(const k of ['Planned_Start_Date','Actual_Start_Date','Target_Date','Actual_Close_Date'])fields[k]=date_(f[k]);
+    fields.Project_Status=enum_(f.Project_Status,['正常','风险','延期','暂停','关闭'],'项目状态');
+    fields.Active=bool_(f.Active,'Active');
+    if(fields.Target_Date&&fields.Planned_Start_Date>fields.Target_Date||fields.Actual_Close_Date&&fields.Actual_Start_Date>fields.Actual_Close_Date)reject('结束日期早于开始日期');
+    if(f.Drive_Root_Folder_ID&&f.Drive_Root_Folder_ID!==r.Drive_Root_Folder_ID){
+      const folder=projectFolder_(db,str_(f.Drive_Root_Folder_ID,'目录',true));
+      if(t.rows.some(x=>x!==row&&x.data.Drive_Root_Folder_ID===folder.getId()))reject('该目录已绑定其他项目');
+      fields.Drive_Root_Folder_ID=folder.getId();fields.Drive_Root_URL=folder.getUrl();
+    }
+    save(fields);
+  }else if(p.action==='save'&&table==='DRI_Master'){
+    const fields={Active:bool_(f.Active,'Active')};
+    for(const k of ['DRI_Name','Entity_Type','Organization','Department_Role','Email_or_Contact','Notes'])fields[k]=str_(f[k],k,k==='DRI_Name');
+    if(t.rows.some(x=>x!==row&&(x.data.DRI_Name===fields.DRI_Name||(!archived_(x.data)&&fields.Email_or_Contact&&String(x.data.Email_or_Contact).toLowerCase()===fields.Email_or_Contact.toLowerCase()))))reject('姓名或联系方式重复，请核对');
+    if(row&&!fields.Active&&r.Active!==false)checkPersonUsage_(db,r);
+    if(row&&fields.DRI_Name!==r.DRI_Name)transferDri_(db,r,fields.DRI_Name);
+    save(fields);
+  }else if(['transfer','merge'].includes(p.action)&&table==='DRI_Master'){
+    const target=find_(db,table,f.target).data;
+    if(target.Active===false||target.DRI_ID===rid)reject('请选择其他在用人员');
+    if(p.action==='merge'&&db.ss.getSheetByName('Notification_Rules')&&notificationRules_(db).rows.some(x=>x.data.active&&[...x.data.toIds,...x.data.ccIds].includes(rid)))reject('请先替换通知规则中的原人员');
+    transferDri_(db,r,target.DRI_Name);
+    if(p.action==='merge')save({Active:false});
+  }else if(p.action==='merge'&&table==='Task_Master'){
+    const dest=find_(db,table,f.target).data;
+    if(dest.Task_ID===rid||dest.Project_ID!==r.Project_ID)reject('仅可合并同项目的两个任务');
+    if(r.Image_URL||t.rows.some(x=>x.data.Parent_Task_ID===rid))reject('请先处理原任务的图片及子任务');
+    if(db.ss.getSheetByName('Notification_Rules')&&notificationRules_(db).rows.some(x=>x.data.taskId===rid&&x.data.active))reject('请先停用原任务的专用通知规则');
+    for(const x of rows('Update_Log'))if(x.data.Task_ID===rid){
+      if(x.data.Project_ID!==r.Project_ID)reject('请先修正跨项目动态');
+      update('Update_Log',x,{Task_ID:dest.Task_ID});
+    }
+    const links=rows('Task_Resource_Relation');
+    for(const x of links)if(x.data.Task_ID===rid){
+      if(links.some(y=>y.data.Task_ID===dest.Task_ID&&y.data.Resource_ID===x.data.Resource_ID&&y.data.Relation_Type===x.data.Relation_Type))reject('请先解除重复关联');
+      update('Task_Resource_Relation',x,{Task_ID:dest.Task_ID});
+    }
+    save({Is_Archived:true});
+  }else if(table==='Category_Master'&&['save','merge'].includes(p.action)){
+    const merge=p.action==='merge',target=merge?t.byId.get(f.target):null;
+    if(merge&&(!target?.data.Active||target===row))reject('请选择其他启用分类');
+    const name=merge?target.data.Category_Name:str_(f.Category_Name,'分类',true);
+    if(!merge&&t.rows.some(x=>x!==row&&x.data.Category_Name===name))reject('分类名称重复');
+    if(row&&r.Category_Name!==name)for(const x of rows('Task_Master'))if(x.data.Category===r.Category_Name)update('Task_Master',x,{Category:name});
+    if(merge)save({Active:false});
+    else{
+      const order=Number(f.Sort_Order);
+      if(!Number.isSafeInteger(order)||order<0)reject('排序须为非负整数');
+      save({Category_Name:name,Sort_Order:order,Notes:str_(f.Notes,'备注'),Active:bool_(f.Active,'启用')});
+    }
+  }else if(p.action==='move'&&isUpdate){
+    checkTarget(f.Project_ID,f.Task_ID);
+    checkLinks('Update',rid,f.Project_ID);
+    update(table,row,{Task_ID:f.Task_ID||'',Project_ID:f.Project_ID});
+  }else if(p.action==='move'&&table==='Task_Master'){
+    const project=f.Project_ID,parent=f.Parent_Task_ID||'';
+    checkTarget(project,parent);
+    let cursor=parent;const seen=new Set([rid]);
+    while(cursor){
+      if(seen.has(cursor))reject('父任务不能形成循环');
+      seen.add(cursor);cursor=find_(db,table,cursor).data.Parent_Task_ID;
+    }
+    if(project!==r.Project_ID){
+      if(t.rows.some(x=>x.data.Parent_Task_ID===rid))reject('请先调整子任务');
+      checkLinks('Task',rid,project);
+      if(db.ss.getSheetByName('Notification_Rules')){
+        const rules=notificationRules_(db);
+        for(const x of rules.rows.filter(x=>x.data.taskId===rid)){
+          if(x.data.active)reject('请先停用该任务的专用通知规则');
+          db.requests.push({updateCells:{start:{sheetId:rules.sheetId,rowIndex:x.index,columnIndex:1},rows:[{values:[cell_('Project_ID',project)]}],fields:'userEnteredValue'}});
+        }
+      }
+      for(const x of rows('Update_Log'))if(x.data.Task_ID===rid){
+        checkLinks('Update',x.data.Update_ID,project);
+        update('Update_Log',x,{Project_ID:project});
+      }
+    }
+    update(table,row,{Project_ID:project,Parent_Task_ID:parent});
+  }else reject('操作与数据表不匹配');
+  return {recordId:rid};
+}
+function checkPersonUsage_(db,r){
+  if(db.tables.Task_Master.rows.some(x=>!archived_(x.data)&&x.data.DRI===r.DRI_Name))fail_('CONFLICT','请先转派负责的任务');
+  if(db.ss.getSheetByName('Notification_Rules')&&notificationRules_(db).rows.some(x=>x.data.active&&[...x.data.toIds,...x.data.ccIds].includes(r.DRI_ID)))fail_('CONFLICT','请先调整启用中的通知规则');
+}
+function transferDri_(db,r,name){
+  if(db.tables.DRI_Master.rows.some(x=>x.data.DRI_ID!==r.DRI_ID&&x.data.DRI_Name===r.DRI_Name))fail_('CONFLICT','存在同名人员，请先核对');
+  for(const x of db.tables.Task_Master.rows){
+    const changes={};
+    if(x.data.DRI===r.DRI_Name)changes.DRI=name;
+    const collab=String(x.data.Collaborators||'').split(/([、，,;；\n])/).map(v=>v.trim()===r.DRI_Name?name:v).join('');
+    if(collab!==(x.data.Collaborators||''))changes.Collaborators=collab;
+    if(Object.keys(changes).length)patch_(db,'Task_Master',x,{...changes,...version_(db,x)});
   }
 }
