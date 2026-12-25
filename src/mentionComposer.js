@@ -19,6 +19,83 @@ export function mailLabels(value,scope) {
     .replace(/〔CNT-\d+(?:@[a-f0-9]{20})?｜([^〔〕\r\n]+)〕/g,(_,name)=>scope.includeContacts?name:'【联系人已隐藏】');
 }
 
+export const LAST_TASK_MAIL_KEY = 'pm-task-last-mail-v1';
+
+export function saveLastTaskMail(taskId, toIds, ccIds, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!taskId || !storage) return;
+  try {
+    const map = JSON.parse(storage.getItem(LAST_TASK_MAIL_KEY) || '{}') || {};
+    map[taskId] = { toIds: [...(toIds || [])], ccIds: [...(ccIds || [])], at: new Date().toISOString() };
+    const entries = Object.entries(map).sort((a, b) => Date.parse(b[1]?.at || 0) - Date.parse(a[1]?.at || 0)).slice(0, 120);
+    storage.setItem(LAST_TASK_MAIL_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+}
+
+export function lastTaskMailRecipients(receipts, taskId, people, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!taskId) return null;
+  let localEntry = null;
+  try {
+    const map = storage ? JSON.parse(storage.getItem(LAST_TASK_MAIL_KEY) || '{}') : null;
+    if (map?.[taskId] && ((map[taskId].toIds?.length || 0) + (map[taskId].ccIds?.length || 0) > 0)) {
+      localEntry = map[taskId];
+    }
+  } catch {}
+
+  const taskReceipts = (receipts || []).filter(r => r && r.taskId === taskId && r.delivery !== 'failed');
+  const sentOnly = taskReceipts.filter(r => r.delivery === 'sent');
+  const pool = sentOnly.length ? sentOnly : taskReceipts;
+
+  let receiptEntry = null;
+  if (pool.length) {
+    const batches = new Map();
+    for (const r of pool) {
+      const key = r.assignedAt || r.sentAt || r.updateId || 'default';
+      if (!batches.has(key)) batches.set(key, []);
+      batches.get(key).push(r);
+    }
+    const latestBatch = [...batches.values()].sort((a, b) => {
+      const ta = Math.max(...a.map(x => Date.parse(x.sentAt || x.assignedAt || '') || 0));
+      const tb = Math.max(...b.map(x => Date.parse(x.sentAt || x.assignedAt || '') || 0));
+      return tb - ta;
+    })[0];
+
+    if (latestBatch?.length) {
+      const byName = new Map();
+      const byEmail = new Map();
+      for (const p of people || []) {
+        const nm = String(p.DRI_Name || '').trim().toLowerCase();
+        const em = String(p.Email_or_Contact || '').trim().toLowerCase();
+        if (nm && !byName.has(nm)) byName.set(nm, p.DRI_ID);
+        if (em && !byEmail.has(em)) byEmail.set(em, p.DRI_ID);
+      }
+      const toIds = [];
+      const ccIds = [];
+      const seen = new Set();
+      let unmatched = 0;
+      for (const r of latestBatch) {
+        const key = String(r.recipient || '').trim().toLowerCase();
+        const driId = byEmail.get(key) || byName.get(key);
+        if (!driId) { unmatched++; continue; }
+        if (seen.has(driId)) continue;
+        seen.add(driId);
+        if (r.role === 'cc') ccIds.push(driId);
+        else toIds.push(driId);
+      }
+      const at = latestBatch.map(x => x.sentAt || x.assignedAt || '').find(Boolean) || '';
+      if (toIds.length || ccIds.length) {
+        receiptEntry = { toIds, ccIds, at, unmatched };
+      }
+    }
+  }
+
+  if (localEntry && receiptEntry) {
+    const tLocal = Date.parse(localEntry.at || '') || 0;
+    const tRec = Date.parse(receiptEntry.at || '') || 0;
+    return tLocal >= tRec ? { ...localEntry, unmatched: 0 } : receiptEntry;
+  }
+  return localEntry ? { ...localEntry, unmatched: 0 } : receiptEntry;
+}
+
 export function mentionPeople(people) {
   return people.filter(person => String(person.Active).toLowerCase() !== 'false' &&
     /^[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_\x60{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(String(person.Email_or_Contact || '').trim()));
@@ -163,7 +240,9 @@ export function mentionRecipients(people, task, { onChange, showReply = true } =
       onChange?.();
       rows.to.input.focus();
     },
-    prefill(rule) {
+    prefill(rule, markEdited = false) {
+      if (disabled) return 0;
+      if (markEdited) edited = true;
       selected.clear();
       let missing = 0;
       const seen = new Set();
@@ -177,6 +256,7 @@ export function mentionRecipients(people, task, { onChange, showReply = true } =
         }
       }
       draw();
+      if (markEdited) onChange?.();
       return missing;
     },
     setDisabled(value) { disabled = value; draw(); },

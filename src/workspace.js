@@ -7,7 +7,7 @@ import {hasShipping} from './items.js';
 import {compactUpdate,compactHistory} from './compact.js';
 import {locate} from './guide.js';
 import { observe } from './activity.js';
-import { mentionRecipients, mailOptions, mailLabels, mentionPeople } from './mentionComposer.js';
+import { mentionRecipients, mailOptions, mailLabels, mentionPeople, lastTaskMailRecipients, saveLastTaskMail } from './mentionComposer.js';
 import { captureForm, attachForm, resourceEditor, imageEditor, updateEditor } from './forms.js';
 import { commandPalette } from './commands.js';
 import { dataModel, today } from './model.js';
@@ -432,7 +432,21 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       ruleStatus.textContent='请手动选择收件人，默认名单不变。';
     },'mail-clear');
     const ruleBar=el('div','','mail-rule-bar');
-    ruleBar.append(ruleStatus,clearList);
+    const lastMail = update.Task_ID ? lastTaskMailRecipients(ctx.snapshot?.notificationReceipts, update.Task_ID, people) : null;
+    const restoreLastBtn = lastMail ? button('恢复上次主送/抄送', () => {
+      const skipped = recipients.prefill(lastMail, true) + (lastMail.unmatched || 0);
+      status.textContent = '';
+      const timeStr = lastMail.at && !Number.isNaN(Date.parse(lastMail.at))
+        ? '（' + new Date(lastMail.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '）'
+        : '';
+      ruleStatus.textContent = `已恢复本任务上次邮件名单${timeStr}` + (skipped ? ` · 跳过 ${skipped} 位不可用联系人` : '');
+    }, 'mail-clear') : null;
+    if (restoreLastBtn) {
+      restoreLastBtn.title = `恢复当前任务上一封已发邮件的主送(${lastMail.toIds.length}人)与抄送(${lastMail.ccIds.length}人)`;
+      ruleBar.append(ruleStatus, restoreLastBtn, clearList);
+    } else {
+      ruleBar.append(ruleStatus, clearList);
+    }
     const only=field('仅追加留言（不含动态、历史、图片及资源）','noteOnly',{type:'checkbox',value:!!reply?.noteOnly});
     const scopeBar=el('div','','mail-scope-bar');
     scopeBar.append(full,options);
@@ -587,6 +601,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
       quoteToggle.input.disabled=excerpt.input.disabled=true;
       only.input.disabled=true;
       clearList.disabled=full.disabled=true;
+      if (restoreLastBtn) restoreLastBtn.disabled = true;
       recipients.setDisabled(true);
       message.input.readOnly = subject.input.readOnly = true;
       for(const {input} of Object.values(checks))input.disabled=true;
@@ -596,7 +611,10 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         const result = await sendMention(payload, pending.id);
         status.textContent = result.notificationStatus === 'sent'
           ? '已提交发送。' : '发送结果待核实，请先联系收件人确认。';
-        if (result.notificationStatus === 'sent') recipients.remember();
+        if (result.notificationStatus === 'sent') {
+          recipients.remember();
+          if (update.Task_ID) saveLastTaskMail(update.Task_ID, toIds, ccIds);
+        }
         if(result.indexPending)status.textContent='已发出，会话索引未保存，请联系管理员关联原件，勿重发。';
       } catch (error) {
         if(tracked&&['NETWORK','TIMEOUT','BAD_JSON','HTTP'].includes(error.code)){
@@ -607,6 +625,7 @@ export function createWorkspace({ activityCall, submit, notify, scanDrive, resou
         send.disabled = false;
         for(const e of extra)e.input.disabled=false;
         clearList.disabled=full.disabled=false;
+        if (restoreLastBtn) restoreLastBtn.disabled = false;
         recipients.setDisabled(false);
         quoteToggle.input.disabled=excerpt.input.disabled=false;
         only.input.disabled=false;
