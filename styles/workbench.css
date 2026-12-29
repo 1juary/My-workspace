@@ -1043,7 +1043,8 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
   border-radius: inherit;
 }
 .res-pinned-title, .res-pinned-description { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.res-pinned-description { margin-top: 2px; color: var(--ink-inverse-muted); }
+.res-pinned-title { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.res-pinned-description { font-size: 13px; line-height: 1.45; margin-top: 2px; color: var(--ink-inverse-muted); }
 .res-pinned-arrow { color: var(--signal-yellow); font-size: 15px; }
 .res-pinned-copy:hover { color: var(--signal-yellow); border-color: currentColor; background: transparent; }
 .res-controls {
@@ -1094,9 +1095,9 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 .res-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
-  padding: 11px 12px;
+  padding: 13px 14px;
   border: 1px solid var(--border-hairline);
   border-radius: 6px;
   background: var(--bg-paper);
@@ -1142,14 +1143,14 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.res-title { font-size: 13.5px; font-weight: 700; line-height: 1.35; color: var(--ink-primary); }
+.res-title { font-size: 16px; font-weight: 600; line-height: 1.45; color: var(--ink-primary); }
 .resources-page a.res-title:hover, .resources-page a.res-title:focus-visible { color: var(--cobalt); }
-.res-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-size: 10px; }
+.res-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 5px; font-size: 12px; line-height: 1.4; }
 .res-chip { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-hairline); white-space: nowrap; }
 .res-chip[data-global=true] { background: #f2cf4d42; }
 .res-id, .res-category { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-secondary); }
 .res-id { max-width: 100%; }
-.res-description { margin: 0; font-size: 12px; color: var(--ink-secondary); }
+.res-description { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-secondary); }
 .res-footer {
   display: flex;
   align-items: center;
@@ -1159,7 +1160,7 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
   padding-top: 6px;
   border-top: 1px solid var(--border-hairline);
 }
-.res-category { font-size: 10px; }
+.res-category { font: 12px/1.45 var(--font-sans); }
 .res-actions { display: inline-flex; align-items: center; flex: none; gap: 3px; white-space: nowrap; }
 .res-actions button, .res-actions .res-open {
   padding: 3px 5px;
@@ -1866,6 +1867,7 @@ dialog.mail-modal {
 .res-card[draggable], .res-pinned[draggable] { position: relative; }
 .res-card[draggable] .res-head { padding-inline-end: 22px; }
 .res-card .res-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.res-card .res-actions :is(button, .res-open, .linked-resource-folder) { font-size: 13px; }
 .res-card .res-category { flex: 1 1 0; }
 .res-drag-handle {
   position: absolute;
