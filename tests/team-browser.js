@@ -21,7 +21,7 @@
   };
   const sel=s=>document.querySelector(s);
   const admin=testRole==='Admin';
-  const grants=testRole==='Editor'?['shipping']:[];
+  const grants=testRole==='Editor'?['shipping','boss']:[];
   if (window.testNoStore) Object.defineProperty(window,'indexedDB',{value:undefined});
   let calls=[],events=[true,false].map(priority=>({task:'MOCK-T01',update:'MOCK-U02',id:String(priority),priority,label:'追加动态',at:new Date().toISOString(),actor:{name:'管理员',avatar:'penguin'}}));
   const url='https://script.google.com/macros/s/MockDeployment/exec';
@@ -68,12 +68,13 @@
         if(testRole==='Editor')data.activity={guide:{myDri:'验证小组',pins:[],waits:[]},events,people:[{id:'admin',name:'管理员',project:'*',role:'Admin',avatar:'penguin'}],sent:[]};
         const {mockSnapshot}=await import(new URL('src/mock.js',document.baseURI));
         Object.assign(data,mockSnapshot(),{schemaVersion:'1.2',teamEnabled:true,taskBossAttention:true});
+        if(testRole==='Editor')data.data.Update_Log.find(row=>row.Update_ID==='MOCK-U02').Owner_Member_ID='uid1';
       }
       if(action==='teamAdd')assert(payload.avatar==='seal'&&payload.digest?.length===64&&!payload.token,'digest');
       if(action==='teamEdit')assert(payload.id==='demo'&&payload.role==='Editor'&&payload.expected===0&&!payload.avatar,'edit fields');
       if(action==='teamRotate')assert(payload.digest?.length===64&&!payload.token,'rotate');
-      data.memberEditing=true;data.avatarPicker=true;
-      data.members=[{id:'demo',enabled:true,role:action==='teamEdit'?'Editor':'Viewer',email:'member@example.com',name:'M',avatar:'seal',project:'*'}];
+      data.policyVersion=1;data.memberEditing=true;data.avatarPicker=true;
+      data.members=[{id:'demo',enabled:true,role:action==='teamEdit'?'Editor':'Viewer',email:'member@example.com',name:'M',avatar:action==='teamList'?'panda':'seal',project:'*'}];
     }
     return new Response(JSON.stringify(data));
   };
@@ -94,7 +95,7 @@
       const form=sel('dialog[open] [name=email]').form;
       form.elements.name.value='Demo';form.elements.email.value='demo@example.com';form.elements.project.value='*';
       await wait(()=>!form.querySelector('[type=submit]').disabled);
-      assert(form.querySelectorAll('[name=avatar]').length===5,'avatar choices');
+      assert(form.querySelector('[name=avatar][value=panda]:disabled')&&form.querySelector('[name=avatar][value=seal]:enabled'),'avatar availability');
       form.querySelector('[value=seal]').click();
       form.requestSubmit();
       output.textContent='creating';
@@ -225,7 +226,9 @@
           await wait(()=>strip.inert||!strip.isConnected);
         }
         assert(calls.filter(a=>a==='sendReminder').length===2&&!calls.includes('editUpdate')&&!calls.includes('updateTask'),'unexpected writes');
-        sel('.update-pencil').click();
+        const edit=sel('.update-pencil');
+        assert(edit,'editor must be able to edit their own update');
+        edit.click();
         assert(sel('dialog[open] .pm-picker[open] input[name=remindIds]'),'missing picker');
         const editor=sel('.update-editor'),modal=editor.closest('dialog');
         const bounds=modal.getBoundingClientRect();
@@ -326,5 +329,5 @@
       } else {star.click();await wait(()=>calls.includes('updateTask'));}
     }
     if(!output.textContent.startsWith('FAIL'))output.textContent='PASS '+testRole;
-  } catch(e){fail(e.message);}
+  } catch(e){fail(e.stack?.replaceAll('\n',' ')||e.message);}
 })();
