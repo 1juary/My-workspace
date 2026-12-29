@@ -1,5 +1,5 @@
 import {pmBlocks,markdown,grid,clipboardBlocks,widths} from './gridCodec.js';
-import {paintItems,matchMaterial,token} from './items.js';
+import {paintItems,matchMaterial,token,editorReferences} from './items.js';
 
 function node(tag,cls='',text=''){
   const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;
@@ -127,7 +127,77 @@ export function paintTables(el,value){
   return true;
 }
 
+function referenceEditor(input){
+  const shell=node('pm-reference-editor');
+  const mirror=node('div','pg-reference-mirror');
+  mirror.setAttribute('aria-hidden','true');
+  const canvas=node('div');
+  mirror.append(canvas);
+  input.before(shell);
+  shell.append(input,mirror);
+
+  function followScroll(){
+    canvas.style.transform=`translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
+  }
+
+  function align(){
+    if(mirror.hidden||!input.clientWidth)return;
+    const style=getComputedStyle(input);
+    for(const property of ['font','lineHeight','letterSpacing','wordSpacing','textAlign',
+      'textIndent','textTransform','tabSize','padding','whiteSpace','overflowWrap','wordBreak','direction']){
+      mirror.style[property]=style[property];
+    }
+    mirror.style.left=input.offsetLeft+input.clientLeft+'px';
+    mirror.style.top=input.offsetTop+input.clientTop+'px';
+    mirror.style.width=input.clientWidth+'px';
+    mirror.style.height=input.clientHeight+'px';
+    followScroll();
+  }
+
+  let ranges=[];
+  function render(){
+    const value=input.value;
+    ranges=editorReferences(value);
+    mirror.hidden=!ranges.length;
+    if(!ranges.length){canvas.replaceChildren();return;}
+    const content=document.createDocumentFragment();
+    let end=0;
+    for(const range of ranges){
+      content.append(value.slice(end,range.start),node('span','pg-reference-'+range.kind,value.slice(range.start,range.end)));
+      end=range.end;
+    }
+    content.append(value.slice(end),value.endsWith('\n')?'\u200b':'');
+    canvas.replaceChildren(content);
+    align();
+  }
+  const observer=new ResizeObserver(align);
+  shell.observe=()=>{observer.observe(input);render();};
+  shell.unobserve=()=>observer.disconnect();
+  input.addEventListener('input',render);
+  input.addEventListener('focus',render);
+  input.addEventListener('scroll',followScroll,{passive:true});
+  input.addEventListener('keydown',event=>{
+    if(event.isComposing||event.keyCode===229||event.ctrlKey||event.metaKey||event.altKey||
+      !['Backspace','Delete'].includes(event.key))return;
+    const {selectionStart:start,selectionEnd:end}=input;
+    const touched=ranges.filter(range=>start===end
+      ? event.key==='Backspace'?range.start<start&&start<=range.end:range.start<=start&&start<range.end
+      : range.start<end&&range.end>start);
+    if(touched.length)input.setSelectionRange(Math.min(start,touched[0].start),Math.max(end,touched.at(-1).end));
+  });
+  if(shell.isConnected)shell.observe();
+  return shell;
+}
+
+if(typeof customElements!=='undefined'&&!customElements.get('pm-reference-editor')){
+  customElements.define('pm-reference-editor',class extends HTMLElement{
+    connectedCallback(){this.observe?.();}
+    disconnectedCallback(){this.unobserve?.();}
+  });
+}
+
 export function bindTables(input){
+  const editor=referenceEditor(input);
   let parts,host,internal=false,last=input.value;
   const past=[],future=[];
   const serialize=()=>parts.map(p=>typeof p==='string'?p:markdown(p)).filter((v,i)=>v||i>0&&i<parts.length-1).join('\n');
@@ -162,16 +232,16 @@ export function bindTables(input){
   function render(){
     host?.activeDialog?.close();
     host?.remove();host=null;
-    parts=pmBlocks(input.value);input.hidden=parts.length>1;
+    parts=pmBlocks(input.value);editor.hidden=input.hidden=parts.length>1;
     if(!input.hidden)return;
-    host=node('div','pg-edit');input.after(host);
+    host=node('div','pg-edit');editor.after(host);
     const save=()=>commit(serialize());
     parts.forEach((p,k)=>{
       if(typeof p==='string'){
         const t=node('textarea','pg-paragraph');t.value=p;t.rows=1;t.dataset.material='';
         t.placeholder=k?'继续输入…':input.placeholder||'输入正文…';
         t.setAttribute('aria-label',t.placeholder);
-        t.oninput=()=>{parts[k]=t.value;save();};t.onpaste=e=>paste(e,k);host.append(t);
+        t.oninput=()=>{parts[k]=t.value;save();};t.onpaste=e=>paste(e,k);host.append(t);referenceEditor(t);
       }else host.append(frame(p,{save,remove(){
         parts.splice(k-1,3,[parts[k-1],parts[k+1]].filter(Boolean).join('\n'));save();render();
       }}));

@@ -339,6 +339,33 @@ function referenceChip(kind,id,interactive){
   c.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();c.click();}};
   return c;
 }
+// Keep editor offsets in the stored text so the native selection and IME stay in sync.
+export function editorReferences(value){
+  const ranges=[];
+  const formats=[
+    [pattern,'material'],[contactPattern,'contact'],[refPattern,'reference']
+  ];
+  for(const [format,kind] of formats){
+    for(const match of value.matchAll(format)){
+      ranges.push({start:match.index,end:match.index+match[0].length,kind});
+    }
+  }
+  const names=(getSession?.()?.snapshot?.data?.DRI_Master||[])
+    .map(r=>String(r.DRI_Name||'').trim()).filter(Boolean).sort((a,b)=>b.length-a.length);
+  for(const match of value.matchAll(/@/g)){
+    const start=match.index;
+    if(/[a-z0-9._%+-]/i.test(value[start-1]||'')||/https?:\/\/\S*$/i.test(value.slice(0,start)))continue;
+    const name=names.find(n=>value.startsWith(n,start+1)&&!/[a-z0-9_]/i.test(value[start+1+n.length]||''));
+    if(name)ranges.push({start,end:start+1+name.length,kind:'person'});
+  }
+  ranges.sort((a,b)=>a.start-b.start||b.end-a.end);
+  let end=0;
+  return ranges.filter(range=>{
+    if(range.start<end)return false;
+    end=range.end;
+    return true;
+  });
+}
 export function paintItems(node,s){
   if(typeof s!=='string'||!['P','SPAN','DIV','H1','H2','H3','STRONG','BUTTON','LI','TD','TH','SMALL'].includes(node.tagName))return;
   const canGuess=node.tagName==='P'&&legacy.size&&s.length<20000;

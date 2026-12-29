@@ -34,3 +34,20 @@ dialog.pg-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:
 .pg-dialog .pm-grid .pg-tools{display:flex!important;position:static}
 @media(hover:none){.pg-prose .pm-grid .pg-tools:not(:focus-within){display:flex!important;position:static}}
 
+
+
+pm-reference-editor { position: relative; display: block; min-width: 0; }
+pm-reference-editor[hidden], .pg-reference-mirror[hidden] { display: none; }
+.pg-reference-mirror {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+  mix-blend-mode: multiply;
+}
+.pg-reference-mirror span { border-radius: 4px; box-decoration-break: clone; }
+.pg-reference-material { background: #d9eee7; }
+.pg-reference-person { background: #dae9ff; }
+.pg-reference-contact { background: #e9dff5; }
+.pg-reference-reference { background: #dce7f7; }

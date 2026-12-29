@@ -115,8 +115,10 @@
       const task=await wait(()=>sel('[data-record-task] .text-button'));
       if(testRole==='Editor'){
         await wait(()=>calls.includes('itemCatalog'));
-        { const modal=document.createElement('dialog'), editor=document.createElement('textarea');
-        editor.name='Fact';modal.append(editor);document.body.append(modal);modal.showModal();
+        { const ui=await import(new URL('src/ui.js',document.baseURI));
+        const modal=document.createElement('dialog');
+        const {input:editor,wrapper}=ui.field('客观事实','Fact',{type:'textarea'});
+        modal.append(wrapper);document.body.append(modal);modal.showModal();
         editor.value='测试 #demo990 后文';editor.setSelectionRange(11,11);
         editor.dispatchEvent(new Event('input',{bubbles:true}));
         const itemOption=await wait(()=>modal.querySelector('.item-option'));
@@ -125,7 +127,12 @@
         assert(hasItemMetadata(itemOption),'material suggestion metadata');
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         assert(editor.value==='测试 〔ITM-999｜验证组件〕 后文','item insertion '+editor.value);
-        const ui=await import(new URL('src/ui.js',document.baseURI));
+        const material='〔ITM-999｜验证组件〕';
+        assert(wrapper.querySelector('.pg-reference-material')?.textContent===material,'inserted reference in editor');
+        editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',isComposing:true,bubbles:true}));
+        assert(editor.selectionStart===editor.selectionEnd,'composition leaves the caret alone');
+        editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));
+        assert(editor.value.slice(editor.selectionStart,editor.selectionEnd)===material,'whole reference selected for deletion');
         const preview=ui.el('p',editor.value);modal.append(preview);
         preview.querySelector('.item-ref').click();
         assert(hasItemMetadata(modal.querySelector('.item-menu')),'material card metadata');
@@ -151,12 +158,17 @@
         shipShortcut();
         await wait(()=>editor.value.includes('CNT-099@'));
         window.confirm=originalConfirm;
+        assert(wrapper.querySelector('.pg-reference-contact'),'shipping reference in editor');
         assert(!editor.value.includes('000-TEST')&&!editor.value.includes('1168'),'private contact text');
         const card=ui.el('p',editor.value);modal.append(card);
         const shippingChip=card.querySelector('.shipping-chip[role=button]');
         assert(shippingChip,'shipping card must be interactive for an authorized editor');
         shippingChip.click();
         await wait(()=>modal.querySelector('.shipping-info')?.textContent.includes('000-TEST'));
+        editor.value='跟进 @验证小组，关联〔TASK:MOCK-T01〕';
+        editor.dispatchEvent(new Event('input',{bubbles:true}));
+        assert(wrapper.querySelector('.pg-reference-person')?.textContent==='@验证小组' &&
+          wrapper.querySelector('.pg-reference-reference')?.textContent==='〔TASK:MOCK-T01〕','person and task reference colors');
         editor.value='#';editor.dispatchEvent(new Event('input',{bubbles:true}));
         const press=(key,extra={})=>editor.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
         const selected=()=>modal.querySelector('.reference-tabs [aria-pressed=true]')?.textContent;
