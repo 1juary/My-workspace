@@ -113,13 +113,16 @@
         editor.name='Fact';modal.append(editor);document.body.append(modal);modal.showModal();
         editor.value='测试 #demo990 后文';editor.setSelectionRange(11,11);
         editor.dispatchEvent(new Event('input',{bubbles:true}));
-        await wait(()=>modal.querySelector('.item-option'));
+        const itemOption=await wait(()=>modal.querySelector('.item-option'));
+        const hasItemMetadata=node=>['料号：ITM-999','图号：DEMO-990','别名：测试别名']
+          .every(label=>node.textContent.includes(label));
+        assert(hasItemMetadata(itemOption),'material suggestion metadata');
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         assert(editor.value==='测试 〔ITM-999｜验证组件〕 后文','item insertion '+editor.value);
         const ui=await import(new URL('src/ui.js',document.baseURI));
         const preview=ui.el('p',editor.value);modal.append(preview);
         preview.querySelector('.item-ref').click();
-        assert(modal.querySelector('.item-menu').textContent.includes('DEMO-990'),'material details');
+        assert(hasItemMetadata(modal.querySelector('.item-menu')),'material card metadata');
         const menu=modal.querySelector('.item-menu'), previousOpen=window.open, urls=[];
         assert(!/复制编号|复制料号/.test(menu.textContent)&&menu.textContent.includes('复制名称'),'copy actions');
         try{

@@ -229,10 +229,19 @@ const itemTypes=new Map([
   ['RAW','散料/原材 RAW'],['DEV_KIT','开发板/治具 KIT']
 ]);
 export function itemCardLines(r){
-  const alias=String(r?.Alias_Names||'').trim();
-  const type=String(r?.Item_Type||'').trim();
-  return [alias && '别名：'+alias,
-    [itemTypes.get(type)||type,r?.Unit].filter(Boolean).join(' · ')].filter(Boolean);
+  if(!r)return [];
+  const drawing=String(r.Part_Number||'').trim();
+  const alias=String(r.Alias_Names||'').trim();
+  const type=String(r.Item_Type||'').trim();
+  // The existing catalog API returns Allocation's Drawing_Number as Part_Number.
+  return [
+    r.Item_ID && '料号：'+r.Item_ID+'　图号：'+(drawing||'—'),
+    alias && '别名：'+alias,
+    [itemTypes.get(type)||type,r.Unit,r.Project_Code && '项目：'+r.Project_Code].filter(Boolean).join(' · ')
+  ].filter(Boolean);
+}
+function appendItemMetadata(node,item){
+  for(const line of itemCardLines(item))node.append(make('small',line,'item-material-meta'));
 }
 function details(el,id,name,guess){
   close();
@@ -240,7 +249,7 @@ function details(el,id,name,guess){
   const menu=make('div','','item-menu');
   menu.setAttribute('role','dialog');
   menu.append(make('strong',name));
-  for(const line of itemCardLines(r))menu.append(make('small',line));
+  appendItemMetadata(menu,r||{Item_ID:id});
   if(guess)menu.append(make('small','历史文本匹配，未绑定'));
   if(!r)menu.append(make('small','保留记录时的名称，当前目录未找到此项'));
   if(r&&name!==r.Item_Name)menu.append(make('small','当前名称 · '+r.Item_Name));
@@ -515,8 +524,8 @@ function show(el,selected){
   const addItem=r=>{
     const b=action('',()=>choose?.(r));b.className='item-option';
     b.dataset.key=r.Item_ID;
-    const matchAlias=norm(query)&&aliases(r).find(n=>rank(query,[n])<rank(query,[r.Item_ID,r.Part_Number,r.Item_Name]));
-    b.append(make('strong',r.Item_Name),make('small',[r.Item_ID,r.Part_Number,r.Project_Code,matchAlias?'别名 '+matchAlias:''].filter(Boolean).join(' · ')));
+    b.append(make('strong',r.Item_Name));
+    appendItemMetadata(b,r);
     if(r.Status==='Deprecated')b.prepend(make('em','已弃用 '));
     menu.append(b);options.push(b);
   };

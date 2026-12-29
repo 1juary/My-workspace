@@ -4,7 +4,10 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {searchItems,token,references,itemCardLines} from '../src/items.js';
 test('item card preserves aliases and uses Allocation type labels',()=>{
-  assert.deepEqual(itemCardLines({Alias_Names:'A/B',Item_Type:'RAW',Unit:'pcs'}),['别名：A/B','散料/原材 RAW · pcs']);
+  assert.deepEqual(itemCardLines({
+    Item_ID:'ITM-131',Part_Number:'FL-CF002R009',Alias_Names:'A/B',Item_Type:'RAW',Unit:'pcs',Project_Code:'Bolt'
+  }),['料号：ITM-131　图号：FL-CF002R009','别名：A/B','散料/原材 RAW · pcs · 项目：Bolt']);
+  assert.deepEqual(itemCardLines({Item_ID:'ITM-143'}),['料号：ITM-143　图号：—']);
   assert.deepEqual(itemCardLines({Item_Type:'SEMI'}),['半成品/模组 SEMI']);
   assert.deepEqual(itemCardLines({Item_Type:'FG',Unit:'套'}),['成品 FG · 套']);
   assert.deepEqual(itemCardLines({Item_Type:'DEV_KIT'}),['开发板/治具 KIT']);
