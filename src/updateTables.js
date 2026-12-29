@@ -143,8 +143,11 @@ function referenceEditor(input){
   function align(){
     if(mirror.hidden||!input.clientWidth)return;
     const style=getComputedStyle(input);
-    for(const property of ['font','lineHeight','letterSpacing','wordSpacing','textAlign',
-      'textIndent','textTransform','tabSize','padding','whiteSpace','overflowWrap','wordBreak','direction']){
+    // The font shorthand can be empty when the input has non-default font longhands.
+    for(const property of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch',
+      'fontVariant','fontKerning','fontFeatureSettings','fontVariationSettings',
+      'lineHeight','letterSpacing','wordSpacing','textAlign','textIndent','textTransform',
+      'tabSize','padding','whiteSpace','overflowWrap','wordBreak','direction','color']){
       mirror.style[property]=style[property];
     }
     mirror.style.left=input.offsetLeft+input.clientLeft+'px';
@@ -154,12 +157,14 @@ function referenceEditor(input){
     followScroll();
   }
 
-  let ranges=[];
+  let ranges=[],composing=false;
   function render(){
     const value=input.value;
     ranges=editorReferences(value);
-    mirror.hidden=!ranges.length;
-    if(!ranges.length){canvas.replaceChildren();return;}
+    const show=ranges.length>0&&!composing;
+    mirror.hidden=!show;
+    shell.classList.toggle('pg-references-visible',show);
+    if(!show){canvas.replaceChildren();return;}
     const content=document.createDocumentFragment();
     let end=0;
     for(const range of ranges){
@@ -175,6 +180,8 @@ function referenceEditor(input){
   shell.unobserve=()=>observer.disconnect();
   input.addEventListener('input',render);
   input.addEventListener('focus',render);
+  input.addEventListener('compositionstart',()=>{composing=true;render();});
+  input.addEventListener('compositionend',()=>{composing=false;render();});
   input.addEventListener('scroll',followScroll,{passive:true});
   input.addEventListener('keydown',event=>{
     if(event.isComposing||event.keyCode===229||event.ctrlKey||event.metaKey||event.altKey||

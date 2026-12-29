@@ -129,6 +129,15 @@
         assert(editor.value==='测试 〔ITM-999｜验证组件〕 后文','item insertion '+editor.value);
         const material='〔ITM-999｜验证组件〕';
         assert(wrapper.querySelector('.pg-reference-material')?.textContent===material,'inserted reference in editor');
+        const mirror=wrapper.querySelector('.pg-reference-mirror');
+        const referenceStyle=getComputedStyle(mirror),inputStyle=getComputedStyle(editor);
+        assert(referenceStyle.color===inputStyle.color && referenceStyle.fontFamily===inputStyle.fontFamily &&
+          referenceStyle.fontSize===inputStyle.fontSize && referenceStyle.lineHeight===inputStyle.lineHeight &&
+          inputStyle.webkitTextFillColor==='rgba(0, 0, 0, 0)','reference text and background share one paint layer');
+        editor.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+        assert(mirror.hidden && getComputedStyle(editor).webkitTextFillColor!=='rgba(0, 0, 0, 0)','native IME rendering');
+        editor.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+        assert(!mirror.hidden,'restore reference paint after composition');
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',isComposing:true,bubbles:true}));
         assert(editor.selectionStart===editor.selectionEnd,'composition leaves the caret alone');
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));

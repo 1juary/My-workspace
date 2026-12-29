@@ -43,11 +43,14 @@ pm-reference-editor[hidden], .pg-reference-mirror[hidden] { display: none; }
   box-sizing: border-box;
   overflow: hidden;
   pointer-events: none;
-  color: transparent;
-  mix-blend-mode: multiply;
 }
+.pg-references-visible > textarea { -webkit-text-fill-color: transparent; caret-color: currentColor; }
 .pg-reference-mirror span { border-radius: 4px; box-decoration-break: clone; }
-.pg-reference-material { background: #d9eee7; }
-.pg-reference-person { background: #dae9ff; }
-.pg-reference-contact { background: #e9dff5; }
-.pg-reference-reference { background: #dce7f7; }
+.pg-reference-material { background: rgb(120 190 168 / 28%); }
+.pg-reference-person { background: rgb(120 167 246 / 27%); }
+.pg-reference-contact { background: rgb(185 147 226 / 25%); }
+.pg-reference-reference { background: rgb(128 167 224 / 27%); }
+@media (forced-colors: active) {
+  .pg-references-visible > textarea { -webkit-text-fill-color: currentColor; }
+  .pg-reference-mirror { display: none; }
+}
