@@ -7,7 +7,8 @@ function node(tag,cls='',text=''){
 function btn(label,click){
   const b=node('button','',label);b.type='button';b.onclick=click;return b;
 }
-const display=s=>s.replace(/〔ITM-\d+｜([^〕]+)〕/g,'$1');
+const materialPattern=/〔ITM-\d+｜([^〔〕\r\n]+)〕/g;
+const display=s=>s.replace(materialPattern,'$1');
 const tsv=g=>g.rows.map(row=>row.map(v=>{
   const s=display(v);
   return /[\t\n"]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
@@ -127,7 +128,144 @@ export function paintTables(el,value){
   return true;
 }
 
+// The textarea paints material names. Script reads and FormData retain the stored references.
+function materialText(input){
+  const prototype=HTMLTextAreaElement.prototype;
+  const value=Object.getOwnPropertyDescriptor(prototype,'value');
+  const start=Object.getOwnPropertyDescriptor(prototype,'selectionStart');
+  const end=Object.getOwnPropertyDescriptor(prototype,'selectionEnd');
+  let raw='',display='',spans=[],before;
+  const undo=[],redo=[];
+  function locate(offset,from,to,edge){
+    let shift=0;
+    for(const span of spans){
+      const [a,b]=span[from], [c,d]=span[to];
+      if(offset<=a)return offset+shift;
+      if(offset<b)return edge==='start'?c:edge==='end'?d:offset-a<(b-a)/2?c:d;
+      shift=d-b;
+    }
+    return offset+shift;
+  }
+  const toRaw=(offset,edge)=>locate(offset,'visible','stored',edge);
+  const toDisplay=(offset,edge)=>locate(offset,'stored','visible',edge);
+  function project(text){
+    raw=text;display='';spans=[];
+    let cursor=0;
+    for(const match of text.matchAll(materialPattern)){
+      display+=text.slice(cursor,match.index);
+      const first=display.length;
+      display+=match[1];
+      cursor=match.index+match[0].length;
+      spans.push({visible:[first,display.length],stored:[match.index,cursor]});
+    }
+    display+=text.slice(cursor);
+    if(value.get.call(input)!==display)value.set.call(input,display);
+  }
+  project(value.get.call(input));
+  function selection(){
+    const a=start.get.call(input),b=end.get.call(input);
+    return a===b?[toRaw(a),toRaw(b)]:[toRaw(a,'start'),toRaw(b,'end')];
+  }
+  function select(a,b=a,direction){
+    prototype.setSelectionRange.call(input,toDisplay(a,a===b?'nearest':'start'),toDisplay(b,a===b?'nearest':'end'),direction);
+  }
+  function remember(next, at){
+    if(next===raw)return;
+    undo.push({raw,at,projected:spans.length>0||next.includes('〔ITM-')});
+    if(undo.length>60)undo.shift();
+    redo.length=0;
+  }
+  function replace(text,a,b){
+    const next=raw.slice(0,a)+text+raw.slice(b);
+    remember(next,a);
+    project(next);
+    select(a+text.length);
+  }
+  function history(event,back){
+    const source=back?undo:redo, target=back?redo:undo;
+    if(!source.at(-1)?.projected)return;
+    event.preventDefault();
+    const state=source.pop();
+    target.push({raw,at:selection()[0],projected:true});
+    project(state.raw);
+    select(state.at);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  Object.defineProperties(input,{
+    value:{configurable:true,get:()=>raw,set:text=>{
+      project(String(text??'').replace(/\r\n?/g,'\n'));
+      undo.length=redo.length=0;
+    }},
+    selectionStart:{configurable:true,get:()=>selection()[0],set:offset=>select(offset,Math.max(offset,selection()[1]))},
+    selectionEnd:{configurable:true,get:()=>selection()[1],set:offset=>select(Math.min(offset,selection()[0]),offset)},
+    setSelectionRange:{configurable:true,value:select},
+    setRangeText:{configurable:true,value:replace}
+  });
+  input.addEventListener('beforeinput',event=>{
+    if(event.inputType==='historyUndo'||event.inputType==='historyRedo'){
+      history(event,event.inputType==='historyUndo');
+      return;
+    }
+    before=[start.get.call(input),end.get.call(input)];
+    if(event.isComposing)return;
+    const a=before[0],b=before[1];
+    if(a!==b){
+      select(...selection());
+    }else if(event.inputType==='deleteContentBackward'||event.inputType==='deleteContentForward'){
+      const hit=spans.find(({visible:[lo,hi]})=>event.inputType==='deleteContentBackward'?lo<a&&a<=hi:lo<=a&&a<hi);
+      if(hit)select(...hit.stored);
+    }else{
+      const [caret]=selection();
+      select(caret);
+    }
+    before=[start.get.call(input),end.get.call(input)];
+  });
+  input.addEventListener('input',()=>{
+    const typed=value.get.call(input);
+    const previous=before;
+    before=undefined;
+    if(typed===display)return;
+    let first=0,oldEnd=display.length,newEnd=typed.length;
+    const prefixLimit=Math.min(oldEnd,newEnd,previous?.[0]??Infinity);
+    while(first<prefixLimit&&display[first]===typed[first])first++;
+    const suffixLimit=previous?.[1]??first;
+    while(oldEnd>Math.max(first,suffixLimit)&&newEnd>first&&display[oldEnd-1]===typed[newEnd-1]){
+      oldEnd--;newEnd--;
+    }
+    const a=toRaw(first,'start'),b=toRaw(oldEnd,'end');
+    const inserted=typed.slice(first,newEnd);
+    const next=raw.slice(0,a)+inserted+raw.slice(b);
+    if(input.maxLength>=0&&next.length>input.maxLength){
+      project(raw);select(a);return;
+    }
+    remember(next,a);
+    project(next);
+    if(display!==typed)select(a+inserted.length);
+  });
+  for(const type of ['copy','cut'])input.addEventListener(type,event=>{
+    if(!event.clipboardData||start.get.call(input)===end.get.call(input))return;
+    const [a,b]=selection();
+    if(!spans.some(({stored:[lo,hi]})=>lo<b&&hi>a))return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain',raw.slice(a,b));
+    if(type==='cut'){
+      replace('',a,b);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  });
+  const keyHistory=event=>{
+    if(event.defaultPrevented||event.isComposing||!(event.ctrlKey||event.metaKey)||event.altKey)return;
+    const key=event.key.toLowerCase();
+    if(key==='z'||key==='y')history(event,key==='z'&&!event.shiftKey);
+  };
+  const formData=event=>{
+    if(input.name&&!input.disabled&&event.formData.has(input.name))event.formData.set(input.name,raw);
+  };
+  return {display:()=>display,toDisplay,keyHistory,formData};
+}
+
 function referenceEditor(input){
+  const text=materialText(input);
   const shell=node('pm-reference-editor');
   const mirror=node('div','pg-reference-mirror');
   mirror.setAttribute('aria-hidden','true');
@@ -165,19 +303,30 @@ function referenceEditor(input){
     mirror.hidden=!show;
     shell.classList.toggle('pg-references-visible',show);
     if(!show){canvas.replaceChildren();return;}
-    const content=document.createDocumentFragment();
+    const content=document.createDocumentFragment(),display=text.display();
     let end=0;
     for(const range of ranges){
-      content.append(value.slice(end,range.start),node('span','pg-reference-'+range.kind,value.slice(range.start,range.end)));
-      end=range.end;
+      const first=text.toDisplay(range.start),last=text.toDisplay(range.end);
+      content.append(display.slice(end,first),node('span','pg-reference-'+range.kind,display.slice(first,last)));
+      end=last;
     }
-    content.append(value.slice(end),value.endsWith('\n')?'\u200b':'');
+    content.append(display.slice(end),display.endsWith('\n')?'\u200b':'');
     canvas.replaceChildren(content);
     align();
   }
   const observer=new ResizeObserver(align);
-  shell.observe=()=>{observer.observe(input);render();};
-  shell.unobserve=()=>observer.disconnect();
+  let form;
+  shell.keyHistory=text.keyHistory;
+  shell.observe=()=>{
+    form=input.form;
+    form?.addEventListener('formdata',text.formData);
+    observer.observe(input);
+    render();
+  };
+  shell.unobserve=()=>{
+    form?.removeEventListener('formdata',text.formData);
+    observer.disconnect();
+  };
   input.addEventListener('input',render);
   input.addEventListener('focus',render);
   input.addEventListener('compositionstart',()=>{composing=true;render();});
@@ -275,6 +424,7 @@ export function bindTables(input){
       e.preventDefault();travel(false);
     }
   });
+  input.addEventListener('keydown',editor.keyHistory);
   render();
 }
 

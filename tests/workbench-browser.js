@@ -389,7 +389,8 @@ addEventListener('load', async () => {
     check(publication.value==='Published','quick entry defaults to published');
     publication.value='Draft';
     publication.dispatchEvent(new Event('change',{bubbles:true}));
-    draftFact.value = '保留未提交的输入';
+    const draftText = '保留未提交的输入〔ITM-152｜Breeze〕';
+    draftFact.value = draftText;
     draftFact.dispatchEvent(new Event('input', { bubbles: true }));
     click(view(), '新建任务');
     click(view(), '追加动态');
@@ -401,7 +402,7 @@ addEventListener('load', async () => {
     set(draft,'Task_ID','MOCK-T01');
     draft.elements.Task_ID.dispatchEvent(new Event('change',{bubbles:true}));
     check(draft.querySelector('.save-impact').textContent.includes('编辑成员可见'),'internal visibility');
-    draftFact.value = '保留未提交的输入';
+    draftFact.value = draftText;
     draftFact.dispatchEvent(new Event('input', { bubbles: true }));
     await waitUntil(() => draft.querySelector('.personal-note small').textContent.includes('已自动保存至本机'), 'automatic local draft');
     route('boss');
@@ -413,7 +414,8 @@ addEventListener('load', async () => {
     reopened.elements.Task_ID.dispatchEvent(new Event('change',{bubbles:true}));
     await waitUntil(() => reopened.querySelector('.personal-note button:not([hidden])')?.textContent === '恢复草稿', 'local draft ready to restore');
     click(reopened,'恢复草稿');
-    check(reopened.elements.Fact.value==='保留未提交的输入','recover local draft');
+    check(reopened.elements.Fact.value===draftText && new FormData(reopened).get('Fact')===draftText &&
+      reopened.querySelector('.pg-reference-material')?.textContent==='Breeze','recover local draft with material reference');
     reopened.querySelector('.progress-guide').open=true;
     reopened.querySelector('.progress-guide button').click();
     check(reopened.elements.Progress_After_Update.value==='10'&&reopened.querySelector('.save-impact').textContent.includes('10%'),'progress preview');

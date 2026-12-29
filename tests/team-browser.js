@@ -118,7 +118,8 @@
         { const ui=await import(new URL('src/ui.js',document.baseURI));
         const modal=document.createElement('dialog');
         const {input:editor,wrapper}=ui.field('客观事实','Fact',{type:'textarea'});
-        modal.append(wrapper);document.body.append(modal);modal.showModal();
+        const referenceForm=document.createElement('form');
+        referenceForm.append(wrapper);modal.append(referenceForm);document.body.append(modal);modal.showModal();
         editor.value='测试 #demo990 后文';editor.setSelectionRange(11,11);
         editor.dispatchEvent(new Event('input',{bubbles:true}));
         const itemOption=await wait(()=>modal.querySelector('.item-option'));
@@ -128,7 +129,10 @@
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         assert(editor.value==='测试 〔ITM-999｜验证组件〕 后文','item insertion '+editor.value);
         const material='〔ITM-999｜验证组件〕';
-        assert(wrapper.querySelector('.pg-reference-material')?.textContent===material,'inserted reference in editor');
+        assert(wrapper.querySelector('.pg-reference-material')?.textContent==='验证组件','material name only in editor');
+        const nativeValue=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');
+        assert(nativeValue.get.call(editor)==='测试 验证组件 后文','native editor contains only the name');
+        assert(new FormData(referenceForm).get('Fact')===editor.value,'submission retains material reference');
         const mirror=wrapper.querySelector('.pg-reference-mirror');
         const referenceStyle=getComputedStyle(mirror),inputStyle=getComputedStyle(editor);
         assert(referenceStyle.color===inputStyle.color && referenceStyle.fontFamily===inputStyle.fontFamily &&
@@ -142,6 +146,13 @@
         assert(editor.selectionStart===editor.selectionEnd,'composition leaves the caret alone');
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));
         assert(editor.value.slice(editor.selectionStart,editor.selectionEnd)===material,'whole reference selected for deletion');
+        const stored=editor.value;
+        editor.dispatchEvent(new InputEvent('beforeinput',{inputType:'deleteContentBackward',bubbles:true,cancelable:true}));
+        nativeValue.set.call(editor,'测试  后文');
+        editor.dispatchEvent(new InputEvent('input',{inputType:'deleteContentBackward',bubbles:true}));
+        assert(editor.value==='测试  后文','delete removes whole material reference');
+        editor.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));
+        assert(editor.value===stored&&new FormData(referenceForm).get('Fact')===stored,'undo restores the full reference');
         const preview=ui.el('p',editor.value);modal.append(preview);
         preview.querySelector('.item-ref').click();
         assert(hasItemMetadata(modal.querySelector('.item-menu')),'material card metadata');

@@ -109,13 +109,15 @@ export function updateEditor(update, submit, activity, member, ctx) {
     return name === 'Boss_Attention' ? data.has(name) : String(data.get(name) ?? '').trim();
   }
   if(!permitted(member,'boss')){controls.at(-1).wrapper.hidden=true;controls.at(-1).input.disabled=true;}
-  const initial = new FormData(form);
+  const initial = new Map(controls.map(({ input }) => [
+    input.name, input.type === 'checkbox' ? !input.disabled && input.checked : input.value.trim()
+  ]));
   submitForm(form, '保存修改', async data => {
     const changes = {};
     const baseUpdate = {};
     for (const { input: { name } } of controls) {
       const value = read(data, name);
-      if (value === read(initial, name)) continue;
+      if (value === initial.get(name)) continue;
       changes[name] = value;
       baseUpdate[name] = update[name] ?? '';
     }
