@@ -107,7 +107,10 @@ addEventListener('load', async () => {
     check(view().querySelector('.hit-line mark')?.textContent===search.value,'historical search match');
     view().querySelector('.hit-line').click();
     check(openDialog().querySelector('[data-update-id="MOCK-U02"] mark')?.textContent===search.value,'search focus');
-    openDialog().close();
+    const searchDrawer = openDialog();
+    const drawerClosed = new Promise(resolve => searchDrawer.addEventListener('close', resolve, { once: true }));
+    searchDrawer.close();
+    await drawerClosed;
     search.value='';
     search.dispatchEvent(new Event('input'));
     const more = view().querySelector('.records-more-filters');
@@ -153,9 +156,11 @@ addEventListener('load', async () => {
       checkStaticResults(view());
     }
     for (let i = 0; i < 2; i++) {
-      table().querySelector('.table-sort').click();
-      check(document.activeElement === table().querySelector('.table-sort'), 'sort focus');
+      const sort = [...table().querySelectorAll('.table-sort')].find(button => button.offsetWidth);
+      check(sort, 'visible sort control');
+      sort.click();
       const sorted = table().querySelector('th[aria-sort]');
+      check(document.activeElement === sorted.querySelector('.table-sort'), 'sort focus');
       check(sorted.getAttribute('aria-sort') === (i ? 'descending' : 'ascending') &&
         getComputedStyle(sorted.querySelector('.table-sort span')).opacity === '1', 'active sort is visible');
       checkStaticResults(view());
@@ -165,11 +170,13 @@ addEventListener('load', async () => {
     check(active.querySelector('.record-id').title === 'MOCK-T01' &&
       active.querySelector('.record-category-name').textContent === 'DOE', 'full record ID and category');
     const title = active.querySelector('.text-button');
-    check(title.title === title.textContent && getComputedStyle(title).fontWeight === '500', 'readable record title');
+    check(title.title === title.textContent && Number(getComputedStyle(title).fontWeight) >= 500, 'readable record title');
     check(active.querySelector('select.record-status').value === 'In Progress', 'inline status control');
     const fills = ['MOCK-T01', 'MOCK-T02', 'MOCK-T03'].map(id => {
       const bar = record(id).querySelector('progress');
-      check(bar.getBoundingClientRect().height === 4, 'visible compact progress');
+      const compact = matchMedia('(max-width: 515px)').matches;
+      check(compact ? getComputedStyle(bar).display === 'none' && /\d+%/.test(bar.parentElement.textContent)
+        : bar.getBoundingClientRect().height === 4, 'responsive progress indicator');
       return getComputedStyle(bar).getPropertyValue('--record-fill').trim();
     });
     check(fills.every(Boolean) && new Set(fills).size === 3, 'separate active, blocked and complete progress colors');
@@ -185,14 +192,15 @@ addEventListener('load', async () => {
       record('MOCK-T03').querySelector('.record-freshness').textContent === '暂无动态',
       'closed record without updates has no follow-up reminder');
     const add = active.querySelector('.record-add');
-    add.focus();
-    check(getComputedStyle(add).opacity === '1', 'keyboard access to add update');
+    // The latest-update column is hidden at compact breakpoints; the drawer action is tested below.
+    if (add.offsetWidth) {
+      add.focus();
+      check(document.activeElement === add && getComputedStyle(add).opacity === '1', 'keyboard access to add update');
+    }
     click(view(), '看板');
     const task = [...view().querySelectorAll('.kanban-card')].find(node => node.textContent.includes('核对工装'));
     task.click();
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const firstDuration = parseFloat(getComputedStyle(openDialog()).animationDuration);
-    check(reduced ? firstDuration === 0 : firstDuration >= .12 && firstDuration <= .16, 'first drawer motion');
+    check(getComputedStyle(openDialog()).animationName === 'none', 'drawer opens without a slide');
     for (const key of ['ArrowDown', 'ArrowUp']) {
       const previous = view().querySelector('.record-selected');
       document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -324,17 +332,16 @@ addEventListener('load', async () => {
       const anchored=()=>Math.abs(entry.getBoundingClientRect().top-beforeEdit)<2;
       check(anchored(),'history stays in place on click');
       await new Promise(resolve=>setTimeout(resolve,330));
-      check(anchored(),'history stays in place after widening '+beforeEdit+' -> '+entry.getBoundingClientRect().top);
+      check(anchored(),'history stays in place after entering edit mode '+beforeEdit+' -> '+entry.getBoundingClientRect().top);
       const edit=entry.querySelector('.update-editor');
       check(edit&&openDialog()===d&&d.classList.contains('drawer-editing'),'history inline');
       if(grip){
-        check(width()>readWidth,'automatic widening');
-        check(getComputedStyle(view().querySelector('.records-table th:nth-child(9)')).display==='none','hide latest');
+        check(width()===readWidth,'reading and editing share drawer width');
         grip.setPointerCapture=()=>{};
         grip.dispatchEvent(new PointerEvent('pointerdown',{button:0,clientX:100}));
         grip.dispatchEvent(new PointerEvent('pointermove',{clientX:65}));
         grip.dispatchEvent(new PointerEvent('lostpointercapture'));
-        check(localStorage.getItem('pm.drawer.edit')===String(width()),'persist edit width');
+        check(width()>readWidth && localStorage.getItem('pm.drawer.edit')===String(width()),'persist resized drawer width');
       }
       for(const name of ['Impact','Next_Step']){
         const input=edit.elements[name],panel=input.closest('label');
@@ -352,11 +359,12 @@ addEventListener('load', async () => {
       await waitUntil(()=>!edit.isConnected,'save history');
       check(openDialog()===d&&d.querySelector('.past-update').textContent.includes('编辑历史验证')&&d.querySelector('.past-update').dataset.updateId===key,'save matching row');
       if(grip){
-        check(width()===readWidth,'reading width restored');
-        check(getComputedStyle(view().querySelector('.records-table th:nth-child(9)')).display!=='none','show latest');
+        const resizedWidth = Number(localStorage.getItem('pm.drawer.edit'));
+        check(width()===resizedWidth,'reading retains resized drawer width');
         d.querySelector('.past-update .update-pencil').click();
-        check(width()===Number(localStorage.getItem('pm.drawer.edit')),'restore preferred editor width');
-        grip.dispatchEvent(new MouseEvent('dblclick'));check(!localStorage.getItem('pm.drawer.edit'),'reset');
+        check(width()===resizedWidth,'editing retains resized drawer width');
+        grip.dispatchEvent(new MouseEvent('dblclick'));
+        check(!localStorage.getItem('pm.drawer.edit') && width()===readWidth,'reset shared drawer width');
         click(d.querySelector('.update-editor'),'取消编辑');
       }
       await toggleStar('.latest-update',false);
@@ -393,14 +401,22 @@ addEventListener('load', async () => {
     set(draft,'Task_ID','MOCK-T01');
     draft.elements.Task_ID.dispatchEvent(new Event('change',{bubbles:true}));
     check(draft.querySelector('.save-impact').textContent.includes('编辑成员可见'),'internal visibility');
-    click(draft,'存个人草稿');
-    check(draft.isConnected && draft.querySelector('.personal-note small').textContent.includes('未提交'),'private note does not submit');
-    draftFact.value='';
-    click(draft,'恢复');
-    check(draftFact.value==='保留未提交的输入','recover note');
-    draft.querySelector('.progress-guide').open=true;
-    draft.querySelector('.progress-guide button').click();
-    check(draft.elements.Progress_After_Update.value==='10'&&draft.querySelector('.save-impact').textContent.includes('10%'),'progress preview');
+    draftFact.value = '保留未提交的输入';
+    draftFact.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitUntil(() => draft.querySelector('.personal-note small').textContent.includes('已自动保存至本机'), 'automatic local draft');
+    route('boss');
+    route('capture');
+    const reopened = view().querySelector('[name=Fact]').form;
+    set(reopened,'Project_ID','MOCK-P01');
+    reopened.elements.Project_ID.dispatchEvent(new Event('change',{bubbles:true}));
+    set(reopened,'Task_ID','MOCK-T01');
+    reopened.elements.Task_ID.dispatchEvent(new Event('change',{bubbles:true}));
+    await waitUntil(() => reopened.querySelector('.personal-note button:not([hidden])')?.textContent === '恢复草稿', 'local draft ready to restore');
+    click(reopened,'恢复草稿');
+    check(reopened.elements.Fact.value==='保留未提交的输入','recover local draft');
+    reopened.querySelector('.progress-guide').open=true;
+    reopened.querySelector('.progress-guide button').click();
+    check(reopened.elements.Progress_After_Update.value==='10'&&reopened.querySelector('.save-impact').textContent.includes('10%'),'progress preview');
     click(view(), '新建任务');
     const category = view().querySelector('select[name="Category"]');
     check(category?.required && category.options.length === 17, '16 required task categories');
