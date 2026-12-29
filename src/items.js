@@ -507,6 +507,7 @@ function show(el,selected){
     const b=action('',()=>insert('〔'+r.Contact_ID+'｜'+name+'〕'));b.className='item-option';
     b.append(make('strong',name),make('small',[r.Role_Title,r.Shipping_Address||'地址未填写',!r.hasPhone?'缺电话':''].filter(Boolean).join(' · ')));
     const ship=action('收货卡',async()=>{
+      if(ship.hidden||!permitted(getSession()?.config?.profile,'shipping'))return;
       ship.disabled=true;ship.textContent='核对中…';
       try{
         const {contact:c}=await s.api.call('contactDetail',{id:r.Contact_ID});
@@ -570,7 +571,10 @@ export function installItems(session,navigate){
       show(input,tabs[(tabs.indexOf(filter)+(e.key==='ArrowRight'?1:2))%3]);return;
     }
     if(e.target!==input||horizontal||['Tab','Home','End'].includes(e.key)){close();return;}
-    if(e.shiftKey&&e.key==='Enter'&&options[idx]?.ship){e.preventDefault();e.stopImmediatePropagation();options[idx].ship.click();return;}
+    const shippingAction=options[idx]?.ship;
+    if(e.shiftKey&&e.key==='Enter'&&shippingAction&&!shippingAction.hidden&&!shippingAction.disabled){
+      e.preventDefault();e.stopImmediatePropagation();shippingAction.click();return;
+    }
     if(e.key==='Enter'&&popup.dataset.pending==='true'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopImmediatePropagation();return;}
     if(!options.length||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return;
     e.preventDefault();e.stopImmediatePropagation();

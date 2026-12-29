@@ -21,6 +21,7 @@
   };
   const sel=s=>document.querySelector(s);
   const admin=testRole==='Admin';
+  const grants=testRole==='Editor'?['shipping']:[];
   if (window.testNoStore) Object.defineProperty(window,'indexedDB',{value:undefined});
   let calls=[],events=[true,false].map(priority=>({task:'MOCK-T01',update:'MOCK-U02',id:String(priority),priority,label:'追加动态',at:new Date().toISOString(),actor:{name:'管理员',avatar:'penguin'}}));
   const url='https://script.google.com/macros/s/MockDeployment/exec';
@@ -30,11 +31,15 @@
     const {token,action,payload}=JSON.parse(body);
     calls.push(action);
     let data={ok:true};
-    if (action==='teamLogin') data.member={id:'uid1',name:'Demo',role:testRole,project:'*',session:'session-test',email:'demo@example.com'};
+    if (action==='teamLogin') data.member={id:'uid1',name:'Demo',role:testRole,grants,project:'*',session:'session-test',email:'demo@example.com'};
     else {
       assert(token===(admin?'test':'session-test'),'credential leak');
       const person={Contact_ID:'CNT-099',Contact_Name:'演示联系人',Partner_Name:'样例公司',Shipping_Address:'杭州市滨江区样例街1168号',Role_Title:'FAE',Phone:'000-TEST',stamp:'01234567890123456789'};
-      if(action==='contactCatalog')data.contacts=[{...person,Phone:undefined,hasPhone:true}];
+      if(action==='contactCatalog'){
+        const {Phone,stamp,Shipping_Address,...entry}=person;
+        data.contacts=[admin||grants.includes('shipping')?{...entry,Shipping_Address,hasPhone:!!Phone}:entry];
+      }
+      if(['contactDetail','contactHistory'].includes(action))assert(admin||grants.includes('shipping'),'shipping permission required');
       if(action==='contactDetail')data.contact=person;
       if(action==='contactHistory')data.cards={[payload.keys[0]]:person};
       if(action==='itemLocation'){
@@ -133,14 +138,23 @@
           assert(urls.length===1&&urls[0]===link.href&&link.href.endsWith('&range=A42:J42'),'wrong fallback');
         }finally{window.open=previousOpen;}
         editor.value='收件 ##杭州 样例 1168';editor.dispatchEvent(new Event('input',{bubbles:true}));
-        await wait(()=>modal.querySelector('.shipping-action'));
+        const shippingAction=await wait(()=>modal.querySelector('.shipping-action:not([hidden]):enabled'));
+        const shipShortcut=()=>editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true,cancelable:true}));
+        shippingAction.hidden=true;
+        const callsBeforeShortcut=calls.length;
+        shipShortcut();
+        assert(calls.length===callsBeforeShortcut&&!editor.value.includes('CNT-099@'),'hidden shipping action must not run');
+        shippingAction.hidden=false;
         const originalConfirm=window.confirm;
         window.confirm=()=>true;
-        editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true,cancelable:true}));
+        shipShortcut();
         await wait(()=>editor.value.includes('CNT-099@'));
         window.confirm=originalConfirm;
         assert(!editor.value.includes('000-TEST')&&!editor.value.includes('1168'),'private contact text');
-        const card=ui.el('p',editor.value);modal.append(card);card.querySelector('.shipping-chip').click();
+        const card=ui.el('p',editor.value);modal.append(card);
+        const shippingChip=card.querySelector('.shipping-chip[role=button]');
+        assert(shippingChip,'shipping card must be interactive for an authorized editor');
+        shippingChip.click();
         await wait(()=>modal.querySelector('.shipping-info')?.textContent.includes('000-TEST'));
         editor.value='#';editor.dispatchEvent(new Event('input',{bubbles:true}));
         const press=(key,extra={})=>editor.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
@@ -154,7 +168,7 @@
         press('ArrowRight',{isComposing:true});assert(selected()==='全部','IME navigation');
         press('ArrowLeft',{shiftKey:true});assert(!selected(),'selection shortcut');
         editor.value='#测试别名';editor.dispatchEvent(new Event('input',{bubbles:true}));
-        assert(modal.querySelector('.item-option').textContent.includes('别名 测试别名'),'alias match');
+        assert(modal.querySelector('.item-option').textContent.includes('别名：测试别名'),'alias match');
         modal.close();modal.remove(); }
         const {markers}=await import(new URL('src/activity.js',document.baseURI));
         const parent=document.createElement('div');
