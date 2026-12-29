@@ -1,4 +1,4 @@
-import { renderResources } from './views/directoryView.js?v=resource-share-3';
+import { renderResources } from './views/directoryView.js?v=resource-layout-1';
 import { imagePreview } from './attachments.js';
 import { parseReport } from './share.js';
 import { parseResourceShareHash } from './resourceShareLink.js';
@@ -41,12 +41,19 @@ try {
   }
 } catch {
   root.replaceChildren();
-  root.append(heading('项目汇报'), el('p', '汇报链接无效或不完整。', 'error'));
+  if (root.classList.contains('resource-share-report')) {
+    root.append(heading('资料清单'), el('p', '无法读取资料清单。链接可能不完整、已撤销，或网络暂时不可用。', 'error'));
+  } else {
+    root.append(heading('项目汇报'), el('p', '汇报链接无效或不完整。', 'error'));
+  }
 }
 
 
 
 async function renderResourceShare(hash) {
+  document.documentElement.classList.add('aw');
+  root.classList.add('resource-share-report');
+  document.title = '资料清单';
   const { endpoint, fileId, secret } = parseResourceShareHash(hash);
   root.append(el('p', '正在读取资料清单…', 'muted'));
   const response = await fetch(endpoint, {
@@ -57,7 +64,7 @@ async function renderResourceShare(hash) {
   if (!response.ok) throw new Error('无法读取资料清单');
   const { ok, snapshot } = await response.json();
   if (!ok || !Array.isArray(snapshot?.rows)) throw new Error('分享已撤销或链接无效');
-  document.title = snapshot.title;
+  document.title = snapshot.title || '资料清单';
   const rows = snapshot.rows.map(([name, type, url, meta]) => ({
     Resource_ID: meta?.id, Resource_Name: name, Resource_Type: type, Link: url, Scope: meta?.scope,
     Owner_Project_ID: meta?.project, Resource_Icon: meta?.icon,
@@ -69,16 +76,21 @@ async function renderResourceShare(hash) {
     Array.isArray(snapshot.layout.catalogIds) ? snapshot.layout : undefined;
   const status = el('p', '', 'share-copy-status');
   status.setAttribute('role', 'status');
+  let copyFeedbackTimer;
   const { content } = renderResources({
-    notify: message => { status.textContent = message; },
+    notify: message => {
+      clearTimeout(copyFeedbackTimer);
+      status.textContent = message;
+      copyFeedbackTimer = setTimeout(() => { status.textContent = ''; }, 3000);
+    },
     state: { resources: layout ? { ...layout } :
       { scope: '', type: '', view: 'cards', query: '', includeSections: true } },
     model: { resources: rows, projectById },
     snapshot: { data: { Resource_Master: rows } }
   }, { readOnly: true, layout });
-  root.replaceChildren();
-  root.classList.add('resource-share-report');
-  root.append(heading(snapshot.title), el('p', '只读分享', 'muted'), content, status);
+  const header = el('header', '', 'res-share-heading');
+  header.append(el('h1', document.title), el('span', '只读分享', 'res-chip'));
+  root.replaceChildren(header, content, status);
 }
 
 async function renderTaskShare(hash) {

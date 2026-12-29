@@ -93,8 +93,9 @@ addEventListener('load', async () => {
     query.dispatchEvent(new Event('input'));
     route('boss');
     route('records');
-    check(view().querySelector('.filters input[type=search]').value === '', 'search clears when returning');
+    check(view().querySelector('.filters input[type=search]').value === 'temporary search', 'search is retained when returning');
     click(view(), '重置筛选');
+    check(view().querySelector('.filters input[type=search]').value === '', 'explicit reset clears search');
     const savedFilters = JSON.parse(localStorage.getItem('pm-workbench.records.preferences.mock'));
     check(savedFilters.mode === 'board' && savedFilters.status === '' && savedFilters.overdue === false,
       'reset clears saved filters and keeps view');

@@ -332,7 +332,7 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   const pinnedIds = new Set(shelf.map(row => row.Resource_ID));
   const rows = [...catalog, ...shelf.filter(row => !catalogIds.has(row.Resource_ID))];
   const { scope, type, view, query, includeSections } = state;
-  const body = el('div', '', 'view-stack');
+  const body = el('div', '', 'view-stack res-share-form');
   const title = field('清单名称', '', { value: '项目资料清单' });
   const existing = el('select');
   existing.setAttribute('aria-label', '创建或更新已有分享');
@@ -341,16 +341,18 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   const listing = el('fieldset');
   listing.append(el('legend', '选择要分享的资料'));
   if (!rows.length) listing.append(el('p', '当前筛选没有可分享的链接。', 'muted'));
+  const choices = el('div', '', 'res-share-choices');
   const selected = rows.map(row => {
     const id = row.Resource_ID;
     const suffix = !catalogIds.has(id) ? '（置顶 · 筛选之外）' : pinnedIds.has(id) ? '（置顶）' : '';
     const choice = field(row.Resource_Name + suffix, '', { type: 'checkbox', value: catalogIds.has(id) });
-    listing.append(choice.wrapper);
+    choices.append(choice.wrapper);
     return [row.Resource_ID, choice.input];
   });
   const status = el('p', '', 'muted');
   status.setAttribute('role', 'status');
-  const output = el('div', '', 'actions');
+  const output = el('div', '', 'res-share-output');
+  output.hidden = true;
   const actions = el('div', '', 'actions');
   let shares = [];
   let pending;
@@ -370,16 +372,26 @@ function openResourceSharing(ctx, catalog, shelf, state) {
     input.readOnly = true;
     input.value = link.href;
     input.setAttribute('aria-label', '客户分享链接');
-    output.replaceChildren(input, copyAction('复制分享链接', link.href, ctx), safeLink(link.href, '预览客户页面'));
+    input.addEventListener('focus', () => input.select());
+    const copy = copyAction('复制分享链接', link.href, {
+      notify: message => { status.textContent = message; }
+    });
+    const links = el('div', '', 'actions');
+    links.append(copy, safeLink(link.href, '打开分享页面'));
+    output.replaceChildren(input, links);
+    output.hidden = false;
   }
+  let busy = false;
   async function run(action) {
+    busy = true;
     existing.disabled = save.disabled = revoke.disabled = true;
     status.textContent = '';
     try { await action(); }
     catch (error) { status.textContent = error.message; }
     finally {
       existing.disabled = false;
-      save.disabled = !rows.length;
+      busy = false;
+      updateSelection();
       revoke.disabled = !selectedShare();
     }
   }
@@ -394,7 +406,7 @@ function openResourceSharing(ctx, catalog, shelf, state) {
   existing.addEventListener('change', () => {
     const share = selectedShare();
     revoke.disabled = !share;
-    output.replaceChildren();
+    output.hidden = true;
     if (share) {
       title.input.value = share.title;
       display(share);
@@ -428,18 +440,40 @@ function openResourceSharing(ctx, catalog, shelf, state) {
       const target=selectedShare();
       await changeShare('revokeResourceShare', target);
       shares=shares.filter(s=>s.fileId!==target.fileId);
-      output.replaceChildren();
+      output.hidden = true;
       showShares();
       save.textContent = '生成分享链接';
       status.textContent = '分享已撤销。';
     });
   });
+  const selection = el('div', '', 'res-share-selection');
+  const selectionCount = el('span', '', 'muted');
+  selectionCount.setAttribute('role', 'status');
+  const selectAll = button('全选', () => {
+    const checked = selected.some(([, input]) => !input.checked);
+    for (const [, input] of selected) input.checked = checked;
+    updateSelection();
+  });
+  function updateSelection() {
+    const count = selected.filter(([, input]) => input.checked).length;
+    selectionCount.textContent = `已选 ${count} / ${rows.length} 项`;
+    selectAll.textContent = count === rows.length ? '清空选择' : '全选';
+    save.disabled = busy || count === 0;
+  }
+  choices.addEventListener('change', updateSelection);
+  if (rows.length) {
+    selection.append(selectionCount, selectAll);
+    listing.append(selection, choices);
+  }
+  const settings = el('div', '', 'res-share-settings');
+  settings.append(existing, title.wrapper, details.wrapper, folders.wrapper);
   actions.append(save, revoke);
   body.append(el('p', '持有链接的人可查看清单。原文件仍按各自的权限开放。', 'muted'),
-    existing, title.wrapper, details.wrapper, folders.wrapper,
+    settings,
     el('p', '目录可能包含未选中的资料，能否打开取决于目录本身的权限。', 'muted'),
     listing, actions, output, status);
-  dialog('分享当前筛选', body);
+  updateSelection();
+  dialog('分享当前筛选', body, 'res-share-dialog');
   void run(() => refresh());
 }
 
@@ -490,8 +524,8 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
   function drawShelf() {
     const rows = pinnedRows();
     shelf.replaceChildren(...rows.map(pinnedCard));
-    pinned.replaceChildren(el('h2', '置顶资料架'),
-      rows.length ? shelf : el('p', '暂无置顶资料', 'muted'));
+    pinned.hidden = rows.length === 0;
+    pinned.replaceChildren(el('h2', '置顶资料'), shelf);
   }
 
   function clearDrag() {
@@ -508,7 +542,7 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     handle.title = '拖拽排序';
     handle.setAttribute('aria-hidden', 'true');
     card.append(handle);
-    const interactive = 'a,button,input,select,textarea,[role="button"]';
+    const interactive = 'a,button,input,select,textarea,[popover],[role="button"]';
     let fromControl = false;
     card.addEventListener('pointerdown', event => {
       fromControl = Boolean(event.target.closest(interactive));
@@ -602,15 +636,40 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     }
     const folder = folderLinkFor(row);
     if (folder) actions.append(folder);
+    const management = [];
     if (!readOnly && row.Resource_ID) {
       const isPinned = prefs.pinnedIds.includes(row.Resource_ID);
       const pin = button(isPinned ? '📌 已置顶' : '📌 置顶', () => togglePin(row.Resource_ID), 'res-pin-action');
       pin.setAttribute('aria-pressed', String(isPinned));
-      actions.append(pin);
+      management.push(pin);
     }
-    if (!readOnly&&permitted(ctx.member,'resources')) actions.append(button('编辑', () => ctx.openResource(row), 'res-manage'));
-    if (!readOnly&&!ctx.member) actions.append(
-      button('归档', () => ctx.archiveResource(row), 'res-manage res-delete'));
+    if (!readOnly&&permitted(ctx.member,'resources')) management.push(button('编辑', () => ctx.openResource(row)));
+    if (!readOnly && !ctx.member) management.push(
+      button('归档', () => ctx.archiveResource(row), 'res-delete'));
+    if (management.length) {
+      const popup = el('div', '', 'res-more-popup');
+      popup.setAttribute('popover', 'auto');
+      const trigger = button('更多', () => {
+        if (popup.matches(':popover-open')) {
+          popup.hidePopover();
+          return;
+        }
+        const bounds = trigger.getBoundingClientRect();
+        const above = bounds.top > window.innerHeight - bounds.bottom;
+        popup.style.right = Math.max(8, window.innerWidth - bounds.right) + 'px';
+        popup.style.top = above ? 'auto' : (bounds.bottom + 4) + 'px';
+        popup.style.bottom = above ? (window.innerHeight - bounds.top + 4) + 'px' : 'auto';
+        popup.showPopover({ source: trigger });
+      }, 'res-more');
+      trigger.setAttribute('aria-label', '更多操作 · ' + row.Resource_Name);
+      trigger.setAttribute('aria-expanded', 'false');
+      popup.addEventListener('toggle', event => trigger.setAttribute('aria-expanded', String(event.newState === 'open')));
+      popup.addEventListener('click', () => {
+        if (popup.matches(':popover-open')) popup.hidePopover();
+      }, { capture: true });
+      popup.append(...management);
+      actions.append(trigger, popup);
+    }
     return actions;
   }
 
@@ -673,7 +732,10 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     const matches = filteredRows();
     const pinnedUrls = new Set(pinnedRows().map(resourceUrlKey).filter(Boolean));
     const rows = matches.filter(row => !pinnedUrls.has(resourceUrlKey(row)));
-    counts.textContent = matches.length + ' 项资料';
+    const pinnedCount = matches.length - rows.length;
+    counts.textContent = pinnedCount
+      ? `目录 ${rows.length} 项 · 置顶命中 ${pinnedCount} 项`
+      : `${rows.length} 项资料`;
     if (!rows.length) {
       results.replaceChildren(el('p', matches.length ? '匹配的资料均在置顶资料架中' : '暂无符合条件的资源', 'empty'));
       return;
@@ -693,12 +755,13 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
       return [title, kind, ownershipChip(row), resourceDescription(row), actionsFor(row)];
     }));
     listing.classList.add('res-table');
+    listing.setAttribute('aria-label', '资源目录表');
     results.replaceChildren(listing);
   }
 
   const controls = el('div', '', 'res-controls');
-  const left = el('div', '', 'res-control-group res-control-filters');
-  const secondary = el('div', '', 'res-control-secondary');
+  const primary = el('div', '', 'res-control-group res-control-primary');
+  const filters = el('div', '', 'res-control-group res-control-filters');
   const right = el('div', '', 'res-control-group res-control-right');
   const search = field('搜索资料', '', { type: 'search', value: state.query || '', placeholder: '搜索文档名、说明、分类…' });
   search.wrapper.classList.add('res-search');
@@ -715,9 +778,9 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
     ['WebPage', '网页'], ['Image', '图片']];
   const type = segments('资源类型', types, state.type, value => { state.type = value; syncSection(); draw(); });
   syncSection();
-  left.append(search.wrapper, segments('资源范围', [['', '全部范围'], ['Global', 'Global 公共'], ['Project', 'Project 项目专属']],
-    state.scope, value => { state.scope = value; draw(); }), type);
-  right.append(segments('资源视图', [['cards', '资料卡片库'], ['table', '高密度目录表']], state.view,
+  filters.append(segments('资源范围', [['', '全部范围'], ['Global', '公共'], ['Project', '项目专属']],
+    state.scope, value => { state.scope = value; draw(); }), type, section.wrapper);
+  right.append(segments('资源视图', [['cards', '卡片'], ['table', '目录表']], state.view,
     value => { state.view = value; draw(); }));
   if (!readOnly) right.append(reset);
   if(!readOnly&&permitted(ctx.member,'resources'))right.append(button('＋ 新增资源',()=>ctx.openResource(),'primary'));
@@ -730,11 +793,11 @@ export function renderResources(ctx, { readOnly = false, layout } = {}) {
       return openResourceSharing(ctx, catalog, shelfRows, state);
     }));
   }
-  secondary.append(section.wrapper, right);
-  controls.append(left, secondary);
+  primary.append(search.wrapper, right);
+  controls.append(primary, filters);
+  content.append(controls);
   drawShelf();
   draw();
-  if (!readOnly || layout || pinnedRows().length) content.append(pinned);
-  content.append(controls, counts, results);
+  content.append(pinned, counts, results);
   return { content };
 }
