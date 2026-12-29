@@ -1020,13 +1020,13 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
 .workspace:has(.resources-page) :is(.business-toolbar, .scope-pills) { min-width: 0; flex-wrap: wrap; }
 .resources-page a { color: inherit; text-decoration: none; }
 .res-pinned-section h2 { font: 600 11px/1.4 var(--mono); letter-spacing: .06em; color: var(--ink-secondary); margin: 0 0 8px; }
-.res-pinned-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 8px; }
+.res-pinned-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, calc((100% - 16px) / 3))), 1fr)); gap: 8px; }
 .res-pinned {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  max-width: 25rem;
+  max-width: 480px;
   background: var(--bg-carbon);
   color: var(--ink-inverse);
   border: 1px solid #0e0d0b;
@@ -1042,7 +1042,7 @@ html:has(.records-table-view) { scrollbar-gutter: stable; }
   padding: 8px 6px 8px 10px;
   border-radius: inherit;
 }
-.res-pinned-title, .res-pinned-description { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.res-pinned-title, .res-pinned-description { display: block; overflow-wrap: anywhere; }
 .res-pinned-title { font-size: 15px; font-weight: 600; line-height: 1.4; }
 .res-pinned-description { font-size: 13px; line-height: 1.45; margin-top: 2px; color: var(--ink-inverse-muted); }
 .res-pinned-arrow { color: var(--signal-yellow); font-size: 15px; }
